@@ -245,34 +245,48 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await page.locator('#btn-close-settings').click();
     await expect(page.locator('#overlay-settings')).toBeHidden();
 
-    // 6. Verify Theme-Synced 1-Column Square Level Select with 50 Levels/Campaign, 10 Sawtooth Tier Pills & Miniature SVG Previews!
+    // 6. Verify Theme-Synced 1-Column Square Level Select with 50 Levels/Campaign, 10 Visual Tier Dividers & Cached Bitmap Previews!
     await page.locator('#btn-menu-gallery').click();
     await expect(page.locator('#overlay-gallery')).toBeVisible();
     await expect(page.locator('#overlay-gallery')).toHaveAttribute('data-view-theme', '0');
     await expect(page.locator('#chapter-tabs .chapter-tab')).toHaveCount(4);
     await expect(page.locator('#chapter-tier-pills .tier-pill')).toHaveCount(10);
-    await expect(page.locator('#gallery-grid .gallery-tier-header')).toHaveCount(10);
+    await expect(page.locator('#gallery-grid .gallery-tier-divider')).toHaveCount(10);
     await expect(page.locator('#gallery-grid .square-level-card')).toHaveCount(50);
-    await expect(page.locator('#gallery-grid .embroidery-preview-svg')).toHaveCount(50);
+    await expect(page.locator('#gallery-grid img.embroidery-preview-svg')).toHaveCount(50);
     // Confirm Endless & Seed controls are completely removed from Level Select!
     await expect(page.locator('#overlay-gallery #seed-form')).toHaveCount(0);
     await expect(page.locator('#overlay-gallery #seed-diff-picker')).toHaveCount(0);
+
+    // Wait for radial rAF bitmap hydration and assert all 50 cached previews decoded cleanly!
+    await page.waitForFunction(
+      () => {
+        const imgs = Array.from(document.querySelectorAll('#gallery-grid img.embroidery-preview-svg')) as HTMLImageElement[];
+        return imgs.length === 50 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+      },
+      undefined,
+      { timeout: 5_000 },
+    );
 
     // Confirm 1-column square proportions & sequential locking (Lvl 1 done, Lvl 2 unlocked/current, Lvl 3 locked)
     const cardGeom = await page.evaluate(() => {
       const cards = Array.from(document.querySelectorAll('#gallery-grid .square-level-card')) as HTMLElement[];
       const r0 = cards[0]?.getBoundingClientRect();
       const r1 = cards[1]?.getBoundingClientRect();
+      const lockedStyle = cards[2] ? getComputedStyle(cards[2]).borderTopStyle : '';
       return {
         singleCol: Boolean(r0 && r1 && Math.abs(r0.left - r1.left) < 2 && r1.top > r0.bottom),
         aspectRatio: r0 ? r0.width / Math.max(1, r0.height) : 0,
+        lockedBorderStyle: lockedStyle,
       };
     });
     expect(cardGeom.singleCol).toBe(true);
     expect(cardGeom.aspectRatio).toBeGreaterThan(0.92);
     expect(cardGeom.aspectRatio).toBeLessThan(1.08);
+    expect(cardGeom.lockedBorderStyle).toBe('solid');
     await expect(page.locator('#gallery-grid .square-level-card[data-level-index="0"]')).toHaveClass(/is-completed/);
     await expect(page.locator('#gallery-grid .square-level-card[data-level-index="1"]')).toHaveAttribute('data-locked', 'false');
+    await expect(page.locator('#gallery-grid .square-level-card[data-level-index="1"]')).toHaveClass(/is-current/);
     await expect(page.locator('#gallery-grid .square-level-card[data-level-index="2"]')).toHaveAttribute('data-locked', 'true');
     await page.screenshot({ path: path.join(RESULTS_DIR, 'level-select-jewel.png') });
 
@@ -586,6 +600,111 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await expect(page.locator('#update-banner')).toBeVisible();
     await page.locator('#btn-dismiss-update').click();
     await expect(page.locator('#update-banner')).toBeHidden();
+
+    // 14. Verify Star-Tier Card Borders (3★ Full, 2★ Dashed, 1★ Corners), Auto-Start at Active Frontier, Visual Tier Dividers & Floating Back-to-Top!
+    await page.evaluate(() => {
+      const raw = localStorage.getItem('pearl-loom-gallery-v2');
+      const parsed = raw ? JSON.parse(raw) : { catalogVersion: 4, completedCurated: {} };
+      parsed.catalogVersion = 4;
+      parsed.completedCurated = {
+        ...parsed.completedCurated,
+        0: { bestScore: 3450, bestStars: 3, bestMaxStreak: 8, completedAt: '2026-11-29' },
+        1: { bestScore: 2620, bestStars: 2, bestMaxStreak: 5, completedAt: '2026-11-29' },
+        2: { bestScore: 1840, bestStars: 1, bestMaxStreak: 3, completedAt: '2026-11-29' },
+        3: { bestScore: 3980, bestStars: 3, bestMaxStreak: 9, completedAt: '2026-11-29' },
+        4: { bestScore: 2910, bestStars: 2, bestMaxStreak: 6, completedAt: '2026-11-29' },
+        5: { bestScore: 2150, bestStars: 1, bestMaxStreak: 4, completedAt: '2026-11-29' },
+      };
+      localStorage.setItem('pearl-loom-gallery-v2', JSON.stringify(parsed));
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => Boolean(window.__GAME_TEST__), undefined, { timeout: 15_000 });
+    await page.evaluate(async () => {
+      await window.__GAME_TEST__!.ready();
+    });
+
+    await page.locator('#btn-menu-gallery').click();
+    await expect(page.locator('#overlay-gallery')).toBeVisible();
+    await page.waitForFunction(
+      () => {
+        const imgs = Array.from(document.querySelectorAll('#gallery-grid img.embroidery-preview-svg')) as HTMLImageElement[];
+        return imgs.length === 50 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+      },
+      undefined,
+      { timeout: 5_000 },
+    );
+
+    // Must automatically start scrolled straight to current active Level 7 (index 6, in Tier 2) with floating ↑ Top button visible!
+    const frontierView = await page.evaluate(() => {
+      const sheet = document.getElementById('overlay-gallery')!;
+      const cur = document.querySelector('#gallery-grid .square-level-card.is-current') as HTMLElement | null;
+      const sr = sheet.getBoundingClientRect();
+      const cr = cur?.getBoundingClientRect();
+      return {
+        scrollTop: sheet.scrollTop,
+        currentLevelIdx: cur?.dataset.levelIndex ?? '',
+        inViewport: Boolean(cr && cr.top < sr.bottom && cr.bottom > sr.top),
+      };
+    });
+    expect(frontierView.currentLevelIdx).toBe('6');
+    expect(frontierView.scrollTop).toBeGreaterThan(1500);
+    expect(frontierView.inViewport).toBe(true);
+    await expect(page.locator('#btn-gallery-top')).toBeVisible();
+    const fabGeom = await page.locator('#btn-gallery-top').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, right: r.right };
+    });
+    expect(fabGeom.top).toBeGreaterThan(720);
+    expect(fabGeom.bottom).toBeLessThanOrEqual(845);
+    expect(fabGeom.right).toBeGreaterThan(330);
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'level-select-top-fab.png') });
+
+    // Assert Star-Tier Border classes & precision SVG overlays
+    await expect(page.locator('#gallery-grid .square-level-card[data-level-index="0"]')).toHaveClass(/is-stars-3/);
+    await expect(page.locator('#gallery-grid .square-level-card[data-level-index="0"] .card-star-frame')).toHaveCount(0);
+    await expect(page.locator('#gallery-grid .square-level-card[data-level-index="1"]')).toHaveClass(/is-stars-2/);
+    await expect(page.locator('#gallery-grid .square-level-card[data-level-index="1"] .card-star-frame-2')).toHaveCount(1);
+    await expect(page.locator('#gallery-grid .square-level-card[data-level-index="2"]')).toHaveClass(/is-stars-1/);
+    await expect(page.locator('#gallery-grid .square-level-card[data-level-index="2"] .card-star-frame-1')).toHaveCount(1);
+    // Tier 1 divider should show ✓ 5/5 cleared state!
+    await expect(page.locator('#gallery-grid .gallery-tier-divider').first()).toHaveClass(/is-done/);
+
+    // Tap floating ↑ Top pill -> smoothly jumps back to scrollTop === 0 and hides FAB!
+    await page.locator('#btn-gallery-top').click();
+    await page.waitForFunction(() => (document.getElementById('overlay-gallery')?.scrollTop ?? 999) < 4, undefined, {
+      timeout: 4_000,
+    });
+    await expect(page.locator('#btn-gallery-top')).toBeHidden();
+
+    // Scroll cleanly to showcase 3★ full solid border + 2★ dashed line border
+    await page.evaluate(() => {
+      const sheet = document.getElementById('overlay-gallery')!;
+      const card0 = document.querySelector('#gallery-grid .square-level-card[data-level-index="0"]') as HTMLElement;
+      const sr = sheet.getBoundingClientRect();
+      const cr = card0.getBoundingClientRect();
+      sheet.scrollTop = Math.max(0, Math.round(sheet.scrollTop + (cr.top - sr.top) - 24));
+    });
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'star-borders-3-2.png') });
+
+    // Scroll cleanly to showcase 2★ dashed line border + 1★ corners-only border
+    await page.evaluate(() => {
+      const sheet = document.getElementById('overlay-gallery')!;
+      const card1 = document.querySelector('#gallery-grid .square-level-card[data-level-index="1"]') as HTMLElement;
+      const sr = sheet.getBoundingClientRect();
+      const cr = card1.getBoundingClientRect();
+      sheet.scrollTop = Math.max(0, Math.round(sheet.scrollTop + (cr.top - sr.top) - 24));
+    });
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'star-borders-2-1.png') });
+
+    // Scroll cleanly to showcase bold Tier 2 visual divider between Level 5 (2★) and Level 6 (1★)
+    await page.evaluate(() => {
+      const sheet = document.getElementById('overlay-gallery')!;
+      const div1 = document.querySelectorAll('#gallery-grid .gallery-tier-divider')[1] as HTMLElement;
+      const sr = sheet.getBoundingClientRect();
+      const dr = div1.getBoundingClientRect();
+      sheet.scrollTop = Math.max(0, Math.round(sheet.scrollTop + (dr.top - sr.top) - 260));
+    });
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'star-borders-divider.png') });
 
     expect(consoleErrors, `Console errors: ${consoleErrors.join('\n')}`).toEqual([]);
     expect(pageErrors, `Page errors: ${pageErrors.join('\n')}`).toEqual([]);

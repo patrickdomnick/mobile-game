@@ -1,4 +1,8 @@
-import { renderEmbroideryPreviewSvg, type PreviewStitchTuple } from '../preview';
+import {
+  getCachedEmbroideryPreviewUrl,
+  renderEmbroideryPreviewDataUrl,
+  type PreviewStitchTuple,
+} from '../preview';
 
 export interface SquareArchiveCardOptions {
   badgeLeft: string;
@@ -10,6 +14,7 @@ export interface SquareArchiveCardOptions {
   stitches: ReadonlyArray<PreviewStitchTuple> | undefined;
   themeId: number;
   completed?: boolean;
+  stars?: number;
   current?: boolean;
   locked?: boolean;
   lockOverlayText?: string;
@@ -18,7 +23,50 @@ export interface SquareArchiveCardOptions {
   footerRightClass: 'square-card-specials' | 'square-card-sub' | 'gallery-play-chip';
   footerLeftSub?: string;
   dataset?: Record<string, string>;
+  previewCacheKey?: string;
+  /** When true, uses cached bitmap immediately if warm, or registers a deferred hydration callback. */
+  onRegisterDeferredPreview?: (hydrate: () => void) => void;
   onClick: (btn: HTMLButtonElement) => void;
+}
+
+/**
+ * Builds a precision 1-<rect> SVG star-tier border overlay (pathLength=400):
+ *  - 2 stars: 8 symmetrical dashes (4 centered on corners + 4 centered on edges) with crisp whitespace gaps.
+ *  - 1 star:  4 clean curved corner lines hugging only the 4 rounded corners.
+ */
+function buildStarBorderOverlay(stars: 1 | 2): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', `card-star-frame card-star-frame-${stars}`);
+  svg.setAttribute('viewBox', '0 0 320 320');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const rect = document.createElementNS(ns, 'rect');
+  rect.setAttribute('x', '2');
+  rect.setAttribute('y', '2');
+  rect.setAttribute('width', '316');
+  rect.setAttribute('height', '316');
+  rect.setAttribute('rx', '23');
+  rect.setAttribute('ry', '23');
+  rect.setAttribute('fill', 'none');
+  rect.setAttribute('pathLength', '400');
+  rect.setAttribute('stroke', 'currentColor');
+  rect.setAttribute('stroke-width', '3.4');
+  rect.setAttribute('stroke-linecap', 'round');
+
+  if (stars === 2) {
+    // 8 symmetrical segments (period 50): centered precisely on all 4 corners (94.1) & 4 edges (44.1)
+    rect.setAttribute('stroke-dasharray', '28 22');
+    rect.setAttribute('stroke-dashoffset', '20');
+  } else {
+    // 4 clean curved corner lines (period 100): centered precisely on all 4 rounded corners (94.1)
+    rect.setAttribute('stroke-dasharray', '32 68');
+    rect.setAttribute('stroke-dashoffset', '21.9');
+  }
+
+  svg.append(rect);
+  return svg;
 }
 
 /**
@@ -26,16 +74,37 @@ export interface SquareArchiveCardOptions {
  * Level Select, Daily Library, Random Archive, and Custom Collection.
  */
 export function createSquareArchiveCard(opts: SquareArchiveCardOptions): HTMLButtonElement {
+  const starTier =
+    opts.completed && typeof opts.stars === 'number'
+      ? (Math.max(1, Math.min(3, Math.round(opts.stars))) as 1 | 2 | 3)
+      : opts.completed
+        ? 3
+        : 0;
+
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = `square-level-card${opts.completed ? ' is-completed' : ''}${opts.current ? ' is-current' : ''}${opts.locked ? ' is-locked' : ''}`;
+  btn.className =
+    `square-level-card` +
+    `${opts.completed ? ' is-completed' : ''}` +
+    `${starTier > 0 ? ` is-stars-${starTier}` : ''}` +
+    `${opts.current ? ' is-current' : ''}` +
+    `${opts.locked ? ' is-locked' : ''}`;
+
   if (opts.dataset) {
     for (const [k, v] of Object.entries(opts.dataset)) {
       btn.dataset[k] = v;
     }
   }
+  if (starTier > 0) {
+    btn.dataset.stars = String(starTier);
+  }
   if (typeof opts.locked === 'boolean') {
     btn.setAttribute('aria-disabled', opts.locked ? 'true' : 'false');
+  }
+
+  // Precision SVG star-tier border frame for 1-star (corners only) & 2-star (dashed lines)
+  if (starTier === 1 || starTier === 2) {
+    btn.append(buildStarBorderOverlay(starTier));
   }
 
   // Top header row
@@ -60,13 +129,37 @@ export function createSquareArchiveCard(opts: SquareArchiveCardOptions): HTMLBut
   statusEl.textContent = opts.statusText;
   head.append(badges, statusEl);
 
-  // Center Retina SVG embroidery preview
+  // Center cached Retina bitmap embroidery preview (1 lightweight <img> node instead of ~150 SVG nodes!)
   const previewWrap = document.createElement('div');
   previewWrap.className = 'square-card-preview';
-  previewWrap.innerHTML = renderEmbroideryPreviewSvg(opts.stitches, opts.themeId, {
+
+  const img = document.createElement('img');
+  img.className = `embroidery-preview-svg${opts.locked ? ' is-locked' : ''}`;
+  img.width = 196;
+  img.height = 196;
+  img.alt = '';
+  img.decoding = 'async';
+  img.setAttribute('aria-hidden', 'true');
+
+  const previewOpts = {
     locked: Boolean(opts.locked),
     size: 196,
-  });
+    cacheKey: opts.previewCacheKey,
+  };
+  const warmUrl = getCachedEmbroideryPreviewUrl(opts.stitches, opts.themeId, previewOpts);
+  if (warmUrl) {
+    img.src = warmUrl;
+  } else if (opts.onRegisterDeferredPreview) {
+    opts.onRegisterDeferredPreview(() => {
+      if (!img.src) {
+        img.src = renderEmbroideryPreviewDataUrl(opts.stitches, opts.themeId, previewOpts);
+      }
+    });
+  } else {
+    img.src = renderEmbroideryPreviewDataUrl(opts.stitches, opts.themeId, previewOpts);
+  }
+  previewWrap.append(img);
+
   if (opts.locked && opts.lockOverlayText) {
     const lockTag = document.createElement('span');
     lockTag.className = 'square-lock-overlay';

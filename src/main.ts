@@ -1030,9 +1030,9 @@ async function bootstrap(): Promise<void> {
     menuGalleryBtn?.addEventListener('click', () => {
       soundscape.unlock();
       soundscape.playUiTap(settings.hapticsEnabled);
-      sheets.renderGalleryUi();
       sheets.closeAll();
       sheets.gallerySheet?.classList.remove('hidden');
+      sheets.renderGalleryUi();
       sheets.scrollGalleryToFrontier();
       syncUpdateBanner();
     });
@@ -1197,11 +1197,11 @@ async function bootstrap(): Promise<void> {
       soundscape.unlock();
       const cur = sim.readState(getAspect());
       if (cur.mode === 'curated') sheets.setActiveGalleryChapter(cur.chapterIndex);
-      sheets.renderGalleryUi();
       const isOpen = sheets.gallerySheet && !sheets.gallerySheet.classList.contains('hidden');
       sheets.closeAll();
       if (!isOpen) {
         sheets.gallerySheet?.classList.remove('hidden');
+        sheets.renderGalleryUi();
         sheets.scrollGalleryToFrontier();
       }
     });
@@ -1444,6 +1444,7 @@ async function bootstrap(): Promise<void> {
         if (name === 'gallery') {
           sheets.renderGalleryUi();
           sheets.gallerySheet?.classList.remove('hidden');
+          sheets.scrollGalleryToFrontier();
         } else if (name === 'daily-library') {
           sheets.renderDailyLibraryUi();
           sheets.dailyLibrarySheet?.classList.remove('hidden');

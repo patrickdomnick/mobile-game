@@ -1968,6 +1968,9 @@ html.is-standalone #app {
 /* ========================================================================= */
 .sheet-themed {
   color: var(--ink);
+  /* Disable real-time full-screen WebGPU backdrop blur during 50-card scrolling for locked 120 FPS on iPhone 16 */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   transition: background 0.24s ease, border-color 0.24s ease;
 }
 
@@ -1980,20 +1983,20 @@ html.is-standalone #app {
 }
 
 .sheet-themed[data-view-theme='0'] {
-  --hud-bg: rgba(24, 30, 46, 0.86);
-  --hud-bg-elevated: rgba(34, 42, 64, 0.94);
+  --hud-bg: rgba(24, 30, 46, 0.90);
+  --hud-bg-elevated: rgba(34, 42, 64, 0.96);
   --hud-border: rgba(255, 214, 138, 0.36);
   --ink: #fdf8ee;
   --ink-muted: rgba(236, 226, 208, 0.78);
   --accent: #f8be3a;
   --primary-grad: linear-gradient(135deg, #ff3b6b 0%, #ff8c24 52%, #ffd02e 100%);
   --primary-ink: #1a1118;
-  background: linear-gradient(180deg, rgba(22, 26, 40, 0.96) 0%, rgba(14, 18, 30, 0.98) 100%);
+  background: linear-gradient(180deg, #161a28 0%, #0e121e 100%);
 }
 
 .sheet-themed[data-view-theme='1'] {
-  --hud-bg: rgba(12, 16, 40, 0.88);
-  --hud-bg-elevated: rgba(18, 24, 58, 0.95);
+  --hud-bg: rgba(12, 16, 40, 0.90);
+  --hud-bg-elevated: rgba(18, 24, 58, 0.96);
   --hud-border: rgba(10, 235, 255, 0.48);
   --ink: #eefaff;
   --ink-muted: rgba(164, 214, 242, 0.82);
@@ -2003,11 +2006,11 @@ html.is-standalone #app {
   background:
     radial-gradient(circle at 85% 8%, rgba(255, 26, 148, 0.22), transparent 46%),
     radial-gradient(circle at 12% 24%, rgba(10, 235, 255, 0.16), transparent 44%),
-    linear-gradient(180deg, rgba(8, 10, 26, 0.97) 0%, rgba(10, 14, 34, 0.98) 100%);
+    linear-gradient(180deg, #080a1a 0%, #0a0e22 100%);
 }
 
 .sheet-themed[data-view-theme='2'] {
-  --hud-bg: rgba(255, 253, 242, 0.96);
+  --hud-bg: rgba(255, 253, 242, 0.98);
   --hud-bg-elevated: #ffffff;
   --hud-border: #14161e;
   --ink: #14161e;
@@ -2021,8 +2024,8 @@ html.is-standalone #app {
 }
 
 .sheet-themed[data-view-theme='3'] {
-  --hud-bg: rgba(24, 18, 48, 0.88);
-  --hud-bg-elevated: rgba(34, 26, 66, 0.95);
+  --hud-bg: rgba(24, 18, 48, 0.90);
+  --hud-bg-elevated: rgba(34, 26, 66, 0.96);
   --hud-border: rgba(217, 155, 255, 0.44);
   --ink: #faf5ff;
   --ink-muted: rgba(224, 206, 245, 0.80);
@@ -2031,7 +2034,7 @@ html.is-standalone #app {
   --primary-ink: #ffffff;
   background:
     radial-gradient(circle at 50% 6%, rgba(190, 92, 255, 0.24), transparent 48%),
-    linear-gradient(180deg, rgba(18, 13, 38, 0.97) 0%, rgba(14, 10, 30, 0.98) 100%);
+    linear-gradient(180deg, #120d26 0%, #0e0a1e 100%);
 }
 
 /* ========================================================================= */
@@ -2105,45 +2108,114 @@ html.is-standalone #app {
   box-shadow: 2px 2px 0 #14161e;
 }
 
-.gallery-tier-header {
+/* Bold Visual Section Dividers between 5-level Sawtooth Tiers */
+.gallery-tier-divider {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 4px 2px;
-  border-bottom: 1px solid var(--hud-border);
+  align-items: center;
+  gap: 10px;
+  padding: 18px 0 4px;
   scroll-margin-top: 12px;
 }
 
-.gallery-tier-header:first-child {
+.gallery-tier-divider:first-child {
   padding-top: 2px;
 }
 
-.gallery-tier-title {
-  font-size: 12px;
+.tier-divider-rule {
+  flex: 1;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, var(--accent) 50%, transparent 100%);
+  opacity: 0.48;
+}
+
+.tier-divider-rule:first-child {
+  background: linear-gradient(90deg, transparent 0%, var(--accent) 100%);
+}
+
+.tier-divider-rule:last-child {
+  background: linear-gradient(90deg, var(--accent) 0%, transparent 100%);
+}
+
+.tier-divider-pill {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 14px;
+  border-radius: 16px;
+  background: var(--hud-bg-elevated);
+  border: 1.5px solid var(--hud-border);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24);
+  text-align: center;
+}
+
+.gallery-tier-divider.is-done .tier-divider-pill {
+  border-color: var(--accent);
+}
+
+.tier-divider-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tier-divider-badge {
+  font-size: 11.5px;
   font-weight: 900;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent);
 }
 
-.gallery-tier-sub {
-  font-size: 11px;
+.tier-divider-prog {
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
+.gallery-tier-divider.is-done .tier-divider-prog {
+  background: var(--accent);
+  color: #14121c;
+}
+
+.tier-divider-sub {
+  font-size: 10.5px;
   font-weight: 700;
   color: var(--ink-muted);
-  text-align: right;
+  letter-spacing: 0.01em;
+}
+
+.sheet-themed[data-view-theme='2'] .tier-divider-pill {
+  border: 2px solid #14161e;
+  box-shadow: 3px 3px 0 #14161e;
+}
+
+.sheet-themed[data-view-theme='2'] .tier-divider-rule {
+  opacity: 0.85;
+  height: 2.5px;
+}
+
+.sheet-themed[data-view-theme='2'] .tier-divider-prog {
+  background: rgba(20, 22, 30, 0.1);
 }
 
 .gallery-grid-single {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-  padding-bottom: 18px;
+  padding-bottom: 68px;
   width: 100%;
   min-width: 0;
 }
 
 .square-level-card {
+  position: relative;
   width: 100%;
   min-width: 0;
   aspect-ratio: 1 / 1;
@@ -2160,8 +2232,6 @@ html.is-standalone #app {
   text-align: left;
   cursor: pointer;
   font-family: inherit;
-  content-visibility: auto;
-  contain-intrinsic-block-size: 330px;
   transition: transform 0.14s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
@@ -2175,23 +2245,122 @@ html.is-standalone #app {
 }
 
 .square-level-card.is-current {
-  border-color: var(--accent);
+  border: 2px solid var(--accent);
   background: var(--hud-bg-elevated);
   box-shadow: 0 0 0 2px var(--accent), 0 12px 28px rgba(0, 0, 0, 0.34);
 }
 
-.square-level-card.is-completed {
-  border-color: var(--accent);
+/* Star-Tier Completed Card Borders (3★ Full Solid, 2★ Dashed Lines, 1★ Corners Only) */
+.card-star-frame {
+  position: absolute;
+  inset: -1.5px;
+  width: calc(100% + 3px);
+  height: calc(100% + 3px);
+  pointer-events: none;
+  color: var(--accent);
+  overflow: visible;
+  z-index: 2;
+}
+
+.sheet-themed[data-view-theme='2'] .card-star-frame {
+  inset: -2.5px;
+  width: calc(100% + 5px);
+  height: calc(100% + 5px);
+}
+
+.square-level-card.is-stars-3 {
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 0 16px rgba(248, 190, 58, 0.20), 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+
+.sheet-themed[data-view-theme='1'] .square-level-card.is-stars-3 {
+  box-shadow: 0 0 18px rgba(10, 235, 255, 0.28), 0 10px 24px rgba(0, 0, 0, 0.34);
+}
+
+.sheet-themed[data-view-theme='2'] .square-level-card.is-stars-3 {
+  border: 3px solid var(--accent);
+  box-shadow: 4px 4px 0 #14161e;
+}
+
+.sheet-themed[data-view-theme='3'] .square-level-card.is-stars-3 {
+  box-shadow: 0 0 18px rgba(223, 171, 255, 0.26), 0 10px 24px rgba(0, 0, 0, 0.32);
+}
+
+.square-level-card.is-stars-2,
+.square-level-card.is-stars-1 {
+  border-color: transparent;
+}
+
+.sheet-themed[data-view-theme='2'] .square-level-card.is-stars-2,
+.sheet-themed[data-view-theme='2'] .square-level-card.is-stars-1 {
+  border-color: transparent;
+  box-shadow: 0 6px 16px rgba(20, 22, 30, 0.14);
 }
 
 .square-level-card.is-locked {
-  opacity: 0.72;
+  opacity: 0.68;
   cursor: not-allowed;
-  border-style: dashed;
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.sheet-themed[data-view-theme='2'] .square-level-card.is-locked {
+  border-color: rgba(20, 22, 30, 0.28);
+  box-shadow: 2px 2px 0 rgba(20, 22, 30, 0.3);
 }
 
 .square-level-card.locked-shake {
   animation: lockedShake 0.32s ease;
+}
+
+/* Floating Back-to-Top pill pinned to viewport bottom-right whenever Level Select is scrolled down */
+.gallery-top-fab {
+  position: fixed;
+  right: 26px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  z-index: 34;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1.5px solid #f8be3a;
+  background: rgba(24, 30, 48, 0.96);
+  color: #fdf8ee;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52);
+  cursor: pointer;
+  transition: transform 0.14s ease, opacity 0.18s ease;
+}
+
+.gallery-top-fab:active {
+  transform: scale(0.94);
+}
+
+.gallery-top-fab[data-view-theme='1'] {
+  border-color: #0aebff;
+  background: rgba(14, 20, 48, 0.96);
+  color: #eefaff;
+  box-shadow: 0 0 16px rgba(10, 235, 255, 0.28), 0 10px 24px rgba(0, 0, 0, 0.54);
+}
+
+.gallery-top-fab[data-view-theme='2'] {
+  border: 2.5px solid #14161e;
+  background: #ffd60a;
+  color: #14161e;
+  box-shadow: 3px 3px 0 #14161e;
+}
+
+.gallery-top-fab[data-view-theme='3'] {
+  border-color: #dfabff;
+  background: rgba(30, 22, 58, 0.96);
+  color: #faf5ff;
+  box-shadow: 0 0 16px rgba(223, 171, 255, 0.26), 0 10px 24px rgba(0, 0, 0, 0.54);
 }
 
 .square-card-head {
@@ -2214,7 +2383,8 @@ html.is-standalone #app {
 .embroidery-preview-svg {
   width: min(100%, 205px);
   height: min(100%, 205px);
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.34));
+  object-fit: contain;
+  display: block;
 }
 
 .square-lock-overlay {

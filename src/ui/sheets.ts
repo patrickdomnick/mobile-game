@@ -84,6 +84,9 @@ export class MenuSheetsController {
   private readonly chapterProgressBar = document.getElementById('chapter-progress-bar');
   private readonly chapterTierPillsEl = document.getElementById('chapter-tier-pills');
   private readonly galleryGridEl = document.getElementById('gallery-grid');
+  private readonly galleryTopBtn = document.getElementById('btn-gallery-top');
+
+  private previewHydrateRaf = 0;
 
   // Daily Library refs
   private readonly dailyLibEyebrowEl = document.getElementById('daily-lib-eyebrow');
@@ -122,6 +125,33 @@ export class MenuSheetsController {
     this.soundscape = soundscape;
     this.host = host;
     this.activeGalleryChapter = gallery.getSelectedCampaign();
+
+    this.gallerySheet?.addEventListener(
+      'scroll',
+      () => {
+        this.syncGalleryTopFab();
+      },
+      { passive: true },
+    );
+
+    this.galleryTopBtn?.addEventListener('click', () => {
+      this.soundscape.unlock();
+      this.soundscape.playUiTap(this.host.getHapticsEnabled());
+      this.gallerySheet?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
+  private syncGalleryTopFab(): void {
+    if (!this.galleryTopBtn || !this.gallerySheet) return;
+    const isVisible = !this.gallerySheet.classList.contains('hidden') && this.gallerySheet.scrollTop > 180;
+    this.galleryTopBtn.classList.toggle('hidden', !isVisible);
+  }
+
+  private cancelPreviewHydration(): void {
+    if (this.previewHydrateRaf) {
+      cancelAnimationFrame(this.previewHydrateRaf);
+      this.previewHydrateRaf = 0;
+    }
   }
 
   getActiveGalleryChapter(): number {
@@ -159,7 +189,9 @@ export class MenuSheetsController {
   }
 
   closeAll(): void {
+    this.cancelPreviewHydration();
     this.gallerySheet?.classList.add('hidden');
+    this.galleryTopBtn?.classList.add('hidden');
     this.dailyLibrarySheet?.classList.add('hidden');
     this.randomSheet?.classList.add('hidden');
     this.customSheet?.classList.add('hidden');
@@ -169,10 +201,12 @@ export class MenuSheetsController {
 
   refreshAll(): void {
     this.refreshStartMenuCopy();
-    this.renderGalleryUi();
-    this.renderDailyLibraryUi();
-    this.renderRandomStudioUi();
-    this.renderCustomBuilderUi();
+    // Only rebuild currently visible sheets immediately (prevents wasted 50-card DOM rebuilds while playing!)
+    const active = this.getActiveSheet();
+    if (active === 'gallery') this.renderGalleryUi();
+    else if (active === 'daily-library') this.renderDailyLibraryUi();
+    else if (active === 'random') this.renderRandomStudioUi();
+    else if (active === 'custom') this.renderCustomBuilderUi();
   }
 
   refreshStartMenuCopy(): void {
@@ -240,6 +274,9 @@ export class MenuSheetsController {
     if (this.gallerySheet) {
       this.gallerySheet.dataset.viewTheme = String(activeCh.themeId);
     }
+    if (this.galleryTopBtn) {
+      this.galleryTopBtn.dataset.viewTheme = String(activeCh.themeId);
+    }
     if (this.galleryEyebrowEl) {
       this.galleryEyebrowEl.textContent = `${this.levelsCatalog.chapters.length} CAMPAIGNS · ${this.levelsCatalog.levels.length} LEVELS`;
     }
@@ -276,6 +313,7 @@ export class MenuSheetsController {
           this.host.onSelectCampaignTheme(ch.themeId);
           this.refreshStartMenuCopy();
           this.renderGalleryUi();
+          this.scrollGalleryToFrontier();
         });
         this.chapterTabsEl!.append(tab);
       });
@@ -295,18 +333,19 @@ export class MenuSheetsController {
     }
 
     if (!this.galleryGridEl) return;
+    this.cancelPreviewHydration();
     this.galleryGridEl.innerHTML = '';
 
     const pal = getThemePalette(activeCh.themeId);
     const chapterLevels = this.levelsCatalog.levels.filter((l) => l.chapter === activeCh.id);
     const tierMeta: ReadonlyArray<{ pill: string; heading: string; sub: string }> = [
-      { pill: '5×5', heading: 'TIER 1 · 5×5', sub: 'Warm-Up & Hearts' },
+      { pill: '5×5', heading: 'TIER 1 · 5×5', sub: 'Warm-Up & ♥ Intro' },
       { pill: '6×5', heading: 'TIER 2 · 6×5', sub: 'Expanded Loom' },
-      { pill: '6×6', heading: 'TIER 3 · 6×6', sub: 'Fun Shape · + 🌈 Rainbow' },
+      { pill: '6×6', heading: 'TIER 3 · 6×6', sub: 'Fun Shape · 🌈 Intro' },
       { pill: '7×6', heading: 'TIER 4 · 7×6', sub: 'Six-Color Ramp' },
-      { pill: '7×7', heading: 'TIER 5 · 7×7', sub: 'Fun Shape · + ? Hidden' },
+      { pill: '7×7', heading: 'TIER 5 · 7×7', sub: 'Fun Shape · ? Intro' },
       { pill: '8×6', heading: 'TIER 6 · 8×6', sub: 'Wide Corridors' },
-      { pill: '8×7', heading: 'TIER 7 · 8×7', sub: '+ 🔒 Locked Pearls' },
+      { pill: '8×7', heading: 'TIER 7 · 8×7', sub: '🔒 Locked Intro' },
       { pill: '8×8 I', heading: 'TIER 8 · 8×8 STANDARD', sub: 'Fun Shape · Full Suite' },
       { pill: '8×8 II', heading: 'TIER 9 · 8×8 EXPERT', sub: 'Fun Shape · Expert' },
       { pill: '8×8 III', heading: 'TIER 10 · 8×8 MASTER', sub: 'Fun Shape · Grand 64' },
@@ -349,36 +388,64 @@ export class MenuSheetsController {
       }
     }
 
+    const deferredHydrates: Array<{ dist: number; fn: () => void }> = [];
+    const frag = document.createDocumentFragment();
+
     chapterLevels.forEach((lvl, idxInCamp) => {
       if (idxInCamp % 5 === 0) {
         const t = Math.floor(idxInCamp / 5);
         const slice = chapterLevels.slice(idxInCamp, idxInCamp + 5);
         const doneInTier = slice.filter((l) => Boolean(prog.completedCurated[l.id])).length;
+        const tierCleared = doneInTier === slice.length && slice.length > 0;
         const meta = tierMeta[t] ?? {
           pill: lvl.grid,
           heading: `TIER ${t + 1} · ${lvl.grid}`,
           sub: '',
         };
-        const header = document.createElement('div');
-        header.className = 'gallery-tier-header';
-        header.dataset.tierAnchor = String(t);
 
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'gallery-tier-title';
-        titleSpan.textContent = meta.heading;
+        const divider = document.createElement('div');
+        divider.className = `gallery-tier-divider${t === frontierTierIdx ? ' is-active-tier' : ''}${tierCleared ? ' is-done' : ''}`;
+        divider.dataset.tierAnchor = String(t);
+
+        const leftRule = document.createElement('span');
+        leftRule.className = 'tier-divider-rule';
+        leftRule.setAttribute('aria-hidden', 'true');
+
+        const pillWrap = document.createElement('div');
+        pillWrap.className = 'tier-divider-pill';
+
+        const topRow = document.createElement('div');
+        topRow.className = 'tier-divider-top';
+
+        const badgeSpan = document.createElement('span');
+        badgeSpan.className = 'tier-divider-badge';
+        badgeSpan.textContent = meta.heading;
+
+        const progSpan = document.createElement('span');
+        progSpan.className = 'tier-divider-prog';
+        progSpan.textContent = tierCleared ? '✓ 5/5' : `${doneInTier}/${slice.length}`;
+
+        topRow.append(badgeSpan, progSpan);
 
         const subSpan = document.createElement('span');
-        subSpan.className = 'gallery-tier-sub';
-        subSpan.textContent = `${meta.sub} · ${doneInTier}/${slice.length}`;
+        subSpan.className = 'tier-divider-sub';
+        subSpan.textContent = meta.sub;
 
-        header.append(titleSpan, subSpan);
-        this.galleryGridEl!.append(header);
+        pillWrap.append(topRow, subSpan);
+
+        const rightRule = document.createElement('span');
+        rightRule.className = 'tier-divider-rule';
+        rightRule.setAttribute('aria-hidden', 'true');
+
+        divider.append(leftRule, pillWrap, rightRule);
+        frag.append(divider);
       }
 
       const done = prog.completedCurated[lvl.id];
       const unlocked = this.gallery.isLevelUnlocked(lvl.id, activeCh.levelIds);
       const isCurrent = unlocked && !done && lvl.id === frontierId;
       const tierLabel = getLevelTierLabel(lvl);
+      const distFromFrontier = Math.abs(idxInCamp - frontierPosInCamp);
 
       const specIcons: string[] = [];
       if ((lvl.maxHearts ?? 0) > 0) specIcons.push('♥');
@@ -396,6 +463,7 @@ export class MenuSheetsController {
         stitches: lvl.stitches,
         themeId: activeCh.themeId,
         completed: Boolean(done),
+        stars: done ? Math.max(1, Math.min(3, done.bestStars)) : undefined,
         current: isCurrent,
         locked: !unlocked,
         lockOverlayText: `🔒 Clear Level ${idxInCamp}`,
@@ -403,6 +471,13 @@ export class MenuSheetsController {
         footerRightText: specIcons.length > 0 ? specIcons.join(' ') : lvl.noBlockers ? 'No Blockers' : 'Classic Pearls',
         footerRightClass: specIcons.length > 0 ? 'square-card-specials' : 'square-card-sub',
         dataset: { levelIndex: String(lvl.id), locked: unlocked ? 'false' : 'true' },
+        previewCacheKey: `lvl-${lvl.id}`,
+        onRegisterDeferredPreview:
+          distFromFrontier <= 4
+            ? undefined
+            : (hydrate) => {
+                deferredHydrates.push({ dist: distFromFrontier, fn: hydrate });
+              },
         onClick: (btn) => {
           this.soundscape.unlock();
           if (!unlocked) {
@@ -416,23 +491,59 @@ export class MenuSheetsController {
           this.host.onLaunchCurated(lvl.id);
         },
       });
-      this.galleryGridEl!.append(card);
+      frag.append(card);
     });
+
+    this.galleryGridEl.append(frag);
+
+    // Warm remaining offscreen bitmap previews radially outward from current level in smooth 8-card frames!
+    if (deferredHydrates.length > 0) {
+      deferredHydrates.sort((a, b) => a.dist - b.dist);
+      let cursor = 0;
+      const pump = () => {
+        const end = Math.min(cursor + 8, deferredHydrates.length);
+        for (; cursor < end; cursor++) {
+          deferredHydrates[cursor].fn();
+        }
+        if (cursor < deferredHydrates.length) {
+          this.previewHydrateRaf = requestAnimationFrame(pump);
+        } else {
+          this.previewHydrateRaf = 0;
+        }
+      };
+      this.previewHydrateRaf = requestAnimationFrame(pump);
+    }
   }
 
-  /** Scrolls Level Select directly to the active frontier card when opening mid-campaign. */
+  /** Always positions Level Select directly at the campaign's current active level card! */
   scrollGalleryToFrontier(): void {
-    if (!this.galleryGridEl) return;
-    const currentCard = this.galleryGridEl.querySelector('.square-level-card.is-current') as HTMLElement | null;
-    if (currentCard) {
-      // Only scroll down once past the first few cards so early players see the full header & tier pills
-      const idx = Number(currentCard.dataset.levelIndex ?? '0') % 50;
-      if (idx >= 3) {
-        currentCard.scrollIntoView({ behavior: 'instant', block: 'center' });
-      } else if (this.gallerySheet) {
-        this.gallerySheet.scrollTop = 0;
+    if (!this.galleryGridEl || !this.gallerySheet) return;
+    const sheet = this.gallerySheet;
+    const targetCard =
+      (this.galleryGridEl.querySelector('.square-level-card.is-current') as HTMLElement | null) ??
+      (this.galleryGridEl.querySelector('.square-level-card:last-of-type') as HTMLElement | null);
+    if (!targetCard) return;
+
+    const posInCamp = Number(targetCard.dataset.levelIndex ?? '0') % 50;
+    const centerOnCard = () => {
+      if (posInCamp === 0) {
+        sheet.scrollTop = 0;
+      } else {
+        const sheetRect = sheet.getBoundingClientRect();
+        const cardRect = targetCard.getBoundingClientRect();
+        if (sheetRect.height > 0 && cardRect.height > 0) {
+          const desired = sheet.scrollTop + (cardRect.top - sheetRect.top) - (sheetRect.height - cardRect.height) * 0.5;
+          sheet.scrollTop = Math.max(0, Math.round(desired));
+        } else {
+          targetCard.scrollIntoView({ behavior: 'instant', block: 'center' });
+        }
       }
-    }
+      this.syncGalleryTopFab();
+    };
+
+    // Run immediately AND confirm on next layout frame so iOS Safari never drops scroll position when unhiding!
+    centerOnCard();
+    requestAnimationFrame(centerOnCard);
   }
 
   renderDailyLibraryUi(): void {
@@ -480,6 +591,8 @@ export class MenuSheetsController {
         stitches: rec.stitches,
         themeId: rec.theme,
         completed: true,
+        stars: Math.max(1, Math.min(3, rec.bestStars)),
+        previewCacheKey: `daily-${rec.dateKey}-${rec.theme}`,
         footerLeftSub: `${rec.pearls} pearls · Best ${rec.bestMaxStreak}× streak`,
         footerRightText: 'REPLAY',
         footerRightClass: 'gallery-play-chip',
@@ -607,6 +720,8 @@ export class MenuSheetsController {
         stitches: rec.stitches,
         themeId: rec.theme,
         completed: true,
+        stars: Math.max(1, Math.min(3, rec.bestStars)),
+        previewCacheKey: `rand-${rec.seed}-${rec.difficulty}-${rec.theme}`,
         footerLeftSub: `${rec.pearls} pearls · ${rec.completedAt}`,
         footerRightText: 'REPLAY',
         footerRightClass: 'gallery-play-chip',
@@ -710,7 +825,7 @@ export class MenuSheetsController {
       const defs: Array<{ key: keyof Pick<CustomModePrefs, 'hearts' | 'rainbows' | 'hidden' | 'locked'>; icon: string; name: string; sub: string }> = [
         { key: 'hearts', icon: '♥', name: 'Hearts', sub: 'Early bonus pts' },
         { key: 'rainbows', icon: '🌈', name: 'Rainbows', sub: 'Wild color match' },
-        { key: 'hidden', icon: '?', name: 'Hidden', sub: 'Reveals when free' },
+        { key: 'hidden', icon: '?', name: 'Hidden', sub: 'Reveals when active' },
         { key: 'locked', icon: '🔒', name: 'Locked', sub: 'Clear 4 adjacent' },
       ];
       for (const d of defs) {
@@ -769,6 +884,8 @@ export class MenuSheetsController {
         stitches: rec.stitches,
         themeId: rec.theme,
         completed: true,
+        stars: Math.max(1, Math.min(3, rec.bestStars)),
+        previewCacheKey: `cust-${rec.seed}-${rec.cols}x${rec.rows}-${rec.theme}`,
         footerLeftSub: `${rec.pearls} pearls · ${rec.completedAt}`,
         footerRightText: 'REPLAY',
         footerRightClass: 'gallery-play-chip',
