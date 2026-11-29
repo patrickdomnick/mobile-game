@@ -1032,17 +1032,16 @@ func assignSpecialPearls(tiles []Tile, peelOrder []int, art ArtworkDef, colorOrd
 		return int(c) == c0 || int(c) == c1
 	}
 
-	// 2. Place Hidden Pearls on normal tiles that begin blocked OR non-active color (so they start black!)
+	// 2. Place Hidden Pearls strictly on non-starting colors so every Hidden pearl begins obsidian-dark
+	// and reliably reveals the exact moment its true color enters the active stitch bar!
 	if art.MaxHidden > 0 {
-		allMask := fullMask(n)
 		var hiddenCands [MaxGridTiles]int
 		nHid := 0
 		for i := 0; i < n; i++ {
 			if tiles[i].Special != SpecialNone {
 				continue
 			}
-			unblocked := isUnblockedMask(tiles, allMask, i, art.Cols, art.Rows)
-			if !unblocked || !isStartActive(tiles[i].Color) {
+			if !isStartActive(tiles[i].Color) {
 				hiddenCands[nHid] = i
 				nHid++
 			}

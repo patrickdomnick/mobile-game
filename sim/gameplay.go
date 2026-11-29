@@ -78,23 +78,19 @@ func (e *Engine) hasReadyQueuedTile() bool {
 	return false
 }
 
-// updateSpecialStates reveals any Hidden Pearl that is now stitchable (unblocked + active color)
-// and unlocks any Locked Pearl whose 4 orthogonal adjacent tiles are now empty.
+// updateSpecialStates reveals any Hidden Pearl as soon as its true color is an active stitch color
+// (zero-spoiler — regardless of whether its lane is blocked!) and unlocks any Locked Pearl whose
+// 4 orthogonal adjacent tiles are now empty.
 func (e *Engine) updateSpecialStates(silent bool) {
-	finalMode := e.IsFinalColorMode()
 	for i := 0; i < e.TileCount; i++ {
 		t := &e.Tiles[i]
 		if !t.Alive {
 			continue
 		}
 		if t.Special == SpecialHidden && !t.Revealed {
-			if e.isActiveColor(t.Color) && isTileUnblocked(e.Tiles[:e.TileCount], i, e.GridCols, e.GridRows) {
+			if e.isActiveColor(t.Color) {
 				t.Revealed = true
 				if !silent {
-					if !finalMode {
-						t.JiggleDelay = 0
-						t.JiggleT = 0.90
-					}
 					e.HiddenRevealEvents++
 				}
 			}
@@ -102,10 +98,6 @@ func (e *Engine) updateSpecialStates(silent bool) {
 			if adjacentAliveDirMask(e.Tiles[:e.TileCount], i) == 0 {
 				t.Unlocked = true
 				if !silent {
-					if !finalMode {
-						t.JiggleDelay = 0
-						t.JiggleT = 1.0
-					}
 					e.LockBreakEvents++
 					e.addShake(0.30)
 				}
@@ -213,14 +205,14 @@ func (e *Engine) nextQueuedColor() int {
 }
 
 // triggerColorJiggle queues a calm, playful wiggle on ONLY visible alive board pearls of color c.
-// Never wiggles concealed Hidden pearls (zero color spoiler!), Rainbow pearls, or during Final-Color Mode!
+// Never wiggles Rainbow pearls, Hidden pearls (even after reveal!), or during Final-Color Mode!
 func (e *Engine) triggerColorJiggle(color uint8, delay float32) {
 	if e.IsFinalColorMode() {
 		return
 	}
 	for i := 0; i < e.TileCount; i++ {
 		t := &e.Tiles[i]
-		if !t.Alive || t.Special == SpecialRainbow || (t.Special == SpecialHidden && !t.Revealed) {
+		if !t.Alive || t.Special == SpecialRainbow || t.Special == SpecialHidden {
 			continue
 		}
 		if t.Color == color {
@@ -235,43 +227,29 @@ func (e *Engine) triggerColorJiggle(color uint8, delay float32) {
 	}
 }
 
-// TriggerRandomActiveWiggle picks 1 random visible alive pearl matching ANY currently active stitch color OR an alive
-// Heart Pearl (completely ignoring blocked/unblocked for 100% zero-spoiler fairness!) and gives it a gentle wiggle.
+// TriggerRandomActiveWiggle picks 1 random alive pearl matching ANY currently active stitch color
+// (strictly excluding Rainbow & Hidden pearls and ignoring blocked/unblocked for zero-spoiler fairness).
 // Automatically suppressed once only 1 color remains (Final-Color Mode).
 func (e *Engine) TriggerRandomActiveWiggle() int {
 	if e.Phase != PhasePlaying || e.IsFinalColorMode() {
 		return -1
 	}
 	var activeCands [MaxGridTiles]int
-	nActive := 0
-	var heartCands [MaxGridTiles]int
-	nHeart := 0
+	n := 0
 	for i := 0; i < e.TileCount; i++ {
 		t := e.Tiles[i]
-		if !t.Alive || t.Special == SpecialRainbow || (t.Special == SpecialHidden && !t.Revealed) {
+		if !t.Alive || t.Special == SpecialRainbow || t.Special == SpecialHidden {
 			continue
 		}
 		if e.isActiveColor(t.Color) {
-			activeCands[nActive] = i
-			nActive++
-		}
-		if t.IsHeart {
-			heartCands[nHeart] = i
-			nHeart++
+			activeCands[n] = i
+			n++
 		}
 	}
-
-	useHeart := nHeart > 0 && (nActive == 0 || e.wiggleRng.intn(100) < 42)
-	var pool []int
-	if useHeart {
-		pool = heartCands[:nHeart]
-	} else {
-		pool = activeCands[:nActive]
-	}
-	n := len(pool)
 	if n == 0 {
 		return -1
 	}
+	pool := activeCands[:n]
 	pick := pool[e.wiggleRng.intn(n)]
 	if n > 1 && pick == e.lastWiggleIdx {
 		pick = pool[(e.wiggleRng.intn(n-1)+1)%n]
@@ -291,32 +269,9 @@ func (e *Engine) TriggerRandomActiveWiggle() int {
 	return pick
 }
 
-// TriggerRandomRainbowWiggle independently wiggles an alive Rainbow Wild Pearl on its own cadence!
-// Automatically suppressed in Final-Color Mode.
+// TriggerRandomRainbowWiggle is disabled (no special-pearl wiggles; kept as a backward-compatible WASM export).
 func (e *Engine) TriggerRandomRainbowWiggle() int {
-	if e.Phase != PhasePlaying || e.IsFinalColorMode() {
-		return -1
-	}
-	var cands [MaxGridTiles]int
-	n := 0
-	for i := 0; i < e.TileCount; i++ {
-		if e.Tiles[i].Alive && e.Tiles[i].Special == SpecialRainbow {
-			cands[n] = i
-			n++
-		}
-	}
-	if n == 0 {
-		return -1
-	}
-	pick := cands[e.wiggleRng.intn(n)]
-	if n > 1 && pick == e.lastRainbowWiggleIdx {
-		pick = cands[(e.wiggleRng.intn(n-1)+1)%n]
-	}
-	e.lastRainbowWiggleIdx = pick
-	e.Tiles[pick].JiggleDelay = 0
-	e.Tiles[pick].JiggleT = 1.0
-	e.syncBuffers()
-	return pick
+	return -1
 }
 
 // refillActiveColors fills up to 2 active stitch slots during gameplay with the configured unlock delay.

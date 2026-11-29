@@ -129,12 +129,13 @@ type tierTemplate struct {
 // 50-Level Sawtooth Wave Campaign Ladder (10 Tiers x 5 Levels per Theme = 200 Levels Total).
 // Every size step resets colors down, strips tricky specials (keeping friendly Hearts per Option B),
 // and drops logic difficulty sharply — while every Square .1 level (L11, L21, L36, L41, L46) is a
-// joyful 3-color sculpted-shape breather board!
+// joyful 3-color sculpted-shape breather board, and every new Special Pearl debuts on an easy,
+// isolated .2 Showcase level (L02 ♥, L12 🌈, L22 ?, L32 🔒)!
 var campaignLadder = [LevelsPerChapter]tierTemplate{
-	// Tier 1: 5x5 (L01-L05) — Warm-Up I & II (zero blockers) -> Hearts intro -> 5x5 Capstone
+	// Tier 1: 5x5 (L01-L05) — L01 Tutorial Warm-Up -> L02 ♥ Intro Showcase (zero blockers) -> Interlocks -> Capstone
 	{cols: 5, rows: 5, pearls: 14, colorCount: 3, difficulty: 0, noBlockers: true, maxHearts: 0, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeBlossom},
-	{cols: 5, rows: 5, pearls: 16, colorCount: 3, difficulty: 0, noBlockers: true, maxHearts: 0, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeDiamond},
-	{cols: 5, rows: 5, pearls: 19, colorCount: 4, difficulty: 1, noBlockers: false, maxHearts: 1, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeHeart},
+	{cols: 5, rows: 5, pearls: 16, colorCount: 3, difficulty: 0, noBlockers: true, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeHeart},
+	{cols: 5, rows: 5, pearls: 19, colorCount: 4, difficulty: 1, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeDiamond},
 	{cols: 5, rows: 5, pearls: 21, colorCount: 4, difficulty: 2, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeStarburst},
 	{cols: 5, rows: 5, pearls: 23, colorCount: 4, difficulty: 3, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeRoseWindow},
 
@@ -145,10 +146,10 @@ var campaignLadder = [LevelsPerChapter]tierTemplate{
 	{cols: 6, rows: 5, pearls: 26, colorCount: 5, difficulty: 4, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeQuatrefoil},
 	{cols: 6, rows: 5, pearls: 28, colorCount: 5, difficulty: 5, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeHexGrid},
 
-	// Tier 3: 6x6 (L11-L15) — Square .1 Sculpted Fun Breather (3c, Diff 1, Hearts) -> Rainbow intro at L13 -> Capstone
+	// Tier 3: 6x6 (L11-L15) — L11 Fun Shape -> L12 🌈 Intro Showcase (Easy, 3c, 🌈 only!) -> Ramp -> Capstone
 	{cols: 6, rows: 6, pearls: 22, colorCount: 3, difficulty: 1, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeHeart, squareFun: 1},
-	{cols: 6, rows: 6, pearls: 27, colorCount: 4, difficulty: 2, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeBlossom},
-	{cols: 6, rows: 6, pearls: 29, colorCount: 5, difficulty: 3, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 0, maxLocked: 0, archetype: HoopShapeStarburst},
+	{cols: 6, rows: 6, pearls: 20, colorCount: 3, difficulty: 1, noBlockers: false, maxHearts: 0, maxRainbows: 2, maxHidden: 0, maxLocked: 0, archetype: HoopShapeStarburst},
+	{cols: 6, rows: 6, pearls: 28, colorCount: 4, difficulty: 3, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 0, maxLocked: 0, archetype: HoopShapeBlossom},
 	{cols: 6, rows: 6, pearls: 31, colorCount: 5, difficulty: 4, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 0, maxLocked: 0, archetype: HoopShapeDiamond},
 	{cols: 6, rows: 6, pearls: 34, colorCount: 5, difficulty: 5, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 0, maxLocked: 0, archetype: HoopShapeRoseWindow},
 
@@ -159,10 +160,10 @@ var campaignLadder = [LevelsPerChapter]tierTemplate{
 	{cols: 7, rows: 6, pearls: 38, colorCount: 5, difficulty: 5, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 0, maxLocked: 0, archetype: HoopShapeButterfly},
 	{cols: 7, rows: 6, pearls: 40, colorCount: 6, difficulty: 6, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 0, maxLocked: 0, archetype: HoopShapeQuatrefoil},
 
-	// Tier 5: 7x7 (L21-L25) — Square .1 Sculpted Fun Breather (3c, Diff 2, Hearts) -> Hidden intro at L24 -> Capstone
+	// Tier 5: 7x7 (L21-L25) — L21 Fun Shape -> L22 ? Hidden Intro Showcase (Easy, 4c, ? only!) -> Ramp -> Capstone
 	{cols: 7, rows: 7, pearls: 24, colorCount: 3, difficulty: 2, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeDiamond, squareFun: 2},
-	{cols: 7, rows: 7, pearls: 38, colorCount: 5, difficulty: 3, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeBlossom},
-	{cols: 7, rows: 7, pearls: 41, colorCount: 5, difficulty: 4, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 0, maxLocked: 0, archetype: HoopShapeStarburst},
+	{cols: 7, rows: 7, pearls: 28, colorCount: 4, difficulty: 1, noBlockers: false, maxHearts: 0, maxRainbows: 0, maxHidden: 4, maxLocked: 0, archetype: HoopShapeDiamond},
+	{cols: 7, rows: 7, pearls: 41, colorCount: 5, difficulty: 4, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 2, maxLocked: 0, archetype: HoopShapeStarburst},
 	{cols: 7, rows: 7, pearls: 44, colorCount: 6, difficulty: 5, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 2, maxLocked: 0, archetype: HoopShapeSpiral},
 	{cols: 7, rows: 7, pearls: 47, colorCount: 6, difficulty: 6, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 3, maxLocked: 0, archetype: HoopShapeRoseWindow},
 
@@ -173,12 +174,12 @@ var campaignLadder = [LevelsPerChapter]tierTemplate{
 	{cols: 8, rows: 6, pearls: 43, colorCount: 6, difficulty: 6, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 2, maxLocked: 0, archetype: HoopShapeQuatrefoil},
 	{cols: 8, rows: 6, pearls: 46, colorCount: 6, difficulty: 7, noBlockers: false, maxHearts: 3, maxRainbows: 1, maxHidden: 3, maxLocked: 0, archetype: HoopShapeDiamond},
 
-	// Tier 7: 8x7 (L31-L35) — Reset to 4c, Diff 4, Hearts only -> Locked intro at L35 -> Capstone
-	{cols: 8, rows: 7, pearls: 40, colorCount: 4, difficulty: 4, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeButterfly},
-	{cols: 8, rows: 7, pearls: 44, colorCount: 5, difficulty: 5, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeBlossom},
-	{cols: 8, rows: 7, pearls: 47, colorCount: 5, difficulty: 6, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 0, maxLocked: 0, archetype: HoopShapeSpiral},
-	{cols: 8, rows: 7, pearls: 51, colorCount: 6, difficulty: 7, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 3, maxLocked: 0, archetype: HoopShapeStarburst},
-	{cols: 8, rows: 7, pearls: 54, colorCount: 6, difficulty: 8, noBlockers: false, maxHearts: 3, maxRainbows: 1, maxHidden: 3, maxLocked: 1, archetype: HoopShapeRoseWindow},
+	// Tier 7: 8x7 (L31-L35) — L31 Reset Breather -> L32 🔒 Locked Intro Showcase (Easy, 3c, 🔒 only!) -> Ramp -> Capstone
+	{cols: 8, rows: 7, pearls: 40, colorCount: 4, difficulty: 3, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeButterfly},
+	{cols: 8, rows: 7, pearls: 28, colorCount: 3, difficulty: 1, noBlockers: false, maxHearts: 0, maxRainbows: 0, maxHidden: 0, maxLocked: 2, archetype: HoopShapeQuatrefoil},
+	{cols: 8, rows: 7, pearls: 47, colorCount: 5, difficulty: 6, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 0, maxLocked: 1, archetype: HoopShapeSpiral},
+	{cols: 8, rows: 7, pearls: 51, colorCount: 6, difficulty: 7, noBlockers: false, maxHearts: 2, maxRainbows: 1, maxHidden: 3, maxLocked: 1, archetype: HoopShapeStarburst},
+	{cols: 8, rows: 7, pearls: 54, colorCount: 6, difficulty: 8, noBlockers: false, maxHearts: 3, maxRainbows: 1, maxHidden: 3, maxLocked: 2, archetype: HoopShapeRoseWindow},
 
 	// Tier 8: 8x8 Standard (L36-L40) — Square .1 Sculpted Fun Breather (3c, Diff 2, Hearts) -> Full Suite Capstone
 	{cols: 8, rows: 8, pearls: 32, colorCount: 3, difficulty: 2, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeStarburst, squareFun: 3},
@@ -215,22 +216,22 @@ var campaignSquareFunShapes = [NumChapters][5]uint8{
 }
 
 var campaignNames = [NumChapters][LevelsPerChapter]string{
-	// Campaign 0: Jewel Atelier (50 unique artisan titles)
+	// Campaign 0: Jewel Atelier (50 unique artisan titles; L02/L12/L22/L32 = Special Pearl Showcases)
 	{
 		// T1 5x5
-		"Sunbeam Brooch", "Dewdrop Ring", "Jewel Heart", "Amber Starlet", "Royal Locket",
+		"Sunbeam Brooch", "Jewel Heart", "Dewdrop Ring", "Amber Starlet", "Royal Locket",
 		// T2 6x5
 		"Golden Rays", "Pearl Nautilus", "Silk Moth", "Emerald Clover", "Honeycomb Pin",
 		// T3 6x6
-		"Sweetheart Gem", "Sakura Bloom", "Opal Starburst", "Faceted Drop", "Velvet Rosette",
+		"Sweetheart Gem", "Prism Rainbow", "Sakura Bloom", "Faceted Drop", "Velvet Rosette",
 		// T4 7x6
 		"Gilded Vortex", "Sunburst Tiara", "Crystal Hive", "Monarch Crest", "Sapphire Clover",
 		// T5 7x7
-		"Carat Cut", "Peony Garland", "Crown Nova", "Gold Filigree", "Imperial Rose",
+		"Carat Cut", "Obsidian Veil", "Crown Nova", "Gold Filigree", "Imperial Rose",
 		// T6 8x6
 		"Topaz Lattice", "Ruby Medallion", "Solstice Fan", "Jade Quatrefoil", "Marquise Prism",
 		// T7 8x7
-		"Swallowtail", "Orchid Wreath", "Nautilus Gold", "Starlight Crest", "Duchess Window",
+		"Swallowtail", "Gilded Vault", "Nautilus Gold", "Starlight Crest", "Duchess Window",
 		// T8 8x8 Standard
 		"Jubilee Crown", "Beryl Matrix", "Radiant Brooch", "Clover Diadem", "Sovereign Rose",
 		// T9 8x8 Expert
@@ -238,22 +239,22 @@ var campaignNames = [NumChapters][LevelsPerChapter]string{
 		// T10 8x8 Master
 		"Eternal Loop", "Emerald Vault", "Astral Tiara", "Regalia Crest", "Grand Jewel Rose",
 	},
-	// Campaign 1: Cyber Arcade (50 unique synthwave titles)
+	// Campaign 1: Cyber Arcade (50 unique synthwave titles; L02/L12/L22/L32 = Special Pearl Showcases)
 	{
 		// T1 5x5
-		"Neon Spark", "Bit Halo", "Pulse Core", "Pixel Star", "Arcade Ring",
+		"Neon Spark", "Pulse Heart", "Bit Halo", "Pixel Star", "Arcade Ring",
 		// T2 6x5
 		"Laser Beam", "Turbo Spiral", "Cyber Wing", "Circuit Node", "Hex Buffer",
 		// T3 6x6
-		"Sector Six", "Synth Bloom", "Vector Nova", "Neon Diamond", "CRT Matrix",
+		"Sector Six", "Chroma Beam", "Vector Nova", "Neon Diamond", "CRT Matrix",
 		// T4 7x6
 		"Warp Vortex", "Photon Array", "Data Hive", "Holo Drone", "Quad Bus",
 		// T5 7x7
-		"Lucky Seven", "Plasma Petal", "Hyper Star", "Ion Helix", "Mainframe Hub",
+		"Lucky Seven", "Dark Cipher", "Hyper Star", "Ion Helix", "Mainframe Hub",
 		// T6 8x6
 		"Mesh Grid", "Power Heart", "Radar Sweep", "Logic Gate", "Prism Vector",
 		// T7 8x7
-		"Glitch Moth", "Volt Blossom", "Flux Coil", "Star Drive", "Cyber Portal",
+		"Glitch Moth", "Firewall Lock", "Flux Coil", "Star Drive", "Cyber Portal",
 		// T8 8x8 Standard
 		"Byte Eight", "Hex Cluster", "Laser Burst", "Relay Cross", "Core Reactor",
 		// T9 8x8 Expert
@@ -261,22 +262,22 @@ var campaignNames = [NumChapters][LevelsPerChapter]string{
 		// T10 8x8 Master
 		"Extra Life", "Quantum Grid", "Hypernova", "Omega Circuit", "Cyber Singularity",
 	},
-	// Campaign 2: Pop Studio (50 unique Warhol/comic titles)
+	// Campaign 2: Pop Studio (50 unique Warhol/comic titles; L02/L12/L22/L32 = Special Pearl Showcases)
 	{
 		// T1 5x5
-		"Pop Dot", "Comic Ring", "Pop Heart", "Comic Star", "Studio Badge",
+		"Pop Dot", "Pop Heart", "Comic Ring", "Comic Star", "Studio Badge",
 		// T2 6x5
 		"Retro Sun", "Swirl Ink", "Pop Flutter", "Four-Color Pop", "Dot Matrix",
 		// T3 6x6
-		"Pop Smile", "Warhol Bloom", "Boom Burst", "Pop Diamond", "Gallery Ring",
+		"Pop Smile", "Prism Pop", "Boom Burst", "Pop Diamond", "Gallery Ring",
 		// T4 7x6
 		"Vinyl Spin", "Pow Rays", "Halftone Hive", "Paper Wings", "Ink Clover",
 		// T5 7x7
-		"Pop Monogram", "Daisy Print", "Flash Star", "Groovy Spiral", "Poster Crown",
+		"Pop Monogram", "Mystery Ink", "Flash Star", "Groovy Spiral", "Poster Crown",
 		// T6 8x6
 		"Screen Mesh", "Crush Heart", "Sun Splash", "Mod Quatrefoil", "Kite Cut",
 		// T7 8x7
-		"Neon Monarch", "Flower Power", "Whirlpool Ink", "Zing Burst", "Mural Halo",
+		"Neon Monarch", "Boxed Edition", "Whirlpool Ink", "Zing Burst", "Mural Halo",
 		// T8 8x8 Standard
 		"Zap Flash", "Pixel Screen", "Super Splash", "Studio Cross", "Gallery Center",
 		// T9 8x8 Expert
@@ -284,22 +285,22 @@ var campaignNames = [NumChapters][LevelsPerChapter]string{
 		// T10 8x8 Master
 		"Pop Hello", "Color Grid", "Mega Boom", "Iconic Frame", "Grand Pop Burst",
 	},
-	// Campaign 3: Cathedral Glass (50 unique stained-glass titles)
+	// Campaign 3: Cathedral Glass (50 unique stained-glass titles; L02/L12/L22/L32 = Special Pearl Showcases)
 	{
 		// T1 5x5
-		"Candle Shard", "Silver Lozenge", "Sacred Heart", "Vesper Star", "Cloister Halo",
+		"Candle Shard", "Sacred Heart", "Silver Lozenge", "Vesper Star", "Cloister Halo",
 		// T2 6x5
 		"Morning Rays", "Incense Coil", "Dove Wings", "Abbey Clover", "Leadlight Hex",
 		// T3 6x6
-		"Chapel Cross", "Lily Lancet", "Aurora Star", "Prism Diamond", "Choir Rosette",
+		"Chapel Cross", "Refraction", "Aurora Star", "Prism Diamond", "Choir Rosette",
 		// T4 7x6
 		"Bell Spiral", "Solstice Nave", "Glass Lattice", "Cherub Crest", "Transept Arch",
 		// T5 7x7
-		"Golden Chalice", "Altar Blossom", "Benediction", "Scroll Helix", "North Window",
+		"Golden Chalice", "Veiled Glass", "Benediction", "Scroll Helix", "North Window",
 		// T6 8x6
 		"Crystalline", "Rose Reliquary", "Sunlit Choir", "Gilded Trefoil", "Mitre Gem",
 		// T7 8x7
-		"Gabriel Wings", "Belfry Bloom", "Vesper Spiral", "Radiant Spire", "South Rose",
+		"Gabriel Wings", "Cloister Seal", "Vesper Spiral", "Radiant Spire", "South Rose",
 		// T8 8x8 Standard
 		"Lantern Arch", "Vault Matrix", "Hymn Rays", "Apse Tracery", "Sapphire Nave",
 		// T9 8x8 Expert
@@ -355,10 +356,11 @@ func buildCampaignPattern(campaignIdx, tierIdx int, tpl tierTemplate, boardShape
 		archShift = 6
 	}
 
-	// Keep L01/L02/L03 warmups & .5 Rose Window capstones locked to their iconic archetype,
-	// while gently rotating middle levels per campaign so all 4 worlds have distinct silhouettes!
+	// Keep L01 warmup, .2 Special Pearl Showcases (L02/L12/L22/L32), and .5 Rose Window capstones
+	// locked to their signature archetype, while rotating middle levels per campaign!
+	isShowcase := tierIdx == 1 || tierIdx == 11 || tierIdx == 21 || tierIdx == 31
 	arch := tpl.archetype
-	if tierIdx >= 3 && (tierIdx%5) != 4 {
+	if tierIdx >= 3 && !isShowcase && (tierIdx%5) != 4 {
 		arch = uint8((int(arch) + archShift) % 10)
 	}
 	rot := baseOffset + float64((tierIdx%5))*0.18

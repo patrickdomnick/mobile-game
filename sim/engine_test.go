@@ -84,6 +84,30 @@ func TestAll200CampaignArtworksSawtoothSculptedAndThreeStar(t *testing.T) {
 			}
 		}
 
+		// Verify dedicated easy .2 Special Pearl Intro Showcases (L02 ♥, L12 🌈, L22 ?, L32 🔒)!
+		switch tierIdx {
+		case 1: // L02: Zero-Blocker Heart Showcase
+			if !art.NoBlockers || art.MaxHearts < 2 || art.MaxRainbows != 0 || art.MaxHidden != 0 || art.MaxLocked != 0 {
+				t.Fatalf("level %d (%s): L02 must be zero-blocker ♥ showcase, got noBlockers=%v H=%d R=%d ?=%d L=%d",
+					lvlIdx, art.Name, art.NoBlockers, art.MaxHearts, art.MaxRainbows, art.MaxHidden, art.MaxLocked)
+			}
+		case 11: // L12: Easy Rainbow Showcase (3 colors, diff 1, ONLY Rainbows)
+			if art.Difficulty > 1 || e.QueueLen != 3 || art.MaxRainbows < 2 || art.MaxHearts != 0 || art.MaxHidden != 0 || art.MaxLocked != 0 {
+				t.Fatalf("level %d (%s): L12 must be easy 3-color 🌈-only showcase, got diff=%d colors=%d H=%d R=%d ?=%d L=%d",
+					lvlIdx, art.Name, art.Difficulty, e.QueueLen, art.MaxHearts, art.MaxRainbows, art.MaxHidden, art.MaxLocked)
+			}
+		case 21: // L22: Easy Hidden Showcase (4 colors, diff 1, ONLY Hidden)
+			if art.Difficulty > 1 || e.QueueLen != 4 || art.MaxHidden < 3 || art.MaxHearts != 0 || art.MaxRainbows != 0 || art.MaxLocked != 0 {
+				t.Fatalf("level %d (%s): L22 must be easy 4-color ?-only showcase, got diff=%d colors=%d H=%d R=%d ?=%d L=%d",
+					lvlIdx, art.Name, art.Difficulty, e.QueueLen, art.MaxHearts, art.MaxRainbows, art.MaxHidden, art.MaxLocked)
+			}
+		case 31: // L32: Easy Locked Showcase (3 colors, diff 1, ONLY Locked)
+			if art.Difficulty > 1 || e.QueueLen != 3 || art.MaxLocked < 2 || art.MaxHearts != 0 || art.MaxRainbows != 0 || art.MaxHidden != 0 {
+				t.Fatalf("level %d (%s): L32 must be easy 3-color 🔒-only showcase, got diff=%d colors=%d H=%d R=%d ?=%d L=%d",
+					lvlIdx, art.Name, art.Difficulty, e.QueueLen, art.MaxHearts, art.MaxRainbows, art.MaxHidden, art.MaxLocked)
+			}
+		}
+
 		// Verify L1-L2 zero-blocker warmups vs L3-L50 interlocking puzzles!
 		blockedCount := 0
 		for i := 0; i < e.TileCount; i++ {
@@ -265,11 +289,11 @@ func TestSoloFinaleLastTwoColorsUnlockSeparatelyAndTemporarySpotlight(t *testing
 		t.Fatalf("expected IsAnimating() == false once start spotlight finishes (for 0-FPS battery idle)")
 	}
 
-	// Periodic random wiggle picks ONLY an alive active-color pearl OR an alive Heart Pearl and settles cleanly!
+	// Periodic random wiggle picks ONLY an alive active-color pearl (never Rainbow, Hidden, or off-color Hearts!) and settles cleanly!
 	for k := 0; k < 8; k++ {
 		idx := e.TriggerRandomActiveWiggle()
-		if idx < 0 || !e.Tiles[idx].Alive || (!e.isActiveColor(e.Tiles[idx].Color) && !e.Tiles[idx].IsHeart) {
-			t.Fatalf("TriggerRandomActiveWiggle picked invalid tile %d", idx)
+		if idx < 0 || !e.Tiles[idx].Alive || !e.isActiveColor(e.Tiles[idx].Color) || e.Tiles[idx].Special == SpecialRainbow || e.Tiles[idx].Special == SpecialHidden {
+			t.Fatalf("TriggerRandomActiveWiggle picked invalid tile %d (color=%d special=%d active=%v)", idx, e.Tiles[idx].Color, e.Tiles[idx].Special, e.Active)
 		}
 		if e.Tiles[idx].JiggleT < 0.99 || !e.IsAnimating() {
 			t.Fatalf("expected wiggling tile %d to trigger IsAnimating()", idx)
@@ -720,12 +744,9 @@ func TestSeeded4DifficultiesAndSpecialPearlRules(t *testing.T) {
 				t.Fatalf("seed %d tier %d: expected locked=%v, got %d", seed, sp.tier, sp.locked, locked)
 			}
 
-			// Verify independent Rainbow wiggle on Medium/Hard/Extreme
-			if sp.rainbows {
-				rw := e.TriggerRandomRainbowWiggle()
-				if rw < 0 || e.Tiles[rw].Special != SpecialRainbow {
-					t.Fatalf("seed %d tier %d: TriggerRandomRainbowWiggle returned invalid tile %d", seed, sp.tier, rw)
-				}
+			// Verify Rainbow wiggle is completely disabled (no special-pearl wiggles!)
+			if rw := e.TriggerRandomRainbowWiggle(); rw != -1 {
+				t.Fatalf("seed %d tier %d: TriggerRandomRainbowWiggle must return -1 (disabled), got %d", seed, sp.tier, rw)
 			}
 
 			// Verify Locked pearl rejects tap while adjacent pearls exist & sets directional lock bits!
@@ -1123,3 +1144,77 @@ func TestBitboardMatchesReferenceAndFlowQuality(t *testing.T) {
 		}
 	}
 }
+
+func TestNoSpecialPearlWigglesAndBlockedHiddenRevealsOnActiveColor(t *testing.T) {
+	var e Engine
+	// Load 8x8 Grand Masterpiece (has Hearts, Rainbows, Hidden, and Locked pearls!)
+	e.LoadCuratedLevel(LevelsPerChapter - 1)
+
+	// 1. TriggerRandomActiveWiggle across 64 rolls must NEVER pick Rainbow, Hidden, or non-active Hearts!
+	for r := 0; r < 64; r++ {
+		idx := e.TriggerRandomActiveWiggle()
+		if idx < 0 {
+			t.Fatalf("expected active wiggle candidate at roll %d", r)
+		}
+		tl := e.Tiles[idx]
+		if !e.isActiveColor(tl.Color) {
+			t.Fatalf("roll %d: wiggled non-active color tile %d (color=%d special=%d active=%v)", r, idx, tl.Color, tl.Special, e.Active)
+		}
+		if tl.Special == SpecialRainbow || tl.Special == SpecialHidden {
+			t.Fatalf("roll %d: must NEVER wiggle Rainbow or Hidden pearl (tile %d special=%d)", r, idx, tl.Special)
+		}
+	}
+	if rw := e.TriggerRandomRainbowWiggle(); rw != -1 {
+		t.Fatalf("TriggerRandomRainbowWiggle must always return -1, got %d", rw)
+	}
+
+	// 2. Load Hidden Showcase (L22, index 21): verify ALL Hidden pearls start concealed,
+	// AND a BLOCKED Hidden pearl reveals immediately the moment its color activates (with ZERO wiggle)!
+	e.LoadCuratedLevel(21)
+	hiddenIdx := -1
+	for i := 0; i < e.TileCount; i++ {
+		if e.Tiles[i].Special == SpecialHidden {
+			if e.Tiles[i].Revealed {
+				t.Fatalf("L22 Hidden tile %d must start concealed dark", i)
+			}
+			if !isTileUnblocked(e.Tiles[:e.TileCount], i, e.GridCols, e.GridRows) && hiddenIdx < 0 {
+				hiddenIdx = i
+			}
+		}
+	}
+	if hiddenIdx < 0 {
+		// Force a controlled blocked Hidden tile for deterministic proof
+		e.Tiles[0] = Tile{Col: 1, Row: 1, Color: uint8(e.ColorQueue[2]), Dir: DirRight, Alive: true, Special: SpecialHidden, Revealed: false}
+		e.Tiles[1] = Tile{Col: 2, Row: 1, Color: uint8(e.ColorQueue[0]), Dir: DirRight, Alive: true, Special: SpecialNone}
+		hiddenIdx = 0
+	}
+	hidCol := e.Tiles[hiddenIdx].Color
+	if isTileUnblocked(e.Tiles[:e.TileCount], hiddenIdx, e.GridCols, e.GridRows) {
+		t.Fatalf("expected chosen Hidden tile %d to be blocked", hiddenIdx)
+	}
+	// Make hidCol active now -> even though hiddenIdx is STILL blocked, it MUST reveal immediately without wiggling!
+	prevEvents := e.HiddenRevealEvents
+	e.Active[0] = int(hidCol)
+	e.Remain[hidCol] = 3
+	e.updateSpecialStates(false)
+	if !e.Tiles[hiddenIdx].Revealed {
+		t.Fatalf("blocked Hidden tile %d (color %d) MUST reveal immediately once its color becomes active!", hiddenIdx, hidCol)
+	}
+	if e.HiddenRevealEvents <= prevEvents {
+		t.Fatalf("expected HiddenRevealEvents to increment on reveal")
+	}
+	if e.Tiles[hiddenIdx].JiggleT != 0 || e.Tiles[hiddenIdx].JiggleDelay != 0 {
+		t.Fatalf("revealed Hidden tile %d must NOT wiggle (JiggleT=%v Delay=%v)", hiddenIdx, e.Tiles[hiddenIdx].JiggleT, e.Tiles[hiddenIdx].JiggleDelay)
+	}
+	// Even after reveal, triggerColorJiggle and TriggerRandomActiveWiggle must NEVER wiggle that Hidden pearl!
+	e.triggerColorJiggle(hidCol, 0)
+	if e.Tiles[hiddenIdx].JiggleT != 0 {
+		t.Fatalf("triggerColorJiggle must NEVER wiggle revealed Hidden tile %d", hiddenIdx)
+	}
+	for r := 0; r < 64; r++ {
+		if pick := e.TriggerRandomActiveWiggle(); pick == hiddenIdx {
+			t.Fatalf("TriggerRandomActiveWiggle must NEVER wiggle revealed Hidden tile %d", hiddenIdx)
+		}
+	}
+}
+

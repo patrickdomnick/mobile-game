@@ -72,10 +72,14 @@ test('getDailyThemeForDateKey rotates deterministically across all 4 visual them
   assert.equal(seen.size, 4, 'expected all 4 visual themes across 28 daily keys');
 });
 
-test('getLevelTierLabel tags sculpted square breathers as Fun Shape and warmups cleanly', () => {
-  assert.equal(getLevelTierLabel({ noBlockers: true, difficulty: 0 }), 'Warm-Up');
-  assert.equal(getLevelTierLabel({ boardShape: 14, difficulty: 3 }), 'Fun Shape');
-  assert.equal(getLevelTierLabel({ difficulty: 11 }), 'Masterpiece');
+test('getLevelTierLabel tags sculpted square breathers as Fun Shape and .2 showcases cleanly', () => {
+  assert.equal(getLevelTierLabel({ id: 0, noBlockers: true, difficulty: 0 }), 'Warm-Up');
+  assert.equal(getLevelTierLabel({ id: 1, noBlockers: true, difficulty: 0, maxHearts: 2 }), '♥ Intro');
+  assert.equal(getLevelTierLabel({ id: 11, difficulty: 1, maxRainbows: 2, maxHearts: 0 }), '🌈 Intro');
+  assert.equal(getLevelTierLabel({ id: 21, difficulty: 1, maxHidden: 4, maxHearts: 0 }), '? Intro');
+  assert.equal(getLevelTierLabel({ id: 31, difficulty: 1, maxLocked: 2, maxHearts: 0 }), '🔒 Intro');
+  assert.equal(getLevelTierLabel({ id: 10, boardShape: 14, difficulty: 3 }), 'Fun Shape');
+  assert.equal(getLevelTierLabel({ id: 49, difficulty: 11 }), 'Masterpiece');
 });
 
 test('renderEmbroideryPreviewSvg produces crisp theme-matched SVG for unlocked and locked previews', () => {

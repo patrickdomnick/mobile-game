@@ -1005,70 +1005,98 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
             emissive += qCol * 0.42 * qRim * tileMask;
           }
 
-          // Locked Pearl Overlay: crisp brass-gold lock frame + directional clasp bars pointing ONLY to still-alive N/E/S/W neighbors!
+          // Locked Pearl Overlay: clean frosted metallic rim + low-profile perimeter edge clasps ONLY along
+          // still-occupied N/E/S/W sides (stays 100% clear of the pearl and directional arrow!).
           if (isLockedTile) {
-            let goldCol = toLinear(vec3<f32>(0.96, 0.76, 0.26));
-            let darkSteel = vec3<f32>(0.025, 0.024, 0.032);
-            let frameBand = smoothstep(-pitch * 0.068 - aa, -pitch * 0.068 + aa, dTile);
-            let innerGroove = smoothstep(-pitch * 0.088 - aa, -pitch * 0.088 + aa, dTile) * (1.0 - frameBand);
-            tileCol = mix(tileCol, darkSteel, innerGroove * 0.78);
-            tileCol = mix(tileCol, goldCol, frameBand * 0.90);
-            tMet = mix(tMet, 0.82, frameBand);
-            tRough = mix(tRough, 0.20, frameBand);
-            emissive += goldCol * 0.14 * frameBand * tileMask;
+            var frostCol = toLinear(vec3<f32>(0.64, 0.72, 0.84));
+            var rimMetal = toLinear(vec3<f32>(0.88, 0.84, 0.74));
+            var claspHi = toLinear(vec3<f32>(1.0, 0.90, 0.62));
+            var claspOutline = vec3<f32>(0.015, 0.018, 0.028);
+            if (theme == 1u) {
+              frostCol = toLinear(vec3<f32>(0.18, 0.34, 0.52));
+              rimMetal = toLinear(vec3<f32>(0.68, 0.94, 1.0));
+              claspHi = toLinear(vec3<f32>(0.85, 0.98, 1.0));
+            } else if (theme == 2u) {
+              frostCol = toLinear(vec3<f32>(0.76, 0.84, 0.94));
+              rimMetal = toLinear(vec3<f32>(0.24, 0.28, 0.36));
+              claspHi = toLinear(vec3<f32>(1.0, 0.84, 0.14));
+              claspOutline = vec3<f32>(0.004, 0.004, 0.006);
+            } else if (theme == 3u) {
+              frostCol = toLinear(vec3<f32>(0.26, 0.30, 0.44));
+              rimMetal = toLinear(vec3<f32>(0.86, 0.88, 0.94));
+              claspHi = toLinear(vec3<f32>(1.0, 0.92, 0.70));
+            }
 
-            let barHalfW = pitch * 0.056;
-            let barOutW = pitch * 0.086;
-            let rivetR = pitch * 0.072;
-            var lockBarOut: f32 = 0.0;
-            var lockBarMask: f32 = 0.0;
-            var lockRivetMask: f32 = 0.0;
+            // Gentle frosted glaze across card body (never obscures pearl color or arrow contrast)
+            tileCol = mix(tileCol, frostCol, select(0.22, 0.28, theme == 1u || theme == 3u));
+
+            // Crisp thin metallic locked bezel hugging the outermost edge
+            let lockRim = smoothstep(-pitch * 0.044 - aa, -pitch * 0.044 + aa, dTile);
+            tileCol = mix(tileCol, rimMetal, lockRim * 0.88);
+            tMet = mix(tMet, 0.80, lockRim);
+            tRough = mix(tRough, 0.22, lockRim);
+
+            // Compact high-contrast perimeter edge clasps strictly along each still-alive N/E/S/W neighbor edge
+            let claspSpan = pitch * 0.21;
+            let claspThick = pitch * 0.042;
+            let claspRad = pitch * 0.018;
+            let edgeCenter = tileHalf - claspThick * 0.45;
+            let outlinePad = pitch * 0.018;
+            let pinSpan = pitch * 0.095;
+            let pinThick = pitch * 0.018;
+            var claspOutMask: f32 = 0.0;
+            var claspBodyMask: f32 = 0.0;
+            var claspPinMask: f32 = 0.0;
+
             // North (1024u -> -Z)
             if ((flags & 1024u) != 0u) {
-              let dSeg = sdSegment2D(dLocal, vec2<f32>(0.0, -pitch * 0.14), vec2<f32>(0.0, -tileHalf));
-              lockBarOut = max(lockBarOut, smoothstep(aa, -aa, dSeg - barOutW));
-              lockBarMask = max(lockBarMask, smoothstep(aa, -aa, dSeg - barHalfW));
-              let dR = length(dLocal - vec2<f32>(0.0, -tileHalf + pitch * 0.055)) - rivetR;
-              lockRivetMask = max(lockRivetMask, smoothstep(aa, -aa, dR));
+              let q = dLocal - vec2<f32>(0.0, -edgeCenter);
+              let dBox = sdRoundedBox2D(q, vec2<f32>(claspSpan, claspThick), claspRad);
+              claspOutMask = max(claspOutMask, smoothstep(aa, -aa, dBox - outlinePad));
+              claspBodyMask = max(claspBodyMask, smoothstep(aa, -aa, dBox));
+              let dPin = sdRoundedBox2D(q, vec2<f32>(pinSpan, pinThick), pinThick);
+              claspPinMask = max(claspPinMask, smoothstep(aa, -aa, dPin));
             }
             // East (2048u -> +X)
             if ((flags & 2048u) != 0u) {
-              let dSeg = sdSegment2D(dLocal, vec2<f32>(pitch * 0.14, 0.0), vec2<f32>(tileHalf, 0.0));
-              lockBarOut = max(lockBarOut, smoothstep(aa, -aa, dSeg - barOutW));
-              lockBarMask = max(lockBarMask, smoothstep(aa, -aa, dSeg - barHalfW));
-              let dR = length(dLocal - vec2<f32>(tileHalf - pitch * 0.055, 0.0)) - rivetR;
-              lockRivetMask = max(lockRivetMask, smoothstep(aa, -aa, dR));
+              let q = dLocal - vec2<f32>(edgeCenter, 0.0);
+              let dBox = sdRoundedBox2D(q, vec2<f32>(claspThick, claspSpan), claspRad);
+              claspOutMask = max(claspOutMask, smoothstep(aa, -aa, dBox - outlinePad));
+              claspBodyMask = max(claspBodyMask, smoothstep(aa, -aa, dBox));
+              let dPin = sdRoundedBox2D(q, vec2<f32>(pinThick, pinSpan), pinThick);
+              claspPinMask = max(claspPinMask, smoothstep(aa, -aa, dPin));
             }
             // South (4096u -> +Z)
             if ((flags & 4096u) != 0u) {
-              let dSeg = sdSegment2D(dLocal, vec2<f32>(0.0, pitch * 0.14), vec2<f32>(0.0, tileHalf));
-              lockBarOut = max(lockBarOut, smoothstep(aa, -aa, dSeg - barOutW));
-              lockBarMask = max(lockBarMask, smoothstep(aa, -aa, dSeg - barHalfW));
-              let dR = length(dLocal - vec2<f32>(0.0, tileHalf - pitch * 0.055)) - rivetR;
-              lockRivetMask = max(lockRivetMask, smoothstep(aa, -aa, dR));
+              let q = dLocal - vec2<f32>(0.0, edgeCenter);
+              let dBox = sdRoundedBox2D(q, vec2<f32>(claspSpan, claspThick), claspRad);
+              claspOutMask = max(claspOutMask, smoothstep(aa, -aa, dBox - outlinePad));
+              claspBodyMask = max(claspBodyMask, smoothstep(aa, -aa, dBox));
+              let dPin = sdRoundedBox2D(q, vec2<f32>(pinSpan, pinThick), pinThick);
+              claspPinMask = max(claspPinMask, smoothstep(aa, -aa, dPin));
             }
             // West (8192u -> -X)
             if ((flags & 8192u) != 0u) {
-              let dSeg = sdSegment2D(dLocal, vec2<f32>(-pitch * 0.14, 0.0), vec2<f32>(-tileHalf, 0.0));
-              lockBarOut = max(lockBarOut, smoothstep(aa, -aa, dSeg - barOutW));
-              lockBarMask = max(lockBarMask, smoothstep(aa, -aa, dSeg - barHalfW));
-              let dR = length(dLocal - vec2<f32>(-tileHalf + pitch * 0.055, 0.0)) - rivetR;
-              lockRivetMask = max(lockRivetMask, smoothstep(aa, -aa, dR));
+              let q = dLocal - vec2<f32>(-edgeCenter, 0.0);
+              let dBox = sdRoundedBox2D(q, vec2<f32>(claspThick, claspSpan), claspRad);
+              claspOutMask = max(claspOutMask, smoothstep(aa, -aa, dBox - outlinePad));
+              claspBodyMask = max(claspBodyMask, smoothstep(aa, -aa, dBox));
+              let dPin = sdRoundedBox2D(q, vec2<f32>(pinThick, pinSpan), pinThick);
+              claspPinMask = max(claspPinMask, smoothstep(aa, -aa, dPin));
             }
 
-            if (lockBarOut > 0.002) {
-              tileCol = mix(tileCol, darkSteel, lockBarOut * 0.92);
+            if (claspOutMask > 0.002) {
+              tileCol = mix(tileCol, claspOutline, claspOutMask * 0.88);
             }
-            if (lockBarMask > 0.002) {
-              tileCol = mix(tileCol, goldCol, lockBarMask * 0.94);
-              tMet = mix(tMet, 0.86, lockBarMask);
-              tRough = mix(tRough, 0.18, lockBarMask);
-              emissive += goldCol * 0.30 * lockBarMask * tileMask;
+            if (claspBodyMask > 0.002) {
+              tileCol = mix(tileCol, rimMetal, claspBodyMask * 0.96);
+              tMet = mix(tMet, 0.88, claspBodyMask);
+              tRough = mix(tRough, 0.16, claspBodyMask);
+              emissive += rimMetal * select(0.18, 0.42, theme == 1u) * claspBodyMask * tileMask;
             }
-            if (lockRivetMask > 0.002) {
-              let amberGem = toLinear(vec3<f32>(1.0, 0.52, 0.10));
-              tileCol = mix(tileCol, amberGem, lockRivetMask);
-              emissive += amberGem * 0.90 * lockRivetMask * tileMask;
+            if (claspPinMask > 0.002) {
+              tileCol = mix(tileCol, claspHi, claspPinMask);
+              emissive += claspHi * select(0.45, 0.72, theme == 1u) * claspPinMask * tileMask;
             }
           }
 
@@ -1396,36 +1424,10 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
       let qMask = smoothstep(0.04, -0.04, dQ);
       pearlCol = mix(pearlCol, silver * 1.15, qMask * 0.92);
     } else if (hitSpecialKind == 4u) {
-      // Brushed-gold metallic lock clasp straps hugging ONLY the active locked axes (N/S and/or E/W) + center rivet!
-      let lp = vec2<f32>((hitPos.x - hitCenter.x) / hitRad, (hitPos.z - hitCenter.z) / hitRad);
-      var strapMask: f32 = 0.0;
-      if ((hitLockDirBits & 1u) != 0u) {
-        // N lock strap (-Z)
-        let dS = sdSegment2D(lp, vec2<f32>(0.0, 0.0), vec2<f32>(0.0, -1.05)) - 0.13;
-        strapMask = max(strapMask, smoothstep(0.05, -0.04, dS));
-      }
-      if ((hitLockDirBits & 2u) != 0u) {
-        // E lock strap (+X)
-        let dS = sdSegment2D(lp, vec2<f32>(0.0, 0.0), vec2<f32>(1.05, 0.0)) - 0.13;
-        strapMask = max(strapMask, smoothstep(0.05, -0.04, dS));
-      }
-      if ((hitLockDirBits & 4u) != 0u) {
-        // S lock strap (+Z)
-        let dS = sdSegment2D(lp, vec2<f32>(0.0, 0.0), vec2<f32>(0.0, 1.05)) - 0.13;
-        strapMask = max(strapMask, smoothstep(0.05, -0.04, dS));
-      }
-      if ((hitLockDirBits & 8u) != 0u) {
-        // W lock strap (-X)
-        let dS = sdSegment2D(lp, vec2<f32>(0.0, 0.0), vec2<f32>(-1.05, 0.0)) - 0.13;
-        strapMask = max(strapMask, smoothstep(0.05, -0.04, dS));
-      }
-      let bossR = length(lp);
-      let bossRing = smoothstep(0.28, 0.22, bossR);
-      let keyhole = smoothstep(0.11, 0.06, bossR);
-      let goldBand = toLinear(vec3<f32>(0.96, 0.78, 0.28)) * (0.65 + 0.55 * max(dot(normalize(hitNormal), normalize(vec3<f32>(-0.4, 0.8, -0.4))), 0.0));
-      let darkIron = vec3<f32>(0.02, 0.02, 0.028);
-      pearlCol = mix(pearlCol, goldBand, clamp(max(strapMask * 0.90, bossRing * 0.94), 0.0, 1.0));
-      pearlCol = mix(pearlCol, darkIron, keyhole * 0.90);
+      // Subtle crystalline rim sheen on Locked pearls (zero obstructive straps or keyhole over the gem!)
+      let ndv = clamp(dot(normalize(hitNormal), -rd), 0.0, 1.0);
+      let rimSheen = toLinear(vec3<f32>(0.86, 0.92, 1.0));
+      pearlCol += rimSheen * pow(1.0 - ndv, 2.8) * 0.34;
     }
 
     if (bestCov >= 0.995) {

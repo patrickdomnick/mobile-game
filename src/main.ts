@@ -1528,7 +1528,7 @@ async function bootstrap(): Promise<void> {
       requestAnimationFrame(frame);
     };
 
-    // Live-configurable periodic zero-spoiler active-color pearl wiggle (suppressed in Final-Color Mode & Intro!)
+    // Live-configurable periodic zero-spoiler active-color pearl wiggle (never wiggles Rainbow or Hidden!)
     window.setInterval(() => {
       if (!isReady || screenMode !== 'playing' || document.visibilityState !== 'visible') return;
       if (sim.isFinalColorMode() || sim.isIntroActive()) return;
@@ -1538,16 +1538,6 @@ async function bootstrap(): Promise<void> {
         wakeRenderer();
       }
     }, gameConfig.jiggle.intervalMs);
-
-    // Independent periodic Rainbow Wild Pearl wiggle (suppressed in Final-Color Mode & Intro!)
-    window.setInterval(() => {
-      if (!isReady || screenMode !== 'playing' || document.visibilityState !== 'visible') return;
-      if (sim.isFinalColorMode() || sim.isIntroActive()) return;
-      if (sheets.isAnySheetOpen() || sim.phase() !== 0) return;
-      if (sim.triggerRainbowWiggle() >= 0) {
-        wakeRenderer();
-      }
-    }, gameConfig.jiggle.rainbowIntervalMs);
 
     requestAnimationFrame(frame);
   } catch (err) {

@@ -2,7 +2,21 @@ import { CHAPTERS, CURATED_LEVELS, type ChapterDef } from './wasmBridge';
 
 const LEVELS_CACHE_KEY = 'pearl-loom-levels-catalog-v4';
 
-export function getLevelTierLabel(lvl: { noBlockers?: boolean; boardShape?: number; difficulty: number }): string {
+export function getLevelTierLabel(lvl: {
+  id?: number;
+  noBlockers?: boolean;
+  boardShape?: number;
+  difficulty: number;
+  maxHearts?: number;
+  maxRainbows?: number;
+  maxHidden?: number;
+  maxLocked?: number;
+}): string {
+  const pos = typeof lvl.id === 'number' ? ((lvl.id % 50) + 50) % 50 : -1;
+  if (pos === 1 && (lvl.maxHearts ?? 0) > 0) return '♥ Intro';
+  if (pos === 11 && (lvl.maxRainbows ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '🌈 Intro';
+  if (pos === 21 && (lvl.maxHidden ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '? Intro';
+  if (pos === 31 && (lvl.maxLocked ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '🔒 Intro';
   if (lvl.noBlockers || lvl.difficulty <= 0) return 'Warm-Up';
   if (lvl.boardShape && lvl.boardShape > 0) return 'Fun Shape';
   if (lvl.difficulty <= 2) return 'Easy';

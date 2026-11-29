@@ -222,7 +222,7 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
       expect(btn.inBounds, `${btn.sel} out of viewport`).toBe(true);
       expect(btn.height, `${btn.sel} touch target too short`).toBeGreaterThanOrEqual(36);
     }
-    await expect(page.locator('#menu-journey-main')).toHaveText('Play Dewdrop Ring');
+    await expect(page.locator('#menu-journey-main')).toHaveText('Play Jewel Heart');
     await page.screenshot({ path: path.join(RESULTS_DIR, 'start-menu.png') });
 
     // 5. Verify Spacious Settings Drawer (4 individual Special Pearl cards + Replay Tutorial + Haptics + Install Guide)
@@ -317,6 +317,25 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     expect(smileState.levelName).toBe('Pop Smile');
     expect(smileState.totalPearls).toBe(18);
     await page.screenshot({ path: path.join(RESULTS_DIR, 'fun-shape-smile.png') });
+
+    // 6c. Visually verify redesigned Locked Pearl perimeter edge clasps on dedicated easy .2 Locked Showcases!
+    for (const [lvlId, wantName, file] of [
+      [31, 'Gilded Vault', 'locked-redesign-jewel.png'],
+      [81, 'Firewall Lock', 'locked-redesign-neon.png'],
+      [131, 'Boxed Edition', 'locked-redesign-pop.png'],
+    ] as const) {
+      await page.evaluate(async (id) => {
+        window.__GAME_TEST__!.loadLevel(id);
+        await window.__GAME_TEST__!.stepTicks(6, false);
+      }, lvlId);
+      if (await page.locator('#tutorial-tooltip').isVisible()) {
+        await page.locator('#btn-tooltip-dismiss').click();
+      }
+      const lockSt = await page.evaluate(() => window.__GAME_TEST__!.getState());
+      expect(lockSt.levelName).toBe(wantName);
+      expect(lockSt.tiles.some((t) => t.special === 'locked' && t.lockedNow)).toBe(true);
+      await page.screenshot({ path: path.join(RESULTS_DIR, file) });
+    }
     await page.evaluate(() => window.__GAME_TEST__!.openStartMenu());
 
     // 7. Verify Daily Stitch Completion -> Saved into Daily Library with Miniature SVG Preview + Replay!

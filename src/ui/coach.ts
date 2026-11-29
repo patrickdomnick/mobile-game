@@ -26,13 +26,13 @@ const SPECIAL_ENCOUNTER_TIPS: Record<SeenSpecialKind, Omit<CoachTooltipContent, 
   hidden: {
     icon: '?',
     title: 'Hidden Pearl',
-    text: 'Starts dark—its true color reveals as soon as its lane opens up.',
+    text: 'Starts obsidian-dark—its true color reveals the moment its color can be stitched.',
     specialKind: 'hidden',
   },
   locked: {
     icon: '🔒',
     title: 'Locked Pearl',
-    text: 'Clear the adjacent pearls touching its 4 sides to unlock it.',
+    text: 'Sealed on each touching side—clear the adjacent pearls to unlock it.',
     specialKind: 'locked',
   },
 };
