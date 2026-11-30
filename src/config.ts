@@ -1,5 +1,11 @@
 const CONFIG_CACHE_KEY = 'pearl-loom-config-v1';
 
+export interface LeaderboardConfig {
+  mode: 'mock' | 'cloudflare';
+  apiBaseUrl: string;
+  requestTimeoutMs: number;
+}
+
 export interface GameConfig {
   version: number;
   jiggle: {
@@ -23,6 +29,7 @@ export interface GameConfig {
     hintPenalty: number;
     undoPenalty: number;
   };
+  leaderboard: LeaderboardConfig;
 }
 
 export interface LoadedGameConfig {
@@ -53,6 +60,11 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
     hintPenalty: 250,
     undoPenalty: 150,
   },
+  leaderboard: {
+    mode: 'mock',
+    apiBaseUrl: '',
+    requestTimeoutMs: 3500,
+  },
 };
 
 function clampNum(v: unknown, fallback: number, lo: number, hi: number): number {
@@ -66,6 +78,9 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
   const l = obj.lighting && typeof obj.lighting === 'object' ? (obj.lighting as Record<string, unknown>) : {};
   const f = obj.feedback && typeof obj.feedback === 'object' ? (obj.feedback as Record<string, unknown>) : {};
   const s = obj.scoring && typeof obj.scoring === 'object' ? (obj.scoring as Record<string, unknown>) : {};
+  const lb = obj.leaderboard && typeof obj.leaderboard === 'object' ? (obj.leaderboard as Record<string, unknown>) : {};
+  const apiBaseUrl = typeof lb.apiBaseUrl === 'string' ? lb.apiBaseUrl.trim().replace(/\/+$/, '') : '';
+  const mode: 'mock' | 'cloudflare' = lb.mode === 'cloudflare' && apiBaseUrl.length > 0 ? 'cloudflare' : 'mock';
 
   return {
     version: clampNum(obj.version, DEFAULT_GAME_CONFIG.version, 1, 999),
@@ -89,6 +104,13 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
       heartBonusMin: Math.round(clampNum(s.heartBonusMin, DEFAULT_GAME_CONFIG.scoring.heartBonusMin, 0, 2000)),
       hintPenalty: Math.round(clampNum(s.hintPenalty, DEFAULT_GAME_CONFIG.scoring.hintPenalty, 0, 2000)),
       undoPenalty: Math.round(clampNum(s.undoPenalty, DEFAULT_GAME_CONFIG.scoring.undoPenalty, 0, 2000)),
+    },
+    leaderboard: {
+      mode,
+      apiBaseUrl,
+      requestTimeoutMs: Math.round(
+        clampNum(lb.requestTimeoutMs, DEFAULT_GAME_CONFIG.leaderboard.requestTimeoutMs, 1000, 12000),
+      ),
     },
   };
 }

@@ -322,6 +322,66 @@
           </div>
         </div>
 
+        <!-- Cross-Platform Player Identity & 8-Char Sync Code (iPhone / Android / Tablet / PC) -->
+        <div id="settings-sync-card" class="settings-card settings-sync-card">
+          <div class="settings-toggle-row">
+            <div>
+              <h3 class="settings-heading">Player &amp; Cross-Device Sync</h3>
+              <p id="settings-sync-status" class="settings-sub">Playing as You · Local Preview Mode</p>
+            </div>
+            <span id="settings-sync-pill" class="sync-status-pill is-mock">Preview</span>
+          </div>
+
+          <form id="settings-name-form" class="sync-inline-form" aria-label="Change Player Name">
+            <input
+              id="input-settings-player-name"
+              class="seed-input sync-text-input"
+              type="text"
+              maxlength="16"
+              autocomplete="nickname"
+              spellcheck="false"
+              placeholder="Player name…"
+              aria-label="Player Name"
+            />
+            <button id="btn-settings-name-save" class="seed-play-btn sync-small-btn" type="submit">Save</button>
+          </form>
+
+          <div id="settings-sync-live-controls" class="sync-live-controls hidden">
+            <div class="sync-action-row">
+              <button id="btn-sync-gen-code" class="toggle-chip is-on sync-action-btn" type="button">
+                Generate Sync Code
+              </button>
+              <button id="btn-sync-unlink" class="toggle-chip sync-action-btn hidden" type="button">
+                Unlink Device
+              </button>
+            </div>
+
+            <div id="sync-code-box" class="sync-code-box hidden" aria-live="polite">
+              <div class="sync-code-main">
+                <strong id="sync-code-value" class="sync-code-value">PL-0000-00</strong>
+                <span id="sync-code-expiry" class="settings-sub">Valid 15 min · Single use</span>
+              </div>
+              <button id="btn-sync-copy-code" class="seed-play-btn sync-small-btn" type="button">Copy</button>
+            </div>
+
+            <form id="sync-link-form" class="sync-inline-form" aria-label="Link Another Device">
+              <input
+                id="input-sync-code"
+                class="seed-input sync-text-input sync-code-input"
+                type="text"
+                maxlength="12"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="Enter code (PL-XXXX-XX)"
+                aria-label="Cross-Device Sync Code"
+              />
+              <button id="btn-sync-link-submit" class="seed-play-btn sync-small-btn" type="submit">Link</button>
+            </form>
+            <p id="sync-feedback-msg" class="sync-feedback-msg hidden" role="status"></p>
+          </div>
+        </div>
+
         <!-- Spacious Individual Special Pearls Guide -->
         <div class="settings-section-label">SPECIAL PEARLS GUIDE</div>
         <div class="special-guide-list" aria-label="Special Pearls Guide">
@@ -621,6 +681,7 @@
             </div>
             <span id="complete-rank-delta" class="complete-rank-delta is-new">★ NEW RANK</span>
           </div>
+          <p id="complete-rank-status" class="complete-rank-status hidden" role="status"></p>
           <div id="complete-rank-ladder" class="complete-rank-ladder" aria-label="Nearby Players"></div>
           <button id="btn-complete-leaderboard" class="complete-rank-expand-btn" type="button">
             <span>View Full Top 50</span>
@@ -693,6 +754,12 @@
           <button id="btn-lb-name-cancel" class="pill pill-btn lb-name-cancel-btn" type="button">Cancel</button>
         </form>
 
+        <!-- Non-blocking Live Sync / Offline Fallback Status Bar -->
+        <div id="lb-status-bar" class="lb-status-bar hidden" role="status">
+          <span id="lb-status-text" class="lb-status-text">Offline · Showing saved rankings</span>
+          <button id="btn-lb-retry" class="lb-retry-btn hidden" type="button">Retry</button>
+        </div>
+
         <!-- Hero Top-3 Stepped Podium -->
         <div id="lb-podium" class="lb-podium" aria-label="Top 3 Players"></div>
 
@@ -706,7 +773,7 @@
         </div>
         <div id="lb-list" class="lb-list" aria-label="Top 50 Leaderboard"></div>
 
-        <p class="lb-preview-note">Preview Rankings · Local Mock Data (Ready for Live Sync)</p>
+        <p id="lb-preview-note" class="lb-preview-note">✦ Preview Rankings · Local Mock Data (Ready for Cloudflare D1)</p>
       </section>
 
       <!-- =============================================================== -->

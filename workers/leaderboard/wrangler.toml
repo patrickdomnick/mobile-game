@@ -1,0 +1,12 @@
+name = "pearl-loom-leaderboard"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://patrickdomnick.github.io,http://localhost:5173,http://127.0.0.1:4173"
+
+# Run `npx wrangler d1 create pearl-loom-lb` and replace database_id below before deploying to production.
+[[d1_databases]]
+binding = "DB"
+database_name = "pearl-loom-lb"
+database_id = "00000000-0000-0000-0000-000000000000"

@@ -4,14 +4,24 @@ import { unprojectScreenToPlane } from './camera';
 import { loadGameConfig, type GameConfig } from './config';
 import { EmbroideryGalleryStore, formatDateKeyLabel, getTodayDateKey } from './gallery';
 import {
-  MockLeaderboardProvider,
   buildCuratedBoardMeta,
   buildDailyBoardMeta,
   type LeaderboardBoardMeta,
+  type LeaderboardSnapshot,
   type LeaderboardUserRun,
+  type LocalScoreMergeItem,
 } from './leaderboard';
+import { createLeaderboardProvider } from './leaderboardCloudflare';
 import { getLevelTierLabel, loadLevelsCatalog, type RemoteLevelDef } from './levels';
-import { isIosDevice, isStandalonePwa, isTouchDevice, setupInstallPrompt, setupPwaUpdateManager, setupSafariPwaShell } from './pwa';
+import {
+  isIosDevice,
+  isMacSafari,
+  isStandalonePwa,
+  isTouchDevice,
+  setupInstallPrompt,
+  setupPwaUpdateManager,
+  setupSafariPwaShell,
+} from './pwa';
 import { WebGPURaytracer } from './renderer/webgpu';
 import { installGameTestBridge, type GameTestBridge, type GameTestState, type ScreenMode } from './testBridge';
 import { CoachTooltipController } from './ui/coach';
@@ -117,6 +127,20 @@ async function bootstrap(): Promise<void> {
   const settingsInstallBtn = document.getElementById('btn-settings-install') as HTMLButtonElement | null;
   const replayTutorialBtn = document.getElementById('btn-replay-tutorial');
 
+  const settingsSyncStatus = document.getElementById('settings-sync-status');
+  const settingsSyncPill = document.getElementById('settings-sync-pill');
+  const settingsNameForm = document.getElementById('settings-name-form') as HTMLFormElement | null;
+  const settingsNameInput = document.getElementById('input-settings-player-name') as HTMLInputElement | null;
+  const settingsSyncLiveControls = document.getElementById('settings-sync-live-controls');
+  const syncGenCodeBtn = document.getElementById('btn-sync-gen-code') as HTMLButtonElement | null;
+  const syncUnlinkBtn = document.getElementById('btn-sync-unlink') as HTMLButtonElement | null;
+  const syncCodeBox = document.getElementById('sync-code-box');
+  const syncCodeValue = document.getElementById('sync-code-value');
+  const syncCopyCodeBtn = document.getElementById('btn-sync-copy-code') as HTMLButtonElement | null;
+  const syncLinkForm = document.getElementById('sync-link-form') as HTMLFormElement | null;
+  const syncCodeInput = document.getElementById('input-sync-code') as HTMLInputElement | null;
+  const syncFeedbackMsg = document.getElementById('sync-feedback-msg');
+
   const closeGalleryBtn = document.getElementById('btn-close-gallery');
   const closeDailyLibraryBtn = document.getElementById('btn-close-daily-library');
   const dailyLibRanksBtn = document.getElementById('btn-daily-lib-ranks');
@@ -145,6 +169,7 @@ async function bootstrap(): Promise<void> {
     rankBadge: document.getElementById('complete-rank-badge'),
     pctBadge: document.getElementById('complete-rank-pct'),
     deltaBadge: document.getElementById('complete-rank-delta'),
+    statusLine: document.getElementById('complete-rank-status'),
     ladder: document.getElementById('complete-rank-ladder'),
     expandBtn: document.getElementById('btn-complete-leaderboard') as HTMLButtonElement | null,
   };
@@ -233,23 +258,40 @@ async function bootstrap(): Promise<void> {
     };
     renderer.setOnDeviceRecovered(wakeRenderer);
 
+    let runStartedAt = performance.now();
     const prepareRunStart = (isTutorial = false): void => {
       coach.setTutorialActive(isTutorial);
       lastUserTapAt = performance.now();
+      runStartedAt = lastUserTapAt;
       recordedCompleteKey = '';
       lastCompleteLeaderboardReq = null;
+      lastCompleteLiveSnapshot = null;
+      lastCompleteSubmitGen++;
       lastRenderedCompleteRankKey = '';
       displayedScore = 0;
       lastPoppedScore = 0;
     };
 
-    const leaderboard = new MockLeaderboardProvider();
+    const leaderboard = createLeaderboardProvider(gameConfig.leaderboard, () => gallery.getPlayerName());
     let lastCompleteLeaderboardReq: { meta: LeaderboardBoardMeta; userRun: LeaderboardUserRun } | null = null;
+    let lastCompleteLiveSnapshot: LeaderboardSnapshot | null = null;
+    let lastCompleteSubmitGen = 0;
     let lastRenderedCompleteRankKey = '';
 
-    const refreshCompleteSpotlight = (): void => {
+    const refreshCompleteSpotlight = (opts?: { syncing?: boolean; offlinePending?: boolean }): void => {
       if (!lastCompleteLeaderboardReq) {
         renderCompleteRankSpotlight(null, completeRankEls);
+        return;
+      }
+      if (leaderboard.getMode() === 'cloudflare') {
+        const snap =
+          lastCompleteLiveSnapshot ??
+          leaderboard.getCachedBoardSnapshot({
+            meta: lastCompleteLeaderboardReq.meta,
+            playerName: gallery.getPlayerName(),
+            userRun: lastCompleteLeaderboardReq.userRun,
+          });
+        renderCompleteRankSpotlight(snap, completeRankEls, opts);
         return;
       }
       const lbSnap = leaderboard.getBoardSnapshot({
@@ -264,6 +306,7 @@ async function bootstrap(): Promise<void> {
       getHapticsEnabled: () => settings.hapticsEnabled,
       onPlayerNameChanged: () => {
         refreshCompleteSpotlight();
+        updateSyncUi();
         sheets.refreshAll();
       },
       onVisibilityChanged: () => {
@@ -408,9 +451,13 @@ async function bootstrap(): Promise<void> {
       if (settingsInstallStatus) {
         settingsInstallStatus.textContent = standalone
           ? 'Running as installed full-screen app ✦'
-          : isIosDevice()
-            ? 'In Safari: tap ••• → Share → Add to Home Screen'
-            : 'Play full-screen like a native mobile app';
+          : installCtrl.canTriggerNativeInstall()
+            ? 'Install Pearl Loom as a full-screen app on this device'
+            : isIosDevice()
+              ? 'In Safari: tap ••• → Share → Add to Home Screen'
+              : isMacSafari()
+                ? 'In Safari: click File → Add to Dock'
+                : 'Install full-screen from your browser menu';
       }
       if (settingsInstallBtn) {
         if (standalone) {
@@ -421,6 +468,60 @@ async function bootstrap(): Promise<void> {
           settingsInstallBtn.disabled = false;
           settingsInstallBtn.textContent = installCtrl.canTriggerNativeInstall() ? 'Install' : 'How';
           settingsInstallBtn.classList.add('is-on');
+        }
+      }
+    };
+
+    const setSyncFeedback = (msg: string | null, isError = false): void => {
+      if (!syncFeedbackMsg) return;
+      if (!msg) {
+        syncFeedbackMsg.classList.add('hidden');
+        syncFeedbackMsg.textContent = '';
+        return;
+      }
+      syncFeedbackMsg.textContent = msg;
+      syncFeedbackMsg.classList.remove('hidden');
+      syncFeedbackMsg.classList.toggle('is-error', isError);
+    };
+
+    const updateSyncUi = (): void => {
+      const playerName = gallery.getPlayerName();
+      const conn = leaderboard.getConnectionState();
+      if (settingsNameInput && document.activeElement !== settingsNameInput) {
+        settingsNameInput.value = playerName;
+      }
+      if (settingsSyncLiveControls) {
+        settingsSyncLiveControls.classList.toggle('hidden', conn.mode !== 'cloudflare');
+      }
+      if (syncUnlinkBtn) {
+        syncUnlinkBtn.classList.toggle('hidden', !conn.hasDeviceToken || conn.linkedDevices <= 1);
+      }
+      if (settingsSyncPill) {
+        settingsSyncPill.classList.remove('is-mock', 'is-online', 'is-offline');
+        if (conn.mode === 'mock') {
+          settingsSyncPill.textContent = 'Preview';
+          settingsSyncPill.classList.add('is-mock');
+        } else if (conn.status === 'online') {
+          settingsSyncPill.textContent = conn.linkedDevices > 1 ? `Synced (${conn.linkedDevices})` : 'Live';
+          settingsSyncPill.classList.add('is-online');
+        } else {
+          settingsSyncPill.textContent = conn.pendingOutbox > 0 ? `Offline (${conn.pendingOutbox})` : 'Offline';
+          settingsSyncPill.classList.add('is-offline');
+        }
+      }
+      if (settingsSyncStatus) {
+        if (conn.mode === 'mock') {
+          settingsSyncStatus.textContent = `Playing as ${playerName} · Local Preview Mode`;
+        } else if (conn.status === 'online') {
+          settingsSyncStatus.textContent =
+            conn.linkedDevices > 1
+              ? `${playerName} · Linked across ${conn.linkedDevices} devices`
+              : `${playerName} · Anonymous Cloud Profile (tap Generate Code to link another device)`;
+        } else {
+          settingsSyncStatus.textContent =
+            conn.pendingOutbox > 0
+              ? `${playerName} · Offline (${conn.pendingOutbox} score queued to sync)`
+              : `${playerName} · Offline (plays locally, syncs automatically)`;
         }
       }
     };
@@ -490,6 +591,8 @@ async function bootstrap(): Promise<void> {
       updateSolarUi(getEffectiveHours());
       updateAudioUi();
       updateInstallUi();
+      updateSyncUi();
+      setSyncFeedback(null);
       sheets.closeAll();
       sheets.settingsSheet?.classList.remove('hidden');
       syncUpdateBanner();
@@ -614,7 +717,34 @@ async function bootstrap(): Promise<void> {
           } else {
             lastCompleteLeaderboardReq = null;
           }
+          lastCompleteLiveSnapshot = null;
           lastRenderedCompleteRankKey = '';
+
+          if (lastCompleteLeaderboardReq && leaderboard.getMode() === 'cloudflare') {
+            const submitGen = ++lastCompleteSubmitGen;
+            const durationMs = Math.max(3000, Math.round(performance.now() - runStartedAt));
+            const submitReq = lastCompleteLeaderboardReq;
+            void leaderboard
+              .submitRun(
+                {
+                  meta: submitReq.meta,
+                  playerName: gallery.getPlayerName(),
+                  userRun: submitReq.userRun,
+                },
+                durationMs,
+              )
+              .then((liveSnap) => {
+                if (submitGen !== lastCompleteSubmitGen) return;
+                if (liveSnap) {
+                  lastCompleteLiveSnapshot = liveSnap;
+                  refreshCompleteSpotlight();
+                } else {
+                  refreshCompleteSpotlight({ offlinePending: true });
+                }
+                updateSyncUi();
+                sheets.refreshAll();
+              });
+          }
 
           if (coach.isTutorialActive() && snap.mode === 'curated' && snap.levelIndex === 0) {
             gallery.markOnboardingCompleted();
@@ -742,7 +872,8 @@ async function bootstrap(): Promise<void> {
             if (isTutorialComplete || !lastCompleteLeaderboardReq) {
               renderCompleteRankSpotlight(null, completeRankEls);
             } else {
-              refreshCompleteSpotlight();
+              const awaitingLive = leaderboard.getMode() === 'cloudflare' && !lastCompleteLiveSnapshot;
+              refreshCompleteSpotlight(awaitingLive ? { syncing: true } : undefined);
             }
           }
 
@@ -1190,6 +1321,146 @@ async function bootstrap(): Promise<void> {
     hintBtn?.addEventListener('click', handleHint);
     nextLevelBtn?.addEventListener('click', handleNextPattern);
 
+    // Settings: Player Name & Cross-Device Sync Code (Safari-native, zero email redirect!)
+    const resetSafariViewportScroll = (): void => {
+      window.scrollTo(0, 0);
+    };
+    settingsNameInput?.addEventListener('blur', resetSafariViewportScroll);
+    syncCodeInput?.addEventListener('blur', resetSafariViewportScroll);
+    customSeedInput?.addEventListener('blur', resetSafariViewportScroll);
+
+    settingsNameForm?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      const clean = gallery.setPlayerName(settingsNameInput?.value ?? '');
+      void leaderboard.syncDisplayName(clean);
+      updateSyncUi();
+      leaderboardSheet.rerender();
+      refreshCompleteSpotlight();
+      sheets.refreshAll();
+      setSyncFeedback(`Saved name as "${clean}".`, false);
+    });
+
+    syncGenCodeBtn?.addEventListener('click', async () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      if (syncGenCodeBtn) syncGenCodeBtn.disabled = true;
+      setSyncFeedback('Generating 15-minute sync code…', false);
+      const res = await leaderboard.generateSyncCode();
+      if (syncGenCodeBtn) syncGenCodeBtn.disabled = false;
+      if (res && syncCodeBox && syncCodeValue) {
+        syncCodeValue.textContent = res.code;
+        syncCodeBox.classList.remove('hidden');
+        setSyncFeedback('Enter this code on your other device within 15 minutes.', false);
+      } else {
+        setSyncFeedback('Offline or server unreachable — try again when connected.', true);
+      }
+      updateSyncUi();
+    });
+
+    syncCopyCodeBtn?.addEventListener('click', async () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      const code = syncCodeValue?.textContent?.trim() ?? '';
+      if (!code) return;
+      try {
+        await navigator.clipboard?.writeText(code);
+        setSyncFeedback(`Copied ${code} to clipboard!`, false);
+      } catch {
+        setSyncFeedback(`Code: ${code} (copy manually).`, false);
+      }
+    });
+
+    syncLinkForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      const rawCode = syncCodeInput?.value.trim() ?? '';
+      if (!rawCode) {
+        setSyncFeedback('Enter a sync code from your other device.', true);
+        return;
+      }
+      setSyncFeedback('Linking device and merging best scores…', false);
+      const prog = gallery.getSnapshot();
+      const localScores: LocalScoreMergeItem[] = [];
+      for (const [idStr, rec] of Object.entries(prog.completedCurated)) {
+        localScores.push({
+          boardKey: `curated:${idStr}`,
+          score: rec.bestScore,
+          stars: rec.bestStars,
+          maxStreak: rec.bestMaxStreak,
+        });
+      }
+      for (const d of prog.dailyHistory.slice(0, 15)) {
+        localScores.push({
+          boardKey: `daily:${d.dateKey}`,
+          score: d.bestScore,
+          stars: d.bestStars,
+          maxStreak: d.bestMaxStreak,
+        });
+      }
+      const res = await leaderboard.linkWithSyncCode(rawCode, localScores);
+      if (res.ok) {
+        if (res.displayName) {
+          gallery.setPlayerName(res.displayName);
+        }
+        if (syncCodeInput) syncCodeInput.value = '';
+        syncCodeBox?.classList.add('hidden');
+        setSyncFeedback(`Linked! Playing as ${res.displayName ?? gallery.getPlayerName()} across ${res.linkedDevices ?? 2} devices.`, false);
+        sheets.refreshAll();
+        refreshCompleteSpotlight();
+      } else {
+        setSyncFeedback(res.error ?? 'Could not link device.', true);
+      }
+      updateSyncUi();
+    });
+
+    syncUnlinkBtn?.addEventListener('click', () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      leaderboard.unlinkDevice();
+      syncCodeBox?.classList.add('hidden');
+      setSyncFeedback('Device unlinked. Future scores will use a fresh profile.', false);
+      updateSyncUi();
+      sheets.refreshAll();
+    });
+
+    // Cross-platform Desktop / iPad keyboard shortcut: Escape closes the topmost open sheet cleanly!
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (leaderboardSheet.isOpen()) {
+        leaderboardSheet.close();
+        return;
+      }
+      if (sheets.isAnySheetOpen()) {
+        sheets.closeAll();
+        syncUpdateBanner();
+        wakeRenderer();
+      }
+    });
+
+    const syncLeaderboardBackground = (): void => {
+      if (leaderboard.getMode() !== 'cloudflare') return;
+      void leaderboard.flushOutbox().then((flushed) => {
+        void leaderboard.refreshMyRankSummaries().then((refreshed) => {
+          if (flushed > 0 || refreshed) {
+            sheets.refreshAll();
+            updateSyncUi();
+          }
+        });
+      });
+    };
+
+    window.addEventListener('online', () => {
+      leaderboard.resetCircuitBreaker();
+      syncLeaderboardBackground();
+      updateSyncUi();
+    });
+    window.addEventListener('offline', () => {
+      updateSyncUi();
+    });
+
     // Global capture-phase gesture unlock for iOS Safari Web Audio
     const handleGlobalAudioUnlock = (): void => {
       soundscape.unlock();
@@ -1208,6 +1479,7 @@ async function bootstrap(): Promise<void> {
       soundscape.setVisibilityHidden(hidden);
       if (!hidden) {
         handleViewportResize();
+        syncLeaderboardBackground();
         if (screenMode === 'menu' || lastKnownPhase === 'complete') {
           void updateMgr.checkForUpdate();
         }
@@ -1216,6 +1488,7 @@ async function bootstrap(): Promise<void> {
     window.addEventListener('pageshow', () => {
       soundscape.handleForegroundResume();
       handleViewportResize();
+      syncLeaderboardBackground();
       if (screenMode === 'menu' || lastKnownPhase === 'complete') {
         void updateMgr.checkForUpdate();
       }
@@ -1263,6 +1536,7 @@ async function bootstrap(): Promise<void> {
       clearRunTracking: () => {
         recordedCompleteKey = '';
         lastCompleteLeaderboardReq = null;
+        lastCompleteLiveSnapshot = null;
         lastRenderedCompleteRankKey = '';
         displayedScore = 0;
         lastPoppedScore = 0;
@@ -1319,11 +1593,14 @@ async function bootstrap(): Promise<void> {
       },
       setPlayerName: (name: string) => {
         const clean = gallery.setPlayerName(name);
+        void leaderboard.syncDisplayName(clean);
+        updateSyncUi();
         leaderboardSheet.rerender();
         refreshCompleteSpotlight();
         sheets.refreshAll();
         return clean;
       },
+      getLeaderboardStatus: () => leaderboard.getConnectionState(),
       syncUpdateBanner,
     });
 
@@ -1336,6 +1613,8 @@ async function bootstrap(): Promise<void> {
     await renderer.flush();
     isReady = true;
     resolveReady();
+    // Kick off non-blocking background outbox flush & batch rank summary sync once live
+    syncLeaderboardBackground();
 
     // True 0-FPS Event-Driven Battery-Saving Frame Loop
     let lastTs = performance.now();

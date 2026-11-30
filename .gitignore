@@ -16,3 +16,4 @@ blob-report/
 *.log
 .env
 .env.local
+.wrangler/

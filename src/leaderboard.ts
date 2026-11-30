@@ -72,17 +72,62 @@ export interface LeaderboardSnapshot {
   nextRankGap: number | null;
   topTenScore: number;
   leaderScore: number;
-  source: 'mock' | 'live';
+  source: 'mock' | 'live' | 'cache' | 'offline';
+  offlineNotice?: string;
+}
+
+export interface LeaderboardConnectionState {
+  mode: 'mock' | 'cloudflare';
+  status: 'mock' | 'online' | 'offline' | 'degraded';
+  pendingOutbox: number;
+  linkedDevices: number;
+  hasDeviceToken: boolean;
+}
+
+export interface SyncCodeResult {
+  code: string;
+  expiresAt: number;
+}
+
+export interface LinkAccountResult {
+  ok: boolean;
+  displayName?: string;
+  linkedDevices?: number;
+  error?: string;
+}
+
+export interface LocalScoreMergeItem {
+  boardKey: string;
+  score: number;
+  stars: number;
+  maxStreak: number;
+  cleanPct?: number;
+}
+
+export function boardKeyToString(key: LeaderboardBoardKey): string {
+  return key.kind === 'curated' ? `curated:${key.levelId}` : `daily:${key.dateKey}`;
 }
 
 /**
- * Backend-ready leaderboard abstraction.
- * Currently backed by MockLeaderboardProvider; swap to an HTTP implementation
- * later without changing any UI component or sheet controller.
+ * Offline-first, backend-ready leaderboard abstraction.
+ * Supports synchronous cache reads (for 120 FPS Level Select) and non-blocking async
+ * Cloudflare Workers + D1 operations that NEVER throw or freeze the UI when offline.
  */
 export interface LeaderboardProvider {
+  getMode(): 'mock' | 'cloudflare';
+  getConnectionState(): LeaderboardConnectionState;
   getBoardSnapshot(params: LeaderboardQueryParams): LeaderboardSnapshot;
+  getCachedBoardSnapshot(params: LeaderboardQueryParams): LeaderboardSnapshot | null;
   getUserRankSummary(params: LeaderboardQueryParams): LeaderboardRankSummary | null;
+  fetchBoardSnapshot(params: LeaderboardQueryParams): Promise<LeaderboardSnapshot>;
+  submitRun(params: LeaderboardQueryParams, durationMs: number): Promise<LeaderboardSnapshot | null>;
+  refreshMyRankSummaries(): Promise<boolean>;
+  syncDisplayName(name: string): Promise<boolean>;
+  generateSyncCode(): Promise<SyncCodeResult | null>;
+  linkWithSyncCode(code: string, localScores: readonly LocalScoreMergeItem[]): Promise<LinkAccountResult>;
+  unlinkDevice(): void;
+  flushOutbox(): Promise<number>;
+  resetCircuitBreaker(): void;
 }
 
 interface MockRivalRow {
@@ -488,5 +533,62 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
       leaderScore: merged[0]?.score ?? 0,
       source: 'mock',
     };
+  }
+
+  getMode(): 'mock' {
+    return 'mock';
+  }
+
+  getConnectionState(): LeaderboardConnectionState {
+    return {
+      mode: 'mock',
+      status: 'mock',
+      pendingOutbox: 0,
+      linkedDevices: 1,
+      hasDeviceToken: false,
+    };
+  }
+
+  getCachedBoardSnapshot(params: LeaderboardQueryParams): LeaderboardSnapshot | null {
+    return this.getBoardSnapshot(params);
+  }
+
+  async fetchBoardSnapshot(params: LeaderboardQueryParams): Promise<LeaderboardSnapshot> {
+    return this.getBoardSnapshot(params);
+  }
+
+  async submitRun(params: LeaderboardQueryParams, _durationMs: number): Promise<LeaderboardSnapshot | null> {
+    return this.getBoardSnapshot(params);
+  }
+
+  async refreshMyRankSummaries(): Promise<boolean> {
+    return false;
+  }
+
+  async syncDisplayName(_name: string): Promise<boolean> {
+    return true;
+  }
+
+  async generateSyncCode(): Promise<SyncCodeResult | null> {
+    return null;
+  }
+
+  async linkWithSyncCode(_code: string, _localScores: readonly LocalScoreMergeItem[]): Promise<LinkAccountResult> {
+    return {
+      ok: false,
+      error: 'Cross-device sync activates automatically once connected to Cloudflare live mode.',
+    };
+  }
+
+  unlinkDevice(): void {
+    // No-op in local mock mode
+  }
+
+  async flushOutbox(): Promise<number> {
+    return 0;
+  }
+
+  resetCircuitBreaker(): void {
+    // No-op in local mock mode
   }
 }

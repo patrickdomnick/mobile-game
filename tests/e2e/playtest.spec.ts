@@ -811,13 +811,35 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await expect(page.locator('#complete-rank-ladder .complete-ladder-row.is-you')).toContainText('Patrick');
     await page.screenshot({ path: path.join(RESULTS_DIR, 'leaderboard-complete.png') });
 
-    // Tapping "View Full Top 50 ->" opens leaderboard cleanly over completion modal and returns cleanly on close!
+    // Tapping "View Full Top 50 ->" opens leaderboard cleanly over completion modal, and Escape key closes it!
     await page.locator('#btn-complete-leaderboard').click();
     await expect(page.locator('#overlay-leaderboard')).toBeVisible();
     await expect(page.locator('#lb-you-banner')).toContainText('Patrick');
-    await page.locator('#btn-close-leaderboard').click();
+    await page.keyboard.press('Escape');
     await expect(page.locator('#overlay-leaderboard')).toBeHidden();
     await expect(page.locator('#overlay-complete')).toBeVisible();
+
+    // 16. Verify Cross-Platform Settings Player & Sync Card + Tablet/Desktop Centered Sheet Framing!
+    await page.evaluate(() => window.__GAME_TEST__!.openSheet('settings'));
+    await expect(page.locator('#overlay-settings')).toBeVisible();
+    await expect(page.locator('#settings-sync-card')).toBeVisible();
+    await expect(page.locator('#input-settings-player-name')).toHaveValue('Patrick');
+    await page.locator('#settings-sync-card').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'settings-sync.png') });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#overlay-settings')).toBeHidden();
+
+    // Verify Tablet/Desktop width (900x852) keeps sheets crisply centered at <= 460px instead of stretching full-bleed!
+    await page.setViewportSize({ width: 900, height: 852 });
+    await page.evaluate(() => window.__GAME_TEST__!.openLeaderboard(0));
+    await expect(page.locator('#overlay-leaderboard')).toBeVisible();
+    const desktopSheetBox = await page.locator('#overlay-leaderboard').boundingBox();
+    expect(desktopSheetBox).toBeTruthy();
+    expect(desktopSheetBox!.width).toBeLessThanOrEqual(465);
+    expect(desktopSheetBox!.x).toBeGreaterThan(180);
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'desktop-tablet-leaderboard.png') });
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 393, height: 852 });
 
     expect(consoleErrors, `Console errors: ${consoleErrors.join('\n')}`).toEqual([]);
     expect(pageErrors, `Page errors: ${pageErrors.join('\n')}`).toEqual([]);

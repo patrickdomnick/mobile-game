@@ -328,7 +328,28 @@ Introducing visual, world-themed competitive rankings across all 220 Campaign Le
 
 ---
 
-## 16. Iteration Log
+## 16. Pearl Loom v3.5 Design Delta — Cross-Platform Cloudflare Workers + D1 Leaderboard, Offline Resilience & Safari/PC/Tablet Polish (`Status: Locked`)
+
+Extending Pearl Loom's leaderboard into a real, \$0/month cross-platform edge backend (iPhone, iPad, Android, PC PWAs) with zero-error offline resilience:
+
+1. **Cloudflare Workers + D1 Edge Backend (`workers/leaderboard/`)**:
+   - Single zero-dependency TypeScript Worker backed by Cloudflare D1 (Edge SQLite, never auto-pauses, \$0/mo free tier).
+   - Indexed `users`, `device_tokens` (SHA-256 hashed), `link_codes` (15-min single-use), `level_bounds` (all 220 physics ceilings), and `scores` tables.
+   - Tier 1 Pragmatic Security: Bearer token auth, server-side `level_bounds` exact max-score ceiling, star/streak/clean/duration plausibility checks, `2.5s` per-user rate limiting, monotonic PB-only upserts, and CORS allowlist.
+   - Deterministic SQL seed exporter (`scripts/export-leaderboard-sql.mjs`) generating both production `seed-bounds.sql` and local dev `seed-mock.sql`.
+2. **Bulletproof Offline & Dead-Server Client (`src/leaderboardCloudflare.ts`)**:
+   - Strict `AbortController` timeouts (`3.5s` read / `4.5s` write) wrapped in total catch boundaries — zero unhandled rejections, zero console errors, zero UI lockups when offline or server unreachable.
+   - Exponential circuit breaker (`15s → 30s → 60s`), persistent Offline Score Outbox (`pearl-loom-lb-outbox-v1`) with auto-flush on `online` / foreground resume, and Local Rank Cache (`pearl-loom-lb-cache-v1`) keeping Level Select at 120 FPS with a single batch `GET /api/me/ranks`.
+   - Dual-mode toggle in `public/config.json` (`"mode": "mock" | "cloudflare"`).
+3. **Safari-Native Cross-Device Identity (8-Char Sync Code)**:
+   - Zero-login anonymous device registration on Day 1 + 1-tap **Generate Sync Code** (`PL-XXXX-XX`, 15-min single-use) & **Link Existing Device** inside Settings — works 100% natively inside iOS Safari Standalone PWAs without email redirect storage isolation.
+4. **Cross-Platform UI & Safari Optimizations**:
+   - `16px` input typography + `blur` scroll reset preventing iOS Safari standalone PWA auto-zoom & keyboard viewport drift.
+   - Centered `min(460px, calc(100vw - 32px))` sheet framing at `@media (min-width: 560px)` for tablets & desktop PCs, `Escape` key sheet dismissal, `@media (hover: hover)` desktop hover polish, platform-aware Install App copy, and `Open Spot` podium slots for empty/early live boards.
+
+---
+
+## 17. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
@@ -352,4 +373,5 @@ Introducing visual, world-themed competitive rankings across all 220 Campaign Le
 | 2026-11-30 | **Pearl Loom v3.3 — Glowing Locked Vaults & Tier 11 `8×8 HARDCORE` (220 Levels)** | **Shipped & Playtested** | Radiant pulsing gold/amber side locks on frosted slate-steel vaults in WGSL; AI-playtest-calibrated Tier 11 Hardcore (`L51–L55` × 4 = 220 total levels) with dense specials & lossless `v4 → v5` migration (`pearl-loom-v22`). |
 | 2026-11-30 | **Pearl Loom v3.3.1 — Architecture, Solver DRY & CI Clean Sweep** | **Shipped & Verified** | Wired WebGPU `device.lost` recovery wake, added Check #6 Catalog Parity Guard, DRY'd `sim/solver.go`, removed dead config/struct fields, extracted `src/ui/fx.ts` & `src/testBridge.ts`, cached CI toolchains, and synced v3.3 docs (`pearl-loom-v23`). |
 | 2026-11-30 | **Pearl Loom v3.4 — Level & Daily Leaderboards (Visual Showcase + Mock Data)** | **Shipped & Verified** | Backend-ready `LeaderboardProvider` + physics-calibrated deterministic `MockLeaderboardProvider` across all 220 Campaign levels & Daily Stitch; Level Complete Compact Rank Spotlight + Neighbor Rivals (`#Rank · Top X%`, `▲ +N` climbs); Level Select & Daily Library non-nested `👑 #1 / 🏆 #N / 🏆 Ranks` pills with scroll preservation; full theme-synced Top-3 Podium + Top-50 sheet with 3D pearl avatars & inline editable Player Name (`pearl-loom-v24`). |
+| 2026-11-30 | **Pearl Loom v3.5 — Cross-Platform Cloudflare Workers + D1 Backend, Offline Resilience & Safari/PC/Tablet Polish** | **Shipped & Verified** | Self-contained \$0/mo Cloudflare Worker + D1 edge backend (`workers/leaderboard/`) with Tier 1 physics ceiling & rate-limit guards, 220-level bounds + 2,048-score local D1 mock SQL seeds; zero-throw `CloudflareLeaderboardProvider` with `3.5s` timeouts, exponential circuit breaker, local rank/board cache, and auto-flushing offline outbox; Safari-native 8-char Sync Code cross-device linking; 16px Safari anti-zoom inputs, centered `460px` desktop/tablet sheets, `Escape` key dismissal & `Open Spot` podium slots (`pearl-loom-v25`). |
 

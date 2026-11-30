@@ -1,0 +1,636 @@
+export interface Env {
+  DB: D1Database;
+  ALLOWED_ORIGINS?: string;
+}
+
+interface AuthedUser {
+  userId: string;
+  displayName: string;
+  avatarColor: string;
+  lastSubmitMs: number;
+}
+
+interface ScoreRow {
+  user_id: string;
+  display_name: string;
+  avatar_color: string;
+  score: number;
+  stars: number;
+  max_streak: number;
+  clean_pct: number;
+  updated_at: number;
+}
+
+const BOARD_KEY_RE = /^(?:curated:(?:[0-9]|[1-9][0-9]|1[0-9]{2}|2[0-1][0-9])|daily:20[2-9][0-9](?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))$/;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const SYNC_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Excludes ambiguous 0/O/1/I
+const SYNC_CODE_TTL_MS = 15 * 60 * 1000;
+const RATE_LIMIT_MS = 2_500;
+
+function sanitizeDisplayName(raw: unknown): string {
+  if (typeof raw !== 'string') return 'You';
+  const cleaned = raw
+    .replace(/[<>&"'`\r\n\t]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 16);
+  return cleaned.length > 0 ? cleaned : 'You';
+}
+
+function sanitizeAvatarColor(raw: unknown): string {
+  return typeof raw === 'string' && HEX_COLOR_RE.test(raw) ? raw : '#f5b82e';
+}
+
+function extractInitials(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return 'Y';
+  const parts = cleaned.split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return cleaned.slice(0, 2).toUpperCase();
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function randomTokenHex(byteLen = 32): string {
+  const buf = new Uint8Array(byteLen);
+  crypto.getRandomValues(buf);
+  return Array.from(buf)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function generateSyncCode(): string {
+  const buf = new Uint8Array(6);
+  crypto.getRandomValues(buf);
+  let chars = '';
+  for (let i = 0; i < 6; i++) {
+    chars += SYNC_ALPHABET[buf[i] % SYNC_ALPHABET.length];
+  }
+  return `PL-${chars.slice(0, 4)}-${chars.slice(4, 6)}`;
+}
+
+function normalizeSyncCode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const stripped = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const core = stripped.startsWith('PL') && stripped.length === 8 ? stripped.slice(2) : stripped;
+  if (core.length !== 6) return '';
+  return `PL-${core.slice(0, 4)}-${core.slice(4, 6)}`;
+}
+
+function corsHeaders(request: Request, env: Env): Record<string, string> {
+  const origin = request.headers.get('Origin') ?? '';
+  const allowed = (env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const allowOrigin =
+    allowed.length === 0
+      ? '*'
+      : allowed.includes(origin)
+        ? origin
+        : allowed[0];
+
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
+function json(request: Request, env: Env, data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...corsHeaders(request, env),
+    },
+  });
+}
+
+async function authenticate(request: Request, env: Env): Promise<AuthedUser | null> {
+  const header = request.headers.get('Authorization') ?? '';
+  if (!header.startsWith('Bearer ')) return null;
+  const token = header.slice(7).trim();
+  if (token.length < 32 || token.length > 128) return null;
+
+  const tokenHash = await sha256Hex(token);
+  const row = await env.DB.prepare(
+    `SELECT u.user_id, u.display_name, u.avatar_color, u.last_submit_ms
+     FROM device_tokens dt
+     JOIN users u ON u.user_id = dt.user_id
+     WHERE dt.token_hash = ?1`,
+  )
+    .bind(tokenHash)
+    .first<{ user_id: string; display_name: string; avatar_color: string; last_submit_ms: number }>();
+
+  if (!row) return null;
+
+  // Non-blocking last_seen update
+  await env.DB.prepare(`UPDATE device_tokens SET last_seen_at = ?1 WHERE token_hash = ?2`)
+    .bind(Date.now(), tokenHash)
+    .run();
+
+  return {
+    userId: row.user_id,
+    displayName: row.display_name,
+    avatarColor: row.avatar_color,
+    lastSubmitMs: row.last_submit_ms,
+  };
+}
+
+function toEntry(row: ScoreRow, rank: number, currentUserId: string | null) {
+  return {
+    rank,
+    playerName: row.display_name,
+    initials: extractInitials(row.display_name),
+    avatarColor: row.avatar_color,
+    score: row.score,
+    stars: row.stars,
+    maxStreak: row.max_streak,
+    cleanPct: row.clean_pct,
+    isCurrentUser: currentUserId !== null && row.user_id === currentUserId,
+  };
+}
+
+async function buildBoardPayload(env: Env, boardKey: string, currentUserId: string | null) {
+  const countRow = await env.DB.prepare(`SELECT COUNT(*) AS total FROM scores WHERE board_key = ?1`)
+    .bind(boardKey)
+    .first<{ total: number }>();
+  const totalPlayers = Number(countRow?.total ?? 0);
+
+  const topRes = await env.DB.prepare(
+    `SELECT s.user_id, u.display_name, u.avatar_color, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+     FROM scores s
+     JOIN users u ON u.user_id = s.user_id
+     WHERE s.board_key = ?1
+     ORDER BY s.score DESC, s.stars DESC, s.max_streak DESC, s.updated_at ASC
+     LIMIT 50`,
+  )
+    .bind(boardKey)
+    .all<ScoreRow>();
+
+  const topRows = topRes.results ?? [];
+  const topEntries = topRows.map((row, idx) => toEntry(row, idx + 1, currentUserId));
+
+  let userEntry = topEntries.find((e) => e.isCurrentUser) ?? null;
+  let rivalAbove = userEntry && userEntry.rank > 1 ? topEntries[userEntry.rank - 2] ?? null : null;
+  let rivalBelow = userEntry && userEntry.rank < topEntries.length ? topEntries[userEntry.rank] ?? null : null;
+
+  if (currentUserId && !userEntry) {
+    const myRow = await env.DB.prepare(
+      `SELECT s.user_id, u.display_name, u.avatar_color, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+       FROM scores s
+       JOIN users u ON u.user_id = s.user_id
+       WHERE s.board_key = ?1 AND s.user_id = ?2`,
+    )
+      .bind(boardKey, currentUserId)
+      .first<ScoreRow>();
+
+    if (myRow) {
+      const aheadRow = await env.DB.prepare(
+        `SELECT COUNT(*) AS ahead
+         FROM scores
+         WHERE board_key = ?1
+           AND (
+             score > ?2
+             OR (score = ?2 AND stars > ?3)
+             OR (score = ?2 AND stars = ?3 AND max_streak > ?4)
+             OR (score = ?2 AND stars = ?3 AND max_streak = ?4 AND updated_at < ?5)
+           )`,
+      )
+        .bind(boardKey, myRow.score, myRow.stars, myRow.max_streak, myRow.updated_at)
+        .first<{ ahead: number }>();
+
+      const myRank = Number(aheadRow?.ahead ?? 0) + 1;
+      userEntry = toEntry(myRow, myRank, currentUserId);
+
+      // Fetch immediate neighbor directly above & below for out-of-top-50 players
+      const aboveDb = await env.DB.prepare(
+        `SELECT s.user_id, u.display_name, u.avatar_color, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+         FROM scores s
+         JOIN users u ON u.user_id = s.user_id
+         WHERE s.board_key = ?1
+           AND (
+             s.score > ?2
+             OR (s.score = ?2 AND s.stars > ?3)
+             OR (s.score = ?2 AND s.stars = ?3 AND s.max_streak > ?4)
+             OR (s.score = ?2 AND s.stars = ?3 AND s.max_streak = ?4 AND s.updated_at < ?5)
+           )
+         ORDER BY s.score ASC, s.stars ASC, s.max_streak ASC, s.updated_at DESC
+         LIMIT 1`,
+      )
+        .bind(boardKey, myRow.score, myRow.stars, myRow.max_streak, myRow.updated_at)
+        .first<ScoreRow>();
+      if (aboveDb) rivalAbove = toEntry(aboveDb, myRank - 1, currentUserId);
+
+      const belowDb = await env.DB.prepare(
+        `SELECT s.user_id, u.display_name, u.avatar_color, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+         FROM scores s
+         JOIN users u ON u.user_id = s.user_id
+         WHERE s.board_key = ?1
+           AND (
+             s.score < ?2
+             OR (s.score = ?2 AND s.stars < ?3)
+             OR (s.score = ?2 AND s.stars = ?3 AND s.max_streak < ?4)
+             OR (s.score = ?2 AND s.stars = ?3 AND s.max_streak = ?4 AND s.updated_at > ?5)
+           )
+         ORDER BY s.score DESC, s.stars DESC, s.max_streak DESC, s.updated_at ASC
+         LIMIT 1`,
+      )
+        .bind(boardKey, myRow.score, myRow.stars, myRow.max_streak, myRow.updated_at)
+        .first<ScoreRow>();
+      if (belowDb) rivalBelow = toEntry(belowDb, myRank + 1, currentUserId);
+    }
+  }
+
+  const percentile =
+    userEntry && totalPlayers > 0
+      ? Math.max(1, Math.min(99, Math.ceil((userEntry.rank / totalPlayers) * 100)))
+      : null;
+  const nextRankGap =
+    userEntry && rivalAbove ? Math.max(1, rivalAbove.score - userEntry.score) : null;
+
+  return {
+    boardKey,
+    totalPlayers,
+    podium: topEntries.slice(0, 3),
+    topEntries,
+    userEntry,
+    rivalAbove,
+    rivalBelow,
+    percentile,
+    nextRankGap,
+    topTenScore: topEntries[Math.min(9, topEntries.length - 1)]?.score ?? 0,
+    leaderScore: topEntries[0]?.score ?? 0,
+    source: 'live' as const,
+  };
+}
+
+async function getBoardBounds(env: Env, boardKey: string): Promise<{ pearls: number; maxScore: number }> {
+  if (boardKey.startsWith('daily:')) {
+    // Daily stitches are 6x6 (<= 36 pearls, 5 colors, 3 layers, 2 hearts, 1 rainbow -> theoretical max ~47,000 + margin)
+    return { pearls: 36, maxScore: 52_000 };
+  }
+  const bound = await env.DB.prepare(`SELECT pearls, max_score FROM level_bounds WHERE board_key = ?1`)
+    .bind(boardKey)
+    .first<{ pearls: number; max_score: number }>();
+  if (bound) {
+    return { pearls: bound.pearls, maxScore: bound.max_score };
+  }
+  // Safe fallback if seed-bounds.sql hasn't been applied yet (8x8 theoretical upper bound)
+  return { pearls: 64, maxScore: 86_000 };
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+    }
+
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+
+    try {
+      // 1. Liveness health probe
+      if (request.method === 'GET' && path === '/api/health') {
+        return json(request, env, { ok: true, service: 'pearl-loom-leaderboard', ts: Date.now() });
+      }
+
+      // 2. Zero-friction Anonymous Device Registration
+      if (request.method === 'POST' && path === '/api/auth/anon') {
+        const body = (await request.json().catch(() => ({}))) as {
+          displayName?: unknown;
+          avatarColor?: unknown;
+          platform?: unknown;
+        };
+        const now = Date.now();
+        const userId = crypto.randomUUID();
+        const token = randomTokenHex(32);
+        const tokenHash = await sha256Hex(token);
+        const displayName = sanitizeDisplayName(body.displayName);
+        const avatarColor = sanitizeAvatarColor(body.avatarColor);
+        const platform = typeof body.platform === 'string' ? body.platform.slice(0, 24) : 'web';
+
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO users (user_id, display_name, avatar_color, last_submit_ms, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 0, ?4, ?4)`,
+          ).bind(userId, displayName, avatarColor, now),
+          env.DB.prepare(
+            `INSERT INTO device_tokens (token_hash, user_id, platform, created_at, last_seen_at)
+             VALUES (?1, ?2, ?3, ?4, ?4)`,
+          ).bind(tokenHash, userId, platform, now),
+        ]);
+
+        return json(request, env, { userId, token, displayName, linkedDevices: 1 }, 201);
+      }
+
+      // 3. Generate single-use 15-minute 8-char Sync Code (Safari-native cross-device linking)
+      if (request.method === 'POST' && path === '/api/auth/sync-code') {
+        const user = await authenticate(request, env);
+        if (!user) return json(request, env, { error: 'unauthorized' }, 401);
+
+        const now = Date.now();
+        const expiresAt = now + SYNC_CODE_TTL_MS;
+        const code = generateSyncCode();
+        const codeHash = await sha256Hex(code);
+
+        await env.DB.batch([
+          env.DB.prepare(`DELETE FROM link_codes WHERE user_id = ?1 OR expires_at < ?2`).bind(user.userId, now),
+          env.DB.prepare(
+            `INSERT INTO link_codes (code_hash, user_id, expires_at, used_at, created_at)
+             VALUES (?1, ?2, ?3, NULL, ?4)`,
+          ).bind(codeHash, user.userId, expiresAt, now),
+        ]);
+
+        return json(request, env, { code, expiresAt });
+      }
+
+      // 4. Link another device using a Sync Code + merge higher local PBs monotonically
+      if (request.method === 'POST' && path === '/api/auth/link') {
+        const body = (await request.json().catch(() => ({}))) as {
+          code?: unknown;
+          platform?: unknown;
+          localScores?: Array<{
+            boardKey?: unknown;
+            score?: unknown;
+            stars?: unknown;
+            maxStreak?: unknown;
+            cleanPct?: unknown;
+          }>;
+        };
+        const normalized = normalizeSyncCode(body.code);
+        if (!normalized) return json(request, env, { error: 'invalid_code_format' }, 400);
+
+        const now = Date.now();
+        const codeHash = await sha256Hex(normalized);
+        const codeRow = await env.DB.prepare(
+          `SELECT code_hash, user_id, expires_at, used_at FROM link_codes WHERE code_hash = ?1`,
+        )
+          .bind(codeHash)
+          .first<{ code_hash: string; user_id: string; expires_at: number; used_at: number | null }>();
+
+        if (!codeRow || codeRow.used_at !== null || codeRow.expires_at < now) {
+          return json(request, env, { error: 'code_invalid_or_expired' }, 400);
+        }
+
+        const targetUser = await env.DB.prepare(`SELECT user_id, display_name FROM users WHERE user_id = ?1`)
+          .bind(codeRow.user_id)
+          .first<{ user_id: string; display_name: string }>();
+        if (!targetUser) return json(request, env, { error: 'account_not_found' }, 404);
+
+        const token = randomTokenHex(32);
+        const tokenHash = await sha256Hex(token);
+        const platform = typeof body.platform === 'string' ? body.platform.slice(0, 24) : 'web';
+
+        const stmts: D1PreparedStatement[] = [
+          env.DB.prepare(`UPDATE link_codes SET used_at = ?1 WHERE code_hash = ?2`).bind(now, codeHash),
+          env.DB.prepare(
+            `INSERT INTO device_tokens (token_hash, user_id, platform, created_at, last_seen_at)
+             VALUES (?1, ?2, ?3, ?4, ?4)`,
+          ).bind(tokenHash, targetUser.user_id, platform, now),
+        ];
+
+        // Optionally merge up to 60 validated local scores monotonically into the linked account
+        if (Array.isArray(body.localScores)) {
+          for (const item of body.localScores.slice(0, 60)) {
+            if (typeof item?.boardKey !== 'string' || !BOARD_KEY_RE.test(item.boardKey)) continue;
+            const score = Math.floor(Number(item.score));
+            const stars = Math.floor(Number(item.stars));
+            const maxStreak = Math.floor(Number(item.maxStreak));
+            const cleanPct = Math.max(0, Math.min(100, Math.floor(Number(item.cleanPct ?? 90))));
+            const bounds = await getBoardBounds(env, item.boardKey);
+            if (!Number.isFinite(score) || score <= 0 || score > bounds.maxScore) continue;
+            if (stars < 1 || stars > 3 || maxStreak < 1 || maxStreak > bounds.pearls + 4) continue;
+            stmts.push(
+              env.DB.prepare(
+                `INSERT INTO scores (board_key, user_id, score, stars, max_streak, clean_pct, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (board_key, user_id) DO UPDATE SET
+                   score = MAX(scores.score, excluded.score),
+                   stars = CASE WHEN excluded.score >= scores.score THEN MAX(scores.stars, excluded.stars) ELSE scores.stars END,
+                   max_streak = CASE WHEN excluded.score >= scores.score THEN MAX(scores.max_streak, excluded.max_streak) ELSE scores.max_streak END,
+                   clean_pct = CASE WHEN excluded.score >= scores.score THEN MAX(scores.clean_pct, excluded.clean_pct) ELSE scores.clean_pct END,
+                   updated_at = CASE WHEN excluded.score > scores.score THEN excluded.updated_at ELSE scores.updated_at END`,
+              ).bind(item.boardKey, targetUser.user_id, score, stars, maxStreak, cleanPct, now),
+            );
+          }
+        }
+
+        await env.DB.batch(stmts);
+
+        const devCountRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM device_tokens WHERE user_id = ?1`)
+          .bind(targetUser.user_id)
+          .first<{ cnt: number }>();
+
+        return json(request, env, {
+          userId: targetUser.user_id,
+          token,
+          displayName: targetUser.display_name,
+          linkedDevices: Number(devCountRow?.cnt ?? 1),
+        });
+      }
+
+      // 5. Update Display Name (instantly reflected across all 220+ boards via join)
+      if (request.method === 'PATCH' && path === '/api/me/profile') {
+        const user = await authenticate(request, env);
+        if (!user) return json(request, env, { error: 'unauthorized' }, 401);
+
+        const body = (await request.json().catch(() => ({}))) as { displayName?: unknown; avatarColor?: unknown };
+        const displayName = sanitizeDisplayName(body.displayName);
+        const avatarColor = body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor;
+        const now = Date.now();
+
+        await env.DB.prepare(
+          `UPDATE users SET display_name = ?1, avatar_color = ?2, updated_at = ?3 WHERE user_id = ?4`,
+        )
+          .bind(displayName, avatarColor, now, user.userId)
+          .run();
+
+        const devCountRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM device_tokens WHERE user_id = ?1`)
+          .bind(user.userId)
+          .first<{ cnt: number }>();
+
+        return json(request, env, {
+          displayName,
+          avatarColor,
+          linkedDevices: Number(devCountRow?.cnt ?? 1),
+        });
+      }
+
+      // 6. Batch Rank Summaries for Level Select (1 single request instead of 55 N+1 queries!)
+      if (request.method === 'GET' && path === '/api/me/ranks') {
+        const user = await authenticate(request, env);
+        if (!user) return json(request, env, { error: 'unauthorized' }, 401);
+
+        const rows = await env.DB.prepare(
+          `SELECT
+             my.board_key,
+             my.score,
+             (SELECT COUNT(*) FROM scores all_s WHERE all_s.board_key = my.board_key) AS total_players,
+             (SELECT COUNT(*) FROM scores ahead
+               WHERE ahead.board_key = my.board_key
+                 AND (
+                   ahead.score > my.score
+                   OR (ahead.score = my.score AND ahead.stars > my.stars)
+                   OR (ahead.score = my.score AND ahead.stars = my.stars AND ahead.max_streak > my.max_streak)
+                   OR (ahead.score = my.score AND ahead.stars = my.stars AND ahead.max_streak = my.max_streak AND ahead.updated_at < my.updated_at)
+                 )
+             ) + 1 AS rank
+           FROM scores my
+           WHERE my.user_id = ?1`,
+        )
+          .bind(user.userId)
+          .all<{ board_key: string; score: number; total_players: number; rank: number }>();
+
+        const devCountRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM device_tokens WHERE user_id = ?1`)
+          .bind(user.userId)
+          .first<{ cnt: number }>();
+
+        const summaries: Record<string, { rank: number; totalPlayers: number; percentile: number; tier: 'gold' | 'top' | 'ranked' }> = {};
+        for (const r of rows.results ?? []) {
+          const total = Math.max(1, Number(r.total_players));
+          const rank = Math.max(1, Number(r.rank));
+          const percentile = Math.max(1, Math.min(99, Math.ceil((rank / total) * 100)));
+          const tier = rank <= 3 ? 'gold' : percentile <= 15 ? 'top' : 'ranked';
+          summaries[r.board_key] = { rank, totalPlayers: total, percentile, tier };
+        }
+
+        return json(request, env, {
+          displayName: user.displayName,
+          linkedDevices: Number(devCountRow?.cnt ?? 1),
+          summaries,
+        });
+      }
+
+      // 7. Fetch Top-50 Leaderboard + Podium + Neighbor Rivals for a single level/daily
+      if (request.method === 'GET' && path.startsWith('/api/boards/')) {
+        const boardKey = decodeURIComponent(path.slice('/api/boards/'.length));
+        if (!BOARD_KEY_RE.test(boardKey)) {
+          return json(request, env, { error: 'invalid_board_key' }, 400);
+        }
+        const user = await authenticate(request, env);
+        const payload = await buildBoardPayload(env, boardKey, user?.userId ?? null);
+        return json(request, env, payload);
+      }
+
+      // 8. Submit Score (Tier 1 Pragmatic Security Guard + Monotonic PB Upsert)
+      if (request.method === 'POST' && path === '/api/scores') {
+        const user = await authenticate(request, env);
+        if (!user) return json(request, env, { error: 'unauthorized' }, 401);
+
+        const now = Date.now();
+        if (now - user.lastSubmitMs < RATE_LIMIT_MS) {
+          return json(request, env, { error: 'rate_limited', retryAfterMs: RATE_LIMIT_MS }, 429);
+        }
+
+        const body = (await request.json().catch(() => ({}))) as {
+          boardKey?: unknown;
+          score?: unknown;
+          stars?: unknown;
+          maxStreak?: unknown;
+          cleanPct?: unknown;
+          durationMs?: unknown;
+          displayName?: unknown;
+          avatarColor?: unknown;
+        };
+
+        const boardKey = typeof body.boardKey === 'string' ? body.boardKey : '';
+        if (!BOARD_KEY_RE.test(boardKey)) {
+          return json(request, env, { error: 'invalid_board_key' }, 400);
+        }
+
+        const score = Math.floor(Number(body.score));
+        const stars = Math.floor(Number(body.stars));
+        const maxStreak = Math.floor(Number(body.maxStreak));
+        const cleanPct = Math.floor(Number(body.cleanPct ?? 90));
+        const durationMs = Math.floor(Number(body.durationMs ?? 15_000));
+        const bounds = await getBoardBounds(env, boardKey);
+
+        // Tier 1 Physics & Plausibility Guard
+        if (!Number.isFinite(score) || score <= 0 || score > bounds.maxScore) {
+          return json(request, env, { error: 'score_out_of_bounds', maxAllowed: bounds.maxScore }, 400);
+        }
+        if (stars < 1 || stars > 3) {
+          return json(request, env, { error: 'invalid_stars' }, 400);
+        }
+        if (maxStreak < 1 || maxStreak > bounds.pearls + 4) {
+          return json(request, env, { error: 'invalid_streak' }, 400);
+        }
+        if (cleanPct < 0 || cleanPct > 100) {
+          return json(request, env, { error: 'invalid_clean_pct' }, 400);
+        }
+        const minDurationMs = Math.max(1_500, bounds.pearls * 140);
+        if (!Number.isFinite(durationMs) || durationMs < minDurationMs) {
+          return json(request, env, { error: 'implausible_duration' }, 400);
+        }
+
+        // Capture previous rank before upsert so client can show accurate ▲ +N climb!
+        let previousRank: number | null = null;
+        const prevRow = await env.DB.prepare(
+          `SELECT score, stars, max_streak, updated_at FROM scores WHERE board_key = ?1 AND user_id = ?2`,
+        )
+          .bind(boardKey, user.userId)
+          .first<{ score: number; stars: number; max_streak: number; updated_at: number }>();
+
+        if (prevRow) {
+          const prevAhead = await env.DB.prepare(
+            `SELECT COUNT(*) AS ahead FROM scores WHERE board_key = ?1 AND (
+              score > ?2
+              OR (score = ?2 AND stars > ?3)
+              OR (score = ?2 AND stars = ?3 AND max_streak > ?4)
+              OR (score = ?2 AND stars = ?3 AND max_streak = ?4 AND updated_at < ?5)
+            )`,
+          )
+            .bind(boardKey, prevRow.score, prevRow.stars, prevRow.max_streak, prevRow.updated_at)
+            .first<{ ahead: number }>();
+          previousRank = Number(prevAhead?.ahead ?? 0) + 1;
+        }
+
+        const displayName = body.displayName ? sanitizeDisplayName(body.displayName) : user.displayName;
+        const avatarColor = body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor;
+
+        await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE users SET display_name = ?1, avatar_color = ?2, last_submit_ms = ?3, updated_at = ?3 WHERE user_id = ?4`,
+          ).bind(displayName, avatarColor, now, user.userId),
+          env.DB.prepare(
+            `INSERT INTO scores (board_key, user_id, score, stars, max_streak, clean_pct, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (board_key, user_id) DO UPDATE SET
+               score = MAX(scores.score, excluded.score),
+               stars = CASE WHEN excluded.score >= scores.score THEN MAX(scores.stars, excluded.stars) ELSE scores.stars END,
+               max_streak = CASE WHEN excluded.score >= scores.score THEN MAX(scores.max_streak, excluded.max_streak) ELSE scores.max_streak END,
+               clean_pct = CASE WHEN excluded.score >= scores.score THEN MAX(scores.clean_pct, excluded.clean_pct) ELSE scores.clean_pct END,
+               updated_at = CASE WHEN excluded.score > scores.score THEN excluded.updated_at ELSE scores.updated_at END`,
+          ).bind(boardKey, user.userId, score, stars, maxStreak, cleanPct, now),
+        ]);
+
+        const payload = await buildBoardPayload(env, boardKey, user.userId);
+        const rankDelta =
+          previousRank !== null && payload.userEntry ? Math.max(0, previousRank - payload.userEntry.rank) : null;
+
+        return json(request, env, {
+          ...payload,
+          previousRank,
+          rankDelta,
+        });
+      }
+
+      return json(request, env, { error: 'not_found' }, 404);
+    } catch (err) {
+      console.error('[leaderboard-worker]', err);
+      return json(request, env, { error: 'internal_error' }, 500);
+    }
+  },
+};

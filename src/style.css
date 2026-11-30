@@ -3569,6 +3569,268 @@ html.is-standalone #app {
   box-shadow: 2px 2px 0 #14161e;
 }
 
+/* ========================================================================= */
+/* v3.5 CROSS-PLATFORM (TABLET / PC / SAFARI) & CLOUDFLARE SYNC POLISH       */
+/* ========================================================================= */
+
+/* iOS Safari Standalone PWA Anti-Zoom: >=16px prevents viewport zoom on focus! */
+.seed-input,
+.lb-name-input,
+.sync-text-input {
+  font-size: 16px !important;
+}
+
+/* Completion Spotlight syncing / offline status line */
+.complete-rank-status {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
+.complete-rank-card.is-syncing {
+  opacity: 0.92;
+}
+
+/* Leaderboard Sheet Offline / Loading Status Bar + Retry */
+.lb-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  font-size: 11.5px;
+  font-weight: 800;
+  border: 1.5px solid var(--hud-border);
+  background: var(--hud-bg);
+  color: var(--ink);
+}
+
+.lb-status-bar.is-loading {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lb-status-bar.is-offline {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.sheet-themed[data-view-theme='2'] .lb-status-bar.is-offline {
+  background: #fef3c7;
+  border: 2px solid #14161e;
+  color: #78350f;
+}
+
+.lb-status-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.lb-retry-btn {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+/* Graceful Open Spot Podium Pedestals (0 / 1 / 2 live players) */
+.lb-pedestal.is-open-spot {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.lb-avatar.is-open-orb {
+  opacity: 0.7;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+
+.lb-empty-note {
+  padding: 18px 14px;
+  border-radius: 16px;
+  background: var(--hud-bg);
+  border: 1.5px dashed var(--hud-border);
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+/* Settings: Player & Cross-Device Sync Card */
+.settings-sync-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sync-status-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border: 1px solid var(--hud-border);
+}
+
+.sync-status-pill.is-mock {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-muted);
+}
+
+.sync-status-pill.is-online {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #86efac;
+}
+
+.sync-status-pill.is-offline {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.sync-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.sync-text-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px !important;
+  padding: 6px 11px !important;
+}
+
+.sync-code-input {
+  letter-spacing: 0.08em;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.sync-small-btn {
+  flex-shrink: 0;
+  min-height: 38px;
+  padding: 6px 13px;
+  font-size: 12.5px;
+}
+
+.sync-live-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hud-border);
+}
+
+.sync-action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-action-btn {
+  flex: 1;
+  min-width: 130px;
+}
+
+.sync-code-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--hud-bg-elevated);
+  border: 1.5px solid var(--accent);
+}
+
+.sync-code-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sync-code-value {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+.sync-feedback-msg {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #86efac;
+}
+
+.sync-feedback-msg.is-error {
+  color: #fca5a5;
+}
+
+/* Desktop & Tablet Centered Framing (prevents 1,400px card stretch on iPad / PC monitors!) */
+@keyframes sheetSlideUpDesktop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@media (min-width: 560px) {
+  .sheet-panel {
+    left: 50%;
+    right: auto;
+    width: min(460px, calc(100vw - 32px));
+    transform: translateX(-50%);
+    animation: sheetSlideUpDesktop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .gallery-top-fab {
+    right: calc(50% - min(230px, calc(50vw - 16px)) + 16px);
+  }
+}
+
+/* Pointer-Fine Desktop Hover Polish (never sticky on touch screens!) */
+@media (hover: hover) and (pointer: fine) {
+  .card-rank-btn:hover,
+  .lb-name-chip:hover,
+  .lb-banner-action:hover,
+  .complete-rank-expand-btn:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+  }
+
+  .lb-row:hover {
+    border-color: var(--accent);
+  }
+}
+
+
 
 
 

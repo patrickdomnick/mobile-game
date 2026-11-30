@@ -19,8 +19,14 @@ export interface CompleteSpotlightElements {
   rankBadge: HTMLElement | null;
   pctBadge: HTMLElement | null;
   deltaBadge: HTMLElement | null;
+  statusLine: HTMLElement | null;
   ladder: HTMLElement | null;
   expandBtn: HTMLButtonElement | null;
+}
+
+export interface CompleteSpotlightRenderOpts {
+  syncing?: boolean;
+  offlinePending?: boolean;
 }
 
 function createPearlAvatar(initials: string, colorHex: string, size: 'sm' | 'md' | 'lg' = 'md'): HTMLSpanElement {
@@ -34,21 +40,56 @@ function createPearlAvatar(initials: string, colorHex: string, size: 'sm' | 'md'
 
 /**
  * Renders the Compact Rank Spotlight + Neighbor Rivals card inside #overlay-complete.
+ * Handles live, mock, syncing shimmer, and zero-error offline fallback states cleanly.
  */
 export function renderCompleteRankSpotlight(
   snap: LeaderboardSnapshot | null,
   els: CompleteSpotlightElements,
+  opts: CompleteSpotlightRenderOpts = {},
 ): void {
   if (!els.card) return;
-  if (!snap || !snap.userEntry) {
+  if (!snap && !opts.syncing && !opts.offlinePending) {
     els.card.classList.add('hidden');
     return;
   }
 
   els.card.classList.remove('hidden');
-  const u = snap.userEntry;
+  els.card.classList.toggle('is-syncing', Boolean(opts.syncing));
 
   const trophyEl = els.card.querySelector('.complete-rank-trophy');
+
+  // Offline / unreachable state with no valid ranked snapshot yet
+  if (!snap || snap.source === 'offline' || !snap.userEntry || snap.userEntry.rank <= 0) {
+    if (trophyEl) trophyEl.textContent = opts.syncing ? '✦' : '☁';
+    if (els.rankBadge) {
+      els.rankBadge.textContent = opts.syncing ? 'Syncing…' : 'Saved Locally';
+      els.rankBadge.classList.remove('is-gold');
+    }
+    if (els.pctBadge) {
+      els.pctBadge.textContent = opts.syncing ? 'Updating global rank' : 'Offline mode';
+    }
+    if (els.deltaBadge) {
+      els.deltaBadge.classList.remove('is-climb', 'is-new', 'is-crown');
+      els.deltaBadge.classList.add('is-new');
+      els.deltaBadge.textContent = opts.syncing ? 'LIVE' : 'QUEUED';
+    }
+    if (els.statusLine) {
+      els.statusLine.textContent = opts.syncing
+        ? 'Submitting your score to global rankings…'
+        : 'Server unreachable — score is saved locally and syncs automatically when back online.';
+      els.statusLine.classList.remove('hidden');
+    }
+    if (els.ladder) {
+      els.ladder.innerHTML = '';
+    }
+    if (els.expandBtn) {
+      els.expandBtn.textContent = opts.syncing ? 'View Full Top 50 →' : 'View Rankings →';
+    }
+    return;
+  }
+
+  const u = snap.userEntry;
+
   if (trophyEl) {
     trophyEl.textContent = u.rank === 1 ? '👑' : '🏆';
   }
@@ -74,6 +115,17 @@ export function renderCompleteRankSpotlight(
       els.deltaBadge.textContent = `PB · #${u.rank}`;
       els.deltaBadge.classList.add('is-new');
     }
+  }
+  if (els.statusLine) {
+    if (snap.source === 'cache') {
+      els.statusLine.textContent = 'Offline · Showing saved ranking (new score queued to sync)';
+      els.statusLine.classList.remove('hidden');
+    } else {
+      els.statusLine.classList.add('hidden');
+    }
+  }
+  if (els.expandBtn) {
+    els.expandBtn.textContent = 'View Full Top 50 →';
   }
 
   if (els.ladder) {
@@ -112,7 +164,6 @@ export function renderCompleteRankSpotlight(
       });
     }
 
-    // If user is #1, also ensure #2 appears nicely directly below them
     if (u.rank === 1 && snap.topEntries[1] && !snap.rivalBelow) {
       const second = snap.topEntries[1];
       rowsToShow.splice(1, 0, {
@@ -162,7 +213,8 @@ export interface LeaderboardSheetHostCallbacks {
 
 /**
  * Owns the full theme-synced #overlay-leaderboard sheet:
- * Top-3 Podium, Sticky Personal Standing Bar, Top-50 Ranked List, and inline Player Name editor.
+ * Top-3 Podium (with graceful Open Spot slots for early live boards), Sticky Personal Standing Bar,
+ * Top-50 Ranked List, Offline/Retry Bar, and inline Player Name editor.
  */
 export class LeaderboardSheetController {
   readonly root = document.getElementById('overlay-leaderboard');
@@ -175,12 +227,17 @@ export class LeaderboardSheetController {
   private readonly nameForm = document.getElementById('lb-name-form') as HTMLFormElement | null;
   private readonly nameInput = document.getElementById('input-lb-player-name') as HTMLInputElement | null;
   private readonly nameCancelBtn = document.getElementById('btn-lb-name-cancel');
+  private readonly statusBarEl = document.getElementById('lb-status-bar');
+  private readonly statusTextEl = document.getElementById('lb-status-text');
+  private readonly retryBtn = document.getElementById('btn-lb-retry');
   private readonly podiumEl = document.getElementById('lb-podium');
   private readonly youBannerEl = document.getElementById('lb-you-banner');
   private readonly listEl = document.getElementById('lb-list');
+  private readonly footerNoteEl = document.getElementById('lb-preview-note');
 
   private activeRequest: LeaderboardOpenRequest | null = null;
   private lastSnapshot: LeaderboardSnapshot | null = null;
+  private fetchGen = 0;
 
   constructor(
     private readonly provider: LeaderboardProvider,
@@ -206,6 +263,11 @@ export class LeaderboardSheetController {
       this.toggleNameEditor(false);
     });
 
+    this.nameInput?.addEventListener('blur', () => {
+      // Prevent iOS Safari standalone PWA viewport drift after keyboard dismissal
+      window.scrollTo(0, 0);
+    });
+
     this.nameForm?.addEventListener('submit', (e) => {
       e.preventDefault();
       this.soundscape.unlock();
@@ -213,8 +275,21 @@ export class LeaderboardSheetController {
       const nextName = this.gallery.setPlayerName(this.nameInput?.value ?? '');
       if (this.nameLabelEl) this.nameLabelEl.textContent = nextName;
       this.toggleNameEditor(false);
+      void this.provider.syncDisplayName(nextName).then((synced) => {
+        if (synced && this.isOpen() && this.activeRequest) {
+          this.refreshLive(this.activeRequest, false);
+        }
+      });
       this.rerender();
       this.host.onPlayerNameChanged();
+    });
+
+    this.retryBtn?.addEventListener('click', () => {
+      if (!this.activeRequest) return;
+      this.soundscape.unlock();
+      this.soundscape.playUiTap(this.host.getHapticsEnabled());
+      this.provider.resetCircuitBreaker();
+      this.refreshLive(this.activeRequest, true);
     });
   }
 
@@ -229,17 +304,27 @@ export class LeaderboardSheetController {
   open(req: LeaderboardOpenRequest): LeaderboardSnapshot {
     this.activeRequest = req;
     this.toggleNameEditor(false);
-    const snap = this.renderFromRequest(req);
+    const playerName = this.gallery.getPlayerName();
+    const cachedOrMock =
+      this.provider.getCachedBoardSnapshot({ meta: req.meta, playerName, userRun: req.userRun }) ??
+      this.provider.getBoardSnapshot({ meta: req.meta, playerName, userRun: req.userRun });
+
+    this.applySnapshotToDom(cachedOrMock, req.onPlayLevel, this.provider.getMode() === 'cloudflare');
     if (this.root) {
       this.root.classList.remove('hidden');
       this.root.scrollTop = 0;
     }
     this.host.onVisibilityChanged();
-    return snap;
+
+    if (this.provider.getMode() === 'cloudflare') {
+      this.refreshLive(req, false);
+    }
+    return cachedOrMock;
   }
 
   close(): void {
     if (!this.isOpen()) return;
+    this.fetchGen++;
     this.toggleNameEditor(false);
     this.root?.classList.add('hidden');
     this.host.onVisibilityChanged();
@@ -247,7 +332,36 @@ export class LeaderboardSheetController {
 
   rerender(): void {
     if (!this.activeRequest || !this.isOpen()) return;
-    this.renderFromRequest(this.activeRequest);
+    const playerName = this.gallery.getPlayerName();
+    const snap =
+      this.provider.getCachedBoardSnapshot({
+        meta: this.activeRequest.meta,
+        playerName,
+        userRun: this.activeRequest.userRun,
+      }) ??
+      this.provider.getBoardSnapshot({
+        meta: this.activeRequest.meta,
+        playerName,
+        userRun: this.activeRequest.userRun,
+      });
+    this.applySnapshotToDom(snap, this.activeRequest.onPlayLevel, false);
+  }
+
+  private refreshLive(req: LeaderboardOpenRequest, showLoadingStatus: boolean): void {
+    const gen = ++this.fetchGen;
+    if (showLoadingStatus && this.statusBarEl && this.statusTextEl) {
+      this.statusBarEl.className = 'lb-status-bar is-loading';
+      this.statusTextEl.textContent = 'Refreshing global rankings…';
+      this.retryBtn?.classList.add('hidden');
+    }
+
+    const playerName = this.gallery.getPlayerName();
+    void this.provider
+      .fetchBoardSnapshot({ meta: req.meta, playerName, userRun: req.userRun })
+      .then((fresh) => {
+        if (gen !== this.fetchGen || !this.isOpen()) return;
+        this.applySnapshotToDom(fresh, req.onPlayLevel, false);
+      });
   }
 
   private toggleNameEditor(show: boolean): void {
@@ -262,14 +376,13 @@ export class LeaderboardSheetController {
     }
   }
 
-  private renderFromRequest(req: LeaderboardOpenRequest): LeaderboardSnapshot {
-    const playerName = this.gallery.getPlayerName();
-    const snap = this.provider.getBoardSnapshot({
-      meta: req.meta,
-      playerName,
-      userRun: req.userRun,
-    });
+  private applySnapshotToDom(
+    snap: LeaderboardSnapshot,
+    onPlayLevel: (() => void) | undefined,
+    isLoadingLive: boolean,
+  ): void {
     this.lastSnapshot = snap;
+    const playerName = this.gallery.getPlayerName();
 
     if (this.root) {
       this.root.dataset.viewTheme = String(snap.themeId);
@@ -277,14 +390,50 @@ export class LeaderboardSheetController {
     if (this.eyebrowEl) this.eyebrowEl.textContent = snap.eyebrow;
     if (this.titleEl) this.titleEl.textContent = snap.title;
     if (this.subtitleEl) {
-      this.subtitleEl.textContent = `${snap.subtitle} · ${snap.totalPlayers.toLocaleString()} players`;
+      this.subtitleEl.textContent =
+        snap.source === 'offline'
+          ? `${snap.subtitle} · Offline`
+          : `${snap.subtitle} · ${snap.totalPlayers.toLocaleString()} ${snap.totalPlayers === 1 ? 'player' : 'players'}`;
     }
     if (this.nameLabelEl) this.nameLabelEl.textContent = playerName;
 
+    this.renderStatusBar(snap, isLoadingLive);
     this.renderPodium(snap);
-    this.renderStandingBanner(snap, req.onPlayLevel);
+    this.renderStandingBanner(snap, onPlayLevel);
     this.renderList(snap);
-    return snap;
+    this.renderFooterNote(snap);
+  }
+
+  private renderStatusBar(snap: LeaderboardSnapshot, isLoadingLive: boolean): void {
+    if (!this.statusBarEl || !this.statusTextEl) return;
+    if (isLoadingLive) {
+      this.statusBarEl.className = 'lb-status-bar is-loading';
+      this.statusTextEl.textContent = 'Syncing live rankings…';
+      this.retryBtn?.classList.add('hidden');
+      return;
+    }
+    if (snap.source === 'offline' || snap.source === 'cache') {
+      this.statusBarEl.className = 'lb-status-bar is-offline';
+      this.statusTextEl.textContent =
+        snap.offlineNotice ?? 'Offline · Showing saved rankings';
+      this.retryBtn?.classList.remove('hidden');
+      return;
+    }
+    this.statusBarEl.className = 'lb-status-bar hidden';
+  }
+
+  private renderFooterNote(snap: LeaderboardSnapshot): void {
+    if (!this.footerNoteEl) return;
+    const conn = this.provider.getConnectionState();
+    if (snap.source === 'mock') {
+      this.footerNoteEl.textContent = '✦ Preview Rankings · Local Mock Data (Ready for Cloudflare D1)';
+    } else if (snap.source === 'live') {
+      const pending = conn.pendingOutbox > 0 ? ` · ${conn.pendingOutbox} queued` : '';
+      this.footerNoteEl.textContent = `● Live Global Rankings · Cloudflare Edge${pending}`;
+    } else {
+      const pending = conn.pendingOutbox > 0 ? ` · ${conn.pendingOutbox} score(s) queued to sync` : '';
+      this.footerNoteEl.textContent = `○ Offline Mode · Scores saved locally${pending}`;
+    }
   }
 
   private renderPodium(snap: LeaderboardSnapshot): void {
@@ -301,9 +450,37 @@ export class LeaderboardSheetController {
     const frag = document.createDocumentFragment();
     for (const slot of order) {
       const entry = snap.podium[slot.idx];
-      if (!entry) continue;
 
       const col = document.createElement('div');
+      if (!entry) {
+        // Graceful frosted Open Spot pedestal for newly launched / offline live boards!
+        col.className = `lb-pedestal lb-place-${slot.place} is-open-spot`;
+
+        const crest = document.createElement('span');
+        crest.className = 'lb-pedestal-crest';
+        crest.setAttribute('aria-hidden', 'true');
+        crest.textContent = slot.crest;
+
+        const orb = createPearlAvatar('?', '#6c7a96', slot.place === 1 ? 'lg' : 'md');
+        orb.classList.add('is-open-orb');
+
+        const nameEl = document.createElement('strong');
+        nameEl.className = 'lb-pedestal-name';
+        nameEl.textContent = 'Open Spot';
+
+        const scoreEl = document.createElement('span');
+        scoreEl.className = 'lb-pedestal-score';
+        scoreEl.textContent = '—';
+
+        const plinth = document.createElement('div');
+        plinth.className = 'lb-pedestal-plinth';
+        plinth.textContent = `#${slot.place}`;
+
+        col.append(crest, orb, nameEl, scoreEl, plinth);
+        frag.append(col);
+        continue;
+      }
+
       col.className = `lb-pedestal lb-place-${slot.place}${entry.isCurrentUser ? ' is-you' : ''}`;
 
       const crest = document.createElement('span');
@@ -340,7 +517,39 @@ export class LeaderboardSheetController {
     if (!this.youBannerEl) return;
     this.youBannerEl.innerHTML = '';
 
-    if (snap.userEntry) {
+    // Offline with a saved local score
+    if (snap.source === 'offline') {
+      this.youBannerEl.className = 'lb-you-banner is-unranked';
+      const copy = document.createElement('div');
+      copy.className = 'lb-you-copy';
+      const heading = document.createElement('strong');
+      heading.textContent = snap.userEntry
+        ? `${snap.userEntry.playerName} · ${snap.userEntry.score.toLocaleString()} pts`
+        : 'Rankings Offline';
+      const sub = document.createElement('span');
+      sub.textContent = snap.userEntry
+        ? 'Saved locally · Syncs automatically when back online'
+        : 'Play anytime — scores sync once you reconnect';
+      copy.append(heading, sub);
+      this.youBannerEl.append(copy);
+
+      if (onPlayLevel) {
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'lb-banner-action is-primary';
+        playBtn.textContent = snap.userEntry ? 'Replay' : 'Play Level';
+        playBtn.addEventListener('click', () => {
+          this.soundscape.unlock();
+          this.soundscape.playUiTap(this.host.getHapticsEnabled());
+          this.close();
+          onPlayLevel();
+        });
+        this.youBannerEl.append(playBtn);
+      }
+      return;
+    }
+
+    if (snap.userEntry && snap.userEntry.rank > 0) {
       const u = snap.userEntry;
       this.youBannerEl.className = 'lb-you-banner is-ranked';
 
@@ -392,10 +601,13 @@ export class LeaderboardSheetController {
     copy.className = 'lb-you-copy';
 
     const heading = document.createElement('strong');
-    heading.textContent = 'Not Ranked Yet';
+    heading.textContent = snap.totalPlayers === 0 ? 'Be the First Champion!' : 'Not Ranked Yet';
 
     const sub = document.createElement('span');
-    sub.textContent = `Top 10 starts at ${snap.topTenScore.toLocaleString()} · #1 is ${snap.leaderScore.toLocaleString()}`;
+    sub.textContent =
+      snap.totalPlayers === 0
+        ? 'Complete this level to claim the #1 gold crown!'
+        : `Top 10 starts at ${snap.topTenScore.toLocaleString()} · #1 is ${snap.leaderScore.toLocaleString()}`;
 
     copy.append(heading, sub);
     this.youBannerEl.append(copy);
@@ -462,9 +674,27 @@ export class LeaderboardSheetController {
     if (!this.listEl) return;
     this.listEl.innerHTML = '';
 
-    const frag = document.createDocumentFragment();
-    // Entries #4..#50 (Top 3 shine on the podium right above!)
+    if (snap.source === 'offline') {
+      const card = document.createElement('div');
+      card.className = 'lb-empty-note';
+      card.textContent = 'No saved leaderboard snapshot yet for this level. Tap Retry once online!';
+      this.listEl.append(card);
+      return;
+    }
+
     const listEntries = snap.topEntries.slice(3);
+    if (listEntries.length === 0) {
+      const card = document.createElement('div');
+      card.className = 'lb-empty-note';
+      card.textContent =
+        snap.totalPlayers === 0
+          ? 'No global scores recorded on this level yet — claim the #1 pedestal!'
+          : 'All ranked players are currently on the Top-3 podium above!';
+      this.listEl.append(card);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
     for (const entry of listEntries) {
       frag.append(this.createRankRow(entry));
     }

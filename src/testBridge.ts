@@ -1,6 +1,7 @@
 import type { ProceduralSoundscape } from './audio/soundscape';
 import type { GameConfig, LoadedGameConfig } from './config';
 import { EmbroideryGalleryStore, getTodayDateKey, type SeenSpecialKind, type UserSettings } from './gallery';
+import type { LeaderboardConnectionState } from './leaderboard';
 import type { LevelsCatalog, RemoteLevelDef } from './levels';
 import type { PwaUpdateController } from './pwa';
 import type { RendererDiagnostics, WebGPURaytracer } from './renderer/webgpu';
@@ -28,6 +29,7 @@ export interface GameTestState extends SimSnapshot {
   onboardingCompleted: boolean;
   seenSpecials: SeenSpecialKind[];
   playerName: string;
+  leaderboardStatus: LeaderboardConnectionState;
   timeMode: 'auto' | 'manual';
   hapticsEnabled: boolean;
   configSource: 'network' | 'cache' | 'defaults';
@@ -89,6 +91,7 @@ export interface GameTestBridge {
   openSheet(name: SheetName): void;
   openLeaderboard(levelId?: number): void;
   setPlayerName(name: string): string;
+  getLeaderboardStatus(): LeaderboardConnectionState;
   simulateUpdateAvailable(): void;
 }
 
@@ -132,6 +135,7 @@ export interface GameTestBridgeDeps {
   openSettings: () => void;
   openLevelLeaderboard: (levelId?: number) => void;
   setPlayerName: (name: string) => string;
+  getLeaderboardStatus: () => LeaderboardConnectionState;
   syncUpdateBanner: () => void;
 }
 
@@ -173,6 +177,7 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
     openSettings,
     openLevelLeaderboard,
     setPlayerName,
+    getLeaderboardStatus,
     syncUpdateBanner,
   } = deps;
 
@@ -193,6 +198,7 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
         onboardingCompleted: prog.onboardingCompleted,
         seenSpecials: [...prog.seenSpecials],
         playerName: prog.playerName,
+        leaderboardStatus: getLeaderboardStatus(),
         timeMode: settings.timeMode,
         hapticsEnabled: settings.hapticsEnabled,
         configSource: loadedConfig.source,
@@ -389,6 +395,7 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
       openLevelLeaderboard(levelId);
     },
     setPlayerName: (name: string) => setPlayerName(name),
+    getLeaderboardStatus: () => getLeaderboardStatus(),
     simulateUpdateAvailable: () => {
       updateMgr.simulateUpdateAvailable();
     },

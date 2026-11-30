@@ -318,3 +318,130 @@ test('EmbroideryGalleryStore persists sanitized playerName and returns previousB
   assert.equal(reloaded.getPlayerName(), 'Patrick');
 });
 
+test('CloudflareLeaderboardProvider handles dead server & offline errors with zero throws, circuit breaker, outbox queue & reconnect flush', async () => {
+  installMemoryStorage();
+  const { CloudflareLeaderboardProvider } = await import('../../src/leaderboardCloudflare.ts');
+
+  let serverAlive = false;
+  let fetchCalls = 0;
+  const mockFetch = async (input, init = {}) => {
+    fetchCalls++;
+    if (!serverAlive) {
+      throw new TypeError('Failed to fetch (simulated dead server)');
+    }
+    const url = String(input);
+    const method = init.method ?? 'GET';
+    if (url.endsWith('/api/auth/anon') && method === 'POST') {
+      return new Response(
+        JSON.stringify({ userId: 'u-1', token: 'a'.repeat(64), displayName: 'Patrick', linkedDevices: 1 }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url.endsWith('/api/scores') && method === 'POST') {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      return new Response(
+        JSON.stringify({
+          boardKey: body.boardKey,
+          totalPlayers: 42,
+          podium: [
+            { rank: 1, playerName: 'Aurelia', initials: 'AU', avatarColor: '#e8245a', score: 17000, stars: 3, maxStreak: 12, cleanPct: 98, isCurrentUser: false },
+          ],
+          topEntries: [
+            { rank: 1, playerName: 'Aurelia', initials: 'AU', avatarColor: '#e8245a', score: 17000, stars: 3, maxStreak: 12, cleanPct: 98, isCurrentUser: false },
+            { rank: 2, playerName: 'Patrick', initials: 'PA', avatarColor: '#f5b82e', score: body.score, stars: body.stars, maxStreak: body.maxStreak, cleanPct: body.cleanPct, isCurrentUser: true },
+          ],
+          userEntry: { rank: 2, playerName: 'Patrick', initials: 'PA', avatarColor: '#f5b82e', score: body.score, stars: body.stars, maxStreak: body.maxStreak, cleanPct: body.cleanPct, isCurrentUser: true },
+          rivalAbove: { rank: 1, playerName: 'Aurelia', initials: 'AU', avatarColor: '#e8245a', score: 17000, stars: 3, maxStreak: 12, cleanPct: 98, isCurrentUser: false },
+          rivalBelow: null,
+          percentile: 5,
+          nextRankGap: Math.max(1, 17000 - body.score),
+          previousRank: null,
+          rankDelta: null,
+          topTenScore: body.score,
+          leaderScore: 17000,
+          source: 'live',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url.endsWith('/api/auth/sync-code') && method === 'POST') {
+      return new Response(JSON.stringify({ code: 'PL-7K4M-9X', expiresAt: Date.now() + 900_000 }), { status: 200 });
+    }
+    if (url.endsWith('/api/auth/link') && method === 'POST') {
+      return new Response(
+        JSON.stringify({ userId: 'u-1', token: 'b'.repeat(64), displayName: 'Patrick', linkedDevices: 2 }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 });
+  };
+
+  const provider = new CloudflareLeaderboardProvider({
+    apiBaseUrl: 'https://lb.example.test',
+    requestTimeoutMs: 1200,
+    getPlayerName: () => 'Patrick',
+    fetchImpl: mockFetch,
+  });
+
+  const meta = {
+    boardKey: { kind: 'curated', levelId: 0 },
+    eyebrow: 'JEWEL ATELIER · LEVEL 01',
+    title: 'Sunbeam Brooch',
+    subtitle: '5×5 · Warm-Up · 14 pearls',
+    themeId: 0,
+    grid: '5×5',
+    pearls: 14,
+    colorCount: 3,
+  };
+  const params = {
+    meta,
+    playerName: 'Patrick',
+    userRun: { score: 15200, stars: 3, maxStreak: 12, cleanPct: 100 },
+  };
+
+  // 1. Dead server: submitRun & fetchBoardSnapshot must NEVER throw, must trip circuit breaker & queue to outbox!
+  const deadSubmit = await provider.submitRun(params, 14_000);
+  assert.equal(deadSubmit, null);
+  const stAfterDead = provider.getConnectionState();
+  assert.equal(stAfterDead.status, 'degraded');
+  assert.equal(stAfterDead.pendingOutbox, 1);
+
+  const callsBeforeBreaker = fetchCalls;
+  const deadBoard = await provider.fetchBoardSnapshot(params);
+  assert.equal(deadBoard.source, 'offline');
+  assert.equal(fetchCalls, callsBeforeBreaker, 'circuit breaker must prevent hammering a dead server');
+
+  // 2. Server recovers: resetCircuitBreaker + flushOutbox syncs queued score & populates Level Select rank cache!
+  serverAlive = true;
+  provider.resetCircuitBreaker();
+  const flushed = await provider.flushOutbox();
+  assert.equal(flushed, 1);
+  assert.equal(provider.getConnectionState().pendingOutbox, 0);
+  assert.equal(provider.getConnectionState().status, 'online');
+
+  const cachedRank = provider.getUserRankSummary(params);
+  assert.ok(cachedRank && cachedRank.rank === 2 && cachedRank.tier === 'gold');
+
+  // 3. Cross-device 8-char Sync Code generation & device linking
+  const codeRes = await provider.generateSyncCode();
+  assert.equal(codeRes?.code, 'PL-7K4M-9X');
+  const linkRes = await provider.linkWithSyncCode('PL-7K4M-9X', [{ boardKey: 'curated:0', score: 15200, stars: 3, maxStreak: 12 }]);
+  assert.equal(linkRes.ok, true);
+  assert.equal(linkRes.linkedDevices, 2);
+});
+
+test('Cloudflare D1 SQL seed files cover all 220 curated level bounds and realistic local mock scores', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const boundsSql = fs.readFileSync(path.join(root, 'workers/leaderboard/seed-bounds.sql'), 'utf8');
+  const mockSql = fs.readFileSync(path.join(root, 'workers/leaderboard/seed-mock.sql'), 'utf8');
+
+  const boundRows = boundsSql.match(/^INSERT OR REPLACE INTO level_bounds /gm) ?? [];
+  assert.equal(boundRows.length, 220, 'seed-bounds.sql must contain exact bounds for all 220 curated levels');
+
+  const mockUserRows = mockSql.match(/^INSERT OR REPLACE INTO users /gm) ?? [];
+  const mockScoreRows = mockSql.match(/^INSERT OR REPLACE INTO scores /gm) ?? [];
+  assert.ok(mockUserRows.length >= 24, 'seed-mock.sql should seed a rich roster of mock users');
+  assert.ok(mockScoreRows.length >= 1000, 'seed-mock.sql should seed realistic scores across sample campaign levels');
+});
+
+

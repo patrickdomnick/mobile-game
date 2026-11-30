@@ -21,5 +21,10 @@
     "heartBonusMin": 150,
     "hintPenalty": 250,
     "undoPenalty": 150
+  },
+  "leaderboard": {
+    "mode": "mock",
+    "apiBaseUrl": "",
+    "requestTimeoutMs": 3500
   }
 }

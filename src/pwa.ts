@@ -20,6 +20,13 @@ export function isIosDevice(): boolean {
   return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1;
 }
 
+/** Returns true on macOS desktop Safari (for "File -> Add to Dock" PWA hint). */
+export function isMacSafari(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return !isIosDevice() && /Macintosh/i.test(ua) && /Safari/i.test(ua) && !/Chrome|Chromium|Edg|Firefox/i.test(ua);
+}
+
 /** Returns true on iOS Safari / WebKit touch devices where direct-tap switch haptics apply. */
 export function isTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
