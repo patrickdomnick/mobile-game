@@ -18,7 +18,7 @@ const (
 	NumThemes         = 4
 
 	NumChapters      = 4
-	LevelsPerChapter = 50
+	LevelsPerChapter = 55
 )
 
 // ThemePalettes defines 4 vibrant, unmistakable high-pop 6-color themes with maximum hue separation.
@@ -201,6 +201,13 @@ var campaignLadder = [LevelsPerChapter]tierTemplate{
 	{cols: 8, rows: 8, pearls: 58, colorCount: 6, difficulty: 9, noBlockers: false, maxHearts: 3, maxRainbows: 2, maxHidden: 3, maxLocked: 1, archetype: HoopShapeStarburst},
 	{cols: 8, rows: 8, pearls: 60, colorCount: 6, difficulty: 10, noBlockers: false, maxHearts: 3, maxRainbows: 2, maxHidden: 4, maxLocked: 2, archetype: HoopShapeQuatrefoil},
 	{cols: 8, rows: 8, pearls: 62, colorCount: 6, difficulty: 11, noBlockers: false, maxHearts: 3, maxRainbows: 2, maxHidden: 4, maxLocked: 3, archetype: HoopShapeRoseWindow},
+
+	// Tier 11: 8x8 Hardcore Crucible (L51-L55) — AI-playtest-verified multi-ply logic traps + dense specials (no breather!)
+	{cols: 8, rows: 8, pearls: 60, colorCount: 6, difficulty: 12, noBlockers: false, maxHearts: 3, maxRainbows: 1, maxHidden: 5, maxLocked: 4, archetype: HoopShapeHexGrid},
+	{cols: 8, rows: 8, pearls: 61, colorCount: 6, difficulty: 13, noBlockers: false, maxHearts: 3, maxRainbows: 1, maxHidden: 6, maxLocked: 4, archetype: HoopShapeDiamond},
+	{cols: 8, rows: 8, pearls: 62, colorCount: 6, difficulty: 14, noBlockers: false, maxHearts: 3, maxRainbows: 1, maxHidden: 7, maxLocked: 5, archetype: HoopShapeSpiral},
+	{cols: 8, rows: 8, pearls: 63, colorCount: 6, difficulty: 15, noBlockers: false, maxHearts: 2, maxRainbows: 0, maxHidden: 8, maxLocked: 5, archetype: HoopShapeQuatrefoil},
+	{cols: 8, rows: 8, pearls: 64, colorCount: 6, difficulty: 16, noBlockers: false, maxHearts: 3, maxRainbows: 0, maxHidden: 9, maxLocked: 6, archetype: HoopShapeRoseWindow},
 }
 
 // Sculpted fun board shapes per campaign for each of the 5 Square .1 slots (L11, L21, L36, L41, L46).
@@ -238,8 +245,10 @@ var campaignNames = [NumChapters][LevelsPerChapter]string{
 		"Monarch Flutter", "Diamond Pavé", "Celestial Coil", "Empress Heart", "Garden Crown",
 		// T10 8x8 Master
 		"Eternal Loop", "Emerald Vault", "Astral Tiara", "Regalia Crest", "Grand Jewel Rose",
+		// T11 8x8 Hardcore
+		"Crown Labyrinth", "Obsidian Vault", "Sovereign Lock", "Alchemist Crucible", "Eternal Diadem",
 	},
-	// Campaign 1: Cyber Arcade (50 unique synthwave titles; L02/L12/L22/L32 = Special Pearl Showcases)
+	// Campaign 1: Cyber Arcade (55 unique synthwave titles; L02/L12/L22/L32 = Special Showcases; L51-L55 = Hardcore)
 	{
 		// T1 5x5
 		"Neon Spark", "Pulse Heart", "Bit Halo", "Pixel Star", "Arcade Ring",
@@ -261,8 +270,10 @@ var campaignNames = [NumChapters][LevelsPerChapter]string{
 		"Arcade Sprite", "Synth Rhombus", "Overdrive Coil", "Neon Vitality", "Pulse Array",
 		// T10 8x8 Master
 		"Extra Life", "Quantum Grid", "Hypernova", "Omega Circuit", "Cyber Singularity",
+		// T11 8x8 Hardcore
+		"Zero-Day Grid", "Blackout Core", "Cipher Firewall", "Neural Deadlock", "Singularity Prime",
 	},
-	// Campaign 2: Pop Studio (50 unique Warhol/comic titles; L02/L12/L22/L32 = Special Pearl Showcases)
+	// Campaign 2: Pop Studio (55 unique Warhol/comic titles; L02/L12/L22/L32 = Special Showcases; L51-L55 = Hardcore)
 	{
 		// T1 5x5
 		"Pop Dot", "Pop Heart", "Comic Ring", "Comic Star", "Studio Badge",
@@ -284,8 +295,10 @@ var campaignNames = [NumChapters][LevelsPerChapter]string{
 		"Supernova Pop", "Mod Diamond", "Hypno Swirl", "Big Love Pop", "Exhibition Bloom",
 		// T10 8x8 Master
 		"Pop Hello", "Color Grid", "Mega Boom", "Iconic Frame", "Grand Pop Burst",
+		// T11 8x8 Hardcore
+		"Hard Edge", "Double Ink", "Vault Print", "No Filter", "Masterpiece 64",
 	},
-	// Campaign 3: Cathedral Glass (50 unique stained-glass titles; L02/L12/L22/L32 = Special Pearl Showcases)
+	// Campaign 3: Cathedral Glass (55 unique stained-glass titles; L02/L12/L22/L32 = Special Showcases; L51-L55 = Hardcore)
 	{
 		// T1 5x5
 		"Candle Shard", "Sacred Heart", "Silver Lozenge", "Vesper Star", "Cloister Halo",
@@ -307,6 +320,8 @@ var campaignNames = [NumChapters][LevelsPerChapter]string{
 		"Seraph Wings", "Relic Prism", "Chalice Swirl", "Crimson Heart", "Cathedral Crown",
 		// T10 8x8 Master
 		"Sanctuary Rose", "Celestial Vault", "Archangel Star", "Dominion Cross", "Grand Rose Window",
+		// T11 8x8 Hardcore
+		"Iron Cloister", "Nocturne Nave", "Sixfold Seal", "Labyrinth Spire", "Opus Magnum",
 	},
 }
 

@@ -2205,6 +2205,40 @@ html.is-standalone #app {
   background: rgba(20, 22, 30, 0.1);
 }
 
+/* Tier 11 Hardcore Crucible subtle crimson-amber badge emphasis */
+.tier-pill.is-hardcore {
+  border-color: rgba(255, 86, 86, 0.72);
+  color: #ffb8b8;
+}
+
+.sheet-themed[data-view-theme='2'] .tier-pill.is-hardcore {
+  border-color: #14161e;
+  background: #ffe0d6;
+  color: #b8151b;
+}
+
+.gallery-tier-divider.is-hardcore .tier-divider-rule:first-child {
+  background: linear-gradient(90deg, transparent 0%, #ff4f5e 100%);
+  opacity: 0.72;
+}
+
+.gallery-tier-divider.is-hardcore .tier-divider-rule:last-child {
+  background: linear-gradient(90deg, #ff4f5e 0%, transparent 100%);
+  opacity: 0.72;
+}
+
+.gallery-tier-divider.is-hardcore .tier-divider-pill {
+  border-color: rgba(255, 86, 86, 0.72);
+}
+
+.gallery-tier-divider.is-hardcore .tier-divider-badge {
+  color: #ff6b72;
+}
+
+.sheet-themed[data-view-theme='2'] .gallery-tier-divider.is-hardcore .tier-divider-badge {
+  color: #d91c24;
+}
+
 .gallery-grid-single {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

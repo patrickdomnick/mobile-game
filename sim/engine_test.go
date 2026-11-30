@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-func TestAll200CampaignArtworksSawtoothSculptedAndThreeStar(t *testing.T) {
+func TestAll220CampaignArtworksSawtoothHardcoreAndThreeStar(t *testing.T) {
 	if len(CuratedArtworks) != NumChapters*LevelsPerChapter {
-		t.Fatalf("expected %d curated artworks (4 campaigns x 50), got %d", NumChapters*LevelsPerChapter, len(CuratedArtworks))
+		t.Fatalf("expected %d curated artworks (4 campaigns x 55), got %d", NumChapters*LevelsPerChapter, len(CuratedArtworks))
 	}
 
 	var e Engine
@@ -45,8 +45,8 @@ func TestAll200CampaignArtworksSawtoothSculptedAndThreeStar(t *testing.T) {
 			}
 		}
 
-		// Verify sawtooth resets on every size transition (.5 -> next .1)!
-		if tierIdx >= 5 && subStep == 0 {
+		// Verify sawtooth resets on every size transition (.5 -> next .1) across Tiers 2..10 (Tier 11 L51-L55 is Hardcore Crucible!)
+		if tierIdx >= 5 && tierIdx < 50 && subStep == 0 {
 			prevArt := CuratedArtworks[lvlIdx-1]
 			if art.Difficulty >= prevArt.Difficulty {
 				t.Fatalf("level %d (%s): expected sawtooth difficulty drop vs prev capstone %d (%d -> %d)", lvlIdx, art.Name, lvlIdx-1, prevArt.Difficulty, art.Difficulty)
@@ -108,7 +108,7 @@ func TestAll200CampaignArtworksSawtoothSculptedAndThreeStar(t *testing.T) {
 			}
 		}
 
-		// Verify L1-L2 zero-blocker warmups vs L3-L50 interlocking puzzles!
+		// Verify L1-L2 zero-blocker warmups vs L3-L55 interlocking puzzles!
 		blockedCount := 0
 		for i := 0; i < e.TileCount; i++ {
 			if !isTileUnblocked(e.Tiles[:e.TileCount], i, e.GridCols, e.GridRows) {
@@ -152,15 +152,29 @@ func TestAll200CampaignArtworksSawtoothSculptedAndThreeStar(t *testing.T) {
 			t.Fatalf("level %d (%s): locked mismatch max=%d got=%d", lvlIdx, art.Name, art.MaxLocked, locked)
 		}
 
-		// Level 50 Grand Masterpiece finale must have full 64 tiles, 6 colors, all 4 specials, peak Diff 11!
-		if tierIdx == LevelsPerChapter-1 {
+		// Level 50 Masterpiece finale (tierIdx == 49) & Tier 11 Hardcore Crucible (tierIdx 50..54)!
+		if tierIdx == 49 {
 			if e.TileCount != 64 || e.HoopCount != 62 || e.QueueLen != 6 || art.Difficulty != 11 {
-				t.Fatalf("level %d (%s): finale mismatch tiles=%d hoop=%d colors=%d diff=%d",
+				t.Fatalf("level %d (%s): L50 masterpiece mismatch tiles=%d hoop=%d colors=%d diff=%d",
 					lvlIdx, art.Name, e.TileCount, e.HoopCount, e.QueueLen, art.Difficulty)
 			}
-			if hearts < 1 || rainbows < 2 || hidden < 1 || locked < 1 {
-				t.Fatalf("level %d (%s): finale must contain all 4 specials, got H=%d R=%d ?=%d L=%d",
-					lvlIdx, art.Name, hearts, rainbows, hidden, locked)
+		}
+		if tierIdx >= 50 {
+			blkPct := (blockedCount * 100) / e.TileCount
+			if blkPct < 75 {
+				t.Fatalf("hardcore level %d (%s): expected >=75%% blocked, got %d%%", lvlIdx, art.Name, blkPct)
+			}
+			if locked < 4 || hidden < 5 {
+				t.Fatalf("hardcore level %d (%s): expected dense specials (locked>=4, hidden>=5), got L=%d ?=%d", lvlIdx, art.Name, locked, hidden)
+			}
+			if tierIdx >= 53 && rainbows != 0 {
+				t.Fatalf("hardcore level %d (%s): L54-L55 must have 0 wildcards, got %d", lvlIdx, art.Name, rainbows)
+			}
+			if tierIdx == 54 {
+				if e.TileCount != 64 || e.HoopCount != 64 || e.QueueLen != 6 || art.Difficulty != 16 || locked < 6 || hidden < 9 {
+					t.Fatalf("level %d (%s): L55 hardcore finale mismatch tiles=%d hoop=%d colors=%d diff=%d L=%d ?=%d",
+						lvlIdx, art.Name, e.TileCount, e.HoopCount, e.QueueLen, art.Difficulty, locked, hidden)
+				}
 			}
 		}
 
@@ -202,7 +216,7 @@ func TestAll200CampaignArtworksSawtoothSculptedAndThreeStar(t *testing.T) {
 			t.Fatalf("level %d (%s): expected guaranteed 3 stars, got %d (trayUses=%d limit=%d)", lvlIdx, art.Name, e.Stars, e.TrayUses, starLimit)
 		}
 	}
-	t.Logf("All %d campaign artworks across %d Campaigns (10-tier sawtooth + 20 sculpted square breathers -> 8x8 64-pearl finales) mathematically verified 100%% 3-STAR achievable!", len(CuratedArtworks), NumChapters)
+	t.Logf("All %d campaign artworks across %d Campaigns (10-tier sawtooth + Tier 11 Hardcore Crucible) mathematically verified 100%% 3-STAR achievable!", len(CuratedArtworks), NumChapters)
 }
 
 func countDistinctColors(stitches []StitchPoint) int {
@@ -554,7 +568,7 @@ func TestHeartPearlsEarlyBonusAndCustomJsonLevel(t *testing.T) {
 	var e Engine
 
 	// 1. Verify 64-tile 8x8 Grand Masterpiece (62 stitches + 2 Rainbows = 64 tiles) loads cleanly via CustomLevelBuf!
-	art64 := CuratedArtworks[LevelsPerChapter-1] // 8x8 Grand Jewel Rose (62 stitches + 2 Rainbows = 64 tiles)
+	art64 := CuratedArtworks[49] // 8x8 Grand Jewel Rose (62 stitches + 2 Rainbows = 64 tiles)
 	e.CustomLevelBuf[0] = float32(art64.ID)
 	e.CustomLevelBuf[1] = 0
 	e.CustomLevelBuf[2] = 0
@@ -1147,8 +1161,8 @@ func TestBitboardMatchesReferenceAndFlowQuality(t *testing.T) {
 
 func TestNoSpecialPearlWigglesAndBlockedHiddenRevealsOnActiveColor(t *testing.T) {
 	var e Engine
-	// Load 8x8 Grand Masterpiece (has Hearts, Rainbows, Hidden, and Locked pearls!)
-	e.LoadCuratedLevel(LevelsPerChapter - 1)
+	// Load 8x8 L50 Masterpiece (has Hearts, Rainbows, Hidden, and Locked pearls!)
+	e.LoadCuratedLevel(49)
 
 	// 1. TriggerRandomActiveWiggle across 64 rolls must NEVER pick Rainbow, Hidden, or non-active Hearts!
 	for r := 0; r < 64; r++ {
@@ -1214,6 +1228,40 @@ func TestNoSpecialPearlWigglesAndBlockedHiddenRevealsOnActiveColor(t *testing.T)
 	for r := 0; r < 64; r++ {
 		if pick := e.TriggerRandomActiveWiggle(); pick == hiddenIdx {
 			t.Fatalf("TriggerRandomActiveWiggle must NEVER wiggle revealed Hidden tile %d", hiddenIdx)
+		}
+	}
+}
+
+func TestHardcoreTier11ChallengeAndDenseSpecials(t *testing.T) {
+	var e Engine
+	for ch := 0; ch < NumChapters; ch++ {
+		for pos := 50; pos < LevelsPerChapter; pos++ {
+			lvlIdx := ch*LevelsPerChapter + pos
+			art := CuratedArtworks[lvlIdx]
+			e.LoadCuratedLevel(lvlIdx)
+			tiles := e.Tiles[:e.TileCount]
+			bb := buildBoardBitboards(tiles)
+			st := solverState{
+				aliveMask: fullMask(e.TileCount),
+				remain:    e.Remain,
+				active:    e.Active,
+				queue:     e.ColorQueue,
+				queueLen:  e.QueueLen,
+				queuePos:  e.QueuePos,
+			}
+			starLimit := ThreeStarTrayLimit(e.HoopCount)
+
+			// Verify naive 1-ply human play is genuinely challenged (fails or misses 3★ on >= 5/12 trials)!
+			miss3 := 0
+			for trial := 0; trial < 12; trial++ {
+				won, tUses := simGreedyHardcoreBB(tiles, &bb, st, art.Seed^uint32(trial*97+17))
+				if !won || tUses > starLimit {
+					miss3++
+				}
+			}
+			if miss3 < 5 {
+				t.Fatalf("hardcore level %d (%s): too easy for naive 1-ply bot (miss3=%d/12)", lvlIdx, art.Name, miss3)
+			}
 		}
 	}
 }

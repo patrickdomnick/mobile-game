@@ -1,6 +1,6 @@
 import { CHAPTERS, CURATED_LEVELS, type ChapterDef } from './wasmBridge';
 
-const LEVELS_CACHE_KEY = 'pearl-loom-levels-catalog-v4';
+const LEVELS_CACHE_KEY = 'pearl-loom-levels-catalog-v5';
 
 export function getLevelTierLabel(lvl: {
   id?: number;
@@ -12,7 +12,7 @@ export function getLevelTierLabel(lvl: {
   maxHidden?: number;
   maxLocked?: number;
 }): string {
-  const pos = typeof lvl.id === 'number' ? ((lvl.id % 50) + 50) % 50 : -1;
+  const pos = typeof lvl.id === 'number' ? ((lvl.id % 55) + 55) % 55 : -1;
   if (pos === 1 && (lvl.maxHearts ?? 0) > 0) return '♥ Intro';
   if (pos === 11 && (lvl.maxRainbows ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '🌈 Intro';
   if (pos === 21 && (lvl.maxHidden ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '? Intro';
@@ -24,7 +24,8 @@ export function getLevelTierLabel(lvl: {
   if (lvl.difficulty <= 6) return 'Challenging';
   if (lvl.difficulty <= 8) return 'Hard';
   if (lvl.difficulty <= 10) return 'Expert';
-  return 'Masterpiece';
+  if (lvl.difficulty <= 11) return 'Masterpiece';
+  return 'Hardcore';
 }
 
 /** Compact 4-tuple stitch entry in levels.json: [x, z, colorIndex, layerIndex]. */

@@ -109,10 +109,10 @@ export interface ChapterDef {
 }
 
 export const CHAPTERS: readonly ChapterDef[] = [
-  { id: 0, roman: 'I', name: 'Jewel Atelier', shortName: 'Jewel', themeId: 0, subtitle: 'Sunlit gemstones & artisan brooches', startIndex: 0, count: 50 },
-  { id: 1, roman: 'II', name: 'Cyber Arcade', shortName: 'Neon', themeId: 1, subtitle: 'Electric synthwave grids & pulses', startIndex: 50, count: 50 },
-  { id: 2, roman: 'III', name: 'Pop Studio', shortName: 'Pop', themeId: 2, subtitle: 'Bold Warhol primaries & comic ink', startIndex: 100, count: 50 },
-  { id: 3, roman: 'IV', name: 'Cathedral Glass', shortName: 'Prism', themeId: 3, subtitle: 'Grand rose windows & glowing glass', startIndex: 150, count: 50 },
+  { id: 0, roman: 'I', name: 'Jewel Atelier', shortName: 'Jewel', themeId: 0, subtitle: 'Sunlit gemstones & artisan brooches', startIndex: 0, count: 55 },
+  { id: 1, roman: 'II', name: 'Cyber Arcade', shortName: 'Neon', themeId: 1, subtitle: 'Electric synthwave grids & pulses', startIndex: 55, count: 55 },
+  { id: 2, roman: 'III', name: 'Pop Studio', shortName: 'Pop', themeId: 2, subtitle: 'Bold Warhol primaries & comic ink', startIndex: 110, count: 55 },
+  { id: 3, roman: 'IV', name: 'Cathedral Glass', shortName: 'Prism', themeId: 3, subtitle: 'Grand rose windows & glowing glass', startIndex: 165, count: 55 },
 ] as const;
 
 export function getThemePalette(themeIndex: number): readonly PearlColorInfo[] {
@@ -264,6 +264,12 @@ const CAMPAIGN_LADDER_META: readonly (readonly [string, number, number, number, 
   ['8×8', 58, 6, 9, false, 3, 2, 3, 1, 0],
   ['8×8', 60, 6, 10, false, 3, 2, 4, 2, 0],
   ['8×8', 62, 6, 11, false, 3, 2, 4, 3, 0],
+  // T11 8x8 Hardcore
+  ['8×8', 60, 6, 12, false, 3, 1, 5, 4, 0],
+  ['8×8', 61, 6, 13, false, 3, 1, 6, 4, 0],
+  ['8×8', 62, 6, 14, false, 3, 1, 7, 5, 0],
+  ['8×8', 63, 6, 15, false, 2, 0, 8, 5, 0],
+  ['8×8', 64, 6, 16, false, 3, 0, 9, 6, 0],
 ];
 
 const SQUARE_FUN_SHAPES: readonly (readonly number[])[] = [
@@ -285,6 +291,7 @@ const CAMPAIGN_LEVEL_NAMES: readonly (readonly string[])[] = [
     'Jubilee Crown', 'Beryl Matrix', 'Radiant Brooch', 'Clover Diadem', 'Sovereign Rose',
     'Monarch Flutter', 'Diamond Pavé', 'Celestial Coil', 'Empress Heart', 'Garden Crown',
     'Eternal Loop', 'Emerald Vault', 'Astral Tiara', 'Regalia Crest', 'Grand Jewel Rose',
+    'Crown Labyrinth', 'Obsidian Vault', 'Sovereign Lock', 'Alchemist Crucible', 'Eternal Diadem',
   ],
   [
     'Neon Spark', 'Pulse Heart', 'Bit Halo', 'Pixel Star', 'Arcade Ring',
@@ -297,6 +304,7 @@ const CAMPAIGN_LEVEL_NAMES: readonly (readonly string[])[] = [
     'Byte Eight', 'Hex Cluster', 'Laser Burst', 'Relay Cross', 'Core Reactor',
     'Arcade Sprite', 'Synth Rhombus', 'Overdrive Coil', 'Neon Vitality', 'Pulse Array',
     'Extra Life', 'Quantum Grid', 'Hypernova', 'Omega Circuit', 'Cyber Singularity',
+    'Zero-Day Grid', 'Blackout Core', 'Cipher Firewall', 'Neural Deadlock', 'Singularity Prime',
   ],
   [
     'Pop Dot', 'Pop Heart', 'Comic Ring', 'Comic Star', 'Studio Badge',
@@ -309,6 +317,7 @@ const CAMPAIGN_LEVEL_NAMES: readonly (readonly string[])[] = [
     'Zap Flash', 'Pixel Screen', 'Super Splash', 'Studio Cross', 'Gallery Center',
     'Supernova Pop', 'Mod Diamond', 'Hypno Swirl', 'Big Love Pop', 'Exhibition Bloom',
     'Pop Hello', 'Color Grid', 'Mega Boom', 'Iconic Frame', 'Grand Pop Burst',
+    'Hard Edge', 'Double Ink', 'Vault Print', 'No Filter', 'Masterpiece 64',
   ],
   [
     'Candle Shard', 'Sacred Heart', 'Silver Lozenge', 'Vesper Star', 'Cloister Halo',
@@ -321,6 +330,7 @@ const CAMPAIGN_LEVEL_NAMES: readonly (readonly string[])[] = [
     'Lantern Arch', 'Vault Matrix', 'Hymn Rays', 'Apse Tracery', 'Sapphire Nave',
     'Seraph Wings', 'Relic Prism', 'Chalice Swirl', 'Crimson Heart', 'Cathedral Crown',
     'Sanctuary Rose', 'Celestial Vault', 'Archangel Star', 'Dominion Cross', 'Grand Rose Window',
+    'Iron Cloister', 'Nocturne Nave', 'Sixfold Seal', 'Labyrinth Spire', 'Opus Magnum',
   ],
 ];
 
@@ -337,7 +347,7 @@ export const CURATED_LEVELS: readonly CuratedLevelDef[] = CAMPAIGN_LEVEL_NAMES.f
       CAMPAIGN_LADDER_META[idx];
     const pal = CAMPAIGN_PAL_ORDERS[ch];
     return {
-      id: ch * 50 + idx,
+      id: ch * 55 + idx,
       chapter: ch,
       theme: ch,
       name,

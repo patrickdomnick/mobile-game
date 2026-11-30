@@ -1,7 +1,7 @@
 import { CHAPTERS, CURATED_LEVELS, generateRandomSeed, type SeedDifficultyTier } from './wasmBridge';
 
 const GALLERY_STORAGE_KEY = 'pearl-loom-gallery-v2';
-export const CURRENT_CATALOG_VERSION = 4;
+export const CURRENT_CATALOG_VERSION = 5;
 
 export type SeenSpecialKind = 'heart' | 'rainbow' | 'hidden' | 'locked';
 
@@ -193,12 +193,28 @@ export class EmbroideryGalleryStore {
       const onboardingCompleted =
         typeof parsed.onboardingCompleted === 'boolean' ? parsed.onboardingCompleted : hasExistingProgress;
 
-      // Option B migration: when upgrading from the v3 52-level testrun to the full v4 200-level
-      // sawtooth catalog, start campaign level completion fresh while preserving onboarding, settings,
-      // seen specials, and all Daily/Random/Custom archives.
+      // Migration:
+      // - Legacy v3 (<4) 52-level testrun resets campaign completions cleanly.
+      // - v4 (4x50) -> v5 (4x55) is 100% LOSSLESS: remaps ch*50+pos -> ch*55+pos so all existing
+      //   Jewel/Neon/Pop/Prism completions, scores, and star ratings stay intact and Level 51 unlocks right away!
       const savedCatalogVersion = typeof parsed.catalogVersion === 'number' ? parsed.catalogVersion : 3;
-      const needsCatalogReset = savedCatalogVersion < CURRENT_CATALOG_VERSION;
-      const completedCurated = needsCatalogReset ? {} : rawCompletedCurated;
+      const needsCatalogReset = savedCatalogVersion < 4;
+      const needsV4ToV5Remap = savedCatalogVersion === 4;
+      let completedCurated: Record<number, CuratedCompletionRecord> = {};
+      if (!needsCatalogReset) {
+        if (needsV4ToV5Remap) {
+          for (const [k, rec] of Object.entries(rawCompletedCurated)) {
+            const oldId = Number(k);
+            if (Number.isInteger(oldId) && oldId >= 0 && oldId < 200 && rec) {
+              const ch = Math.floor(oldId / 50);
+              const pos = oldId % 50;
+              completedCurated[ch * 55 + pos] = rec;
+            }
+          }
+        } else {
+          completedCurated = rawCompletedCurated;
+        }
+      }
 
       const validSpecials = new Set<SeenSpecialKind>(['heart', 'rainbow', 'hidden', 'locked']);
       const seenSpecials: SeenSpecialKind[] = Array.isArray(parsed.seenSpecials)
@@ -236,7 +252,7 @@ export class EmbroideryGalleryStore {
           manualHour: typeof s.manualHour === 'number' ? ((s.manualHour % 24) + 24) % 24 : 12.5,
         },
       };
-      if (needsCatalogReset) {
+      if (needsCatalogReset || needsV4ToV5Remap) {
         try {
           localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify(loaded));
         } catch {

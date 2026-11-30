@@ -51,9 +51,9 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     const levelsRes = await request.get('/levels.json');
     expect(levelsRes.status()).toBe(200);
     const levelsJson = await levelsRes.json();
-    expect(levelsJson.version).toBe(4);
+    expect(levelsJson.version).toBe(5);
     expect(levelsJson.chapters.length).toBe(4);
-    expect(levelsJson.levels.length).toBe(200);
+    expect(levelsJson.levels.length).toBe(220);
 
     // 2. Fresh Launch -> Must boot into First-Load 3D Unravel Intro Animation!
     await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -69,7 +69,7 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     expect(introBoot.onboardingCompleted).toBe(false);
     expect(introBoot.configSource).toBe('network');
     expect(introBoot.levelsCatalog.source).toBe('network');
-    expect(introBoot.levelsCatalog.count).toBe(200);
+    expect(introBoot.levelsCatalog.count).toBe(220);
     expect(introBoot.renderer.validationErrors).toEqual([]);
     await expect(page.locator('#overlay-intro')).toBeVisible();
 
@@ -245,24 +245,24 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await page.locator('#btn-close-settings').click();
     await expect(page.locator('#overlay-settings')).toBeHidden();
 
-    // 6. Verify Theme-Synced 1-Column Square Level Select with 50 Levels/Campaign, 10 Visual Tier Dividers & Cached Bitmap Previews!
+    // 6. Verify Theme-Synced 1-Column Square Level Select with 55 Levels/Campaign, 11 Visual Tier Dividers & Cached Bitmap Previews!
     await page.locator('#btn-menu-gallery').click();
     await expect(page.locator('#overlay-gallery')).toBeVisible();
     await expect(page.locator('#overlay-gallery')).toHaveAttribute('data-view-theme', '0');
     await expect(page.locator('#chapter-tabs .chapter-tab')).toHaveCount(4);
-    await expect(page.locator('#chapter-tier-pills .tier-pill')).toHaveCount(10);
-    await expect(page.locator('#gallery-grid .gallery-tier-divider')).toHaveCount(10);
-    await expect(page.locator('#gallery-grid .square-level-card')).toHaveCount(50);
-    await expect(page.locator('#gallery-grid img.embroidery-preview-svg')).toHaveCount(50);
+    await expect(page.locator('#chapter-tier-pills .tier-pill')).toHaveCount(11);
+    await expect(page.locator('#gallery-grid .gallery-tier-divider')).toHaveCount(11);
+    await expect(page.locator('#gallery-grid .square-level-card')).toHaveCount(55);
+    await expect(page.locator('#gallery-grid img.embroidery-preview-svg')).toHaveCount(55);
     // Confirm Endless & Seed controls are completely removed from Level Select!
     await expect(page.locator('#overlay-gallery #seed-form')).toHaveCount(0);
     await expect(page.locator('#overlay-gallery #seed-diff-picker')).toHaveCount(0);
 
-    // Wait for radial rAF bitmap hydration and assert all 50 cached previews decoded cleanly!
+    // Wait for radial rAF bitmap hydration and assert all 55 cached previews decoded cleanly!
     await page.waitForFunction(
       () => {
         const imgs = Array.from(document.querySelectorAll('#gallery-grid img.embroidery-preview-svg')) as HTMLImageElement[];
-        return imgs.length === 50 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+        return imgs.length === 55 && imgs.every((img) => img.complete && img.naturalWidth > 0);
       },
       undefined,
       { timeout: 5_000 },
@@ -307,7 +307,7 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     // 6b. Visually verify live sculpted Square .1 Fun Breather Boards (Cyber Arcade L41 Space Invader & Pop Studio L11 Pop Smile)!
     await page.evaluate(async () => {
       window.__GAME_TEST__!.enterGame();
-      window.__GAME_TEST__!.loadLevel(90); // Campaign 1 L41: Arcade Sprite (8x8 Space Invader, 34 tiles, 3 colors)
+      window.__GAME_TEST__!.loadLevel(95); // Campaign 1 L41: Arcade Sprite (8x8 Space Invader, 34 tiles, 3 colors)
       await window.__GAME_TEST__!.stepTicks(6, false);
     });
     if (await page.locator('#tutorial-tooltip').isVisible()) {
@@ -321,7 +321,7 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await page.screenshot({ path: path.join(RESULTS_DIR, 'fun-shape-invader.png') });
 
     await page.evaluate(async () => {
-      window.__GAME_TEST__!.loadLevel(110); // Campaign 2 L11: Pop Smile (6x6 Smiley, 18 tiles, 3 colors)
+      window.__GAME_TEST__!.loadLevel(120); // Campaign 2 L11: Pop Smile (6x6 Smiley, 18 tiles, 3 colors)
       await window.__GAME_TEST__!.stepTicks(6, false);
     });
     if (await page.locator('#tutorial-tooltip').isVisible()) {
@@ -332,11 +332,11 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     expect(smileState.totalPearls).toBe(18);
     await page.screenshot({ path: path.join(RESULTS_DIR, 'fun-shape-smile.png') });
 
-    // 6c. Visually verify redesigned Locked Pearl perimeter edge clasps on dedicated easy .2 Locked Showcases!
+    // 6c. Visually verify GLOWING Locked Pearl side locks across Jewel, Neon, and Pop Locked Showcases!
     for (const [lvlId, wantName, file] of [
       [31, 'Gilded Vault', 'locked-redesign-jewel.png'],
-      [81, 'Firewall Lock', 'locked-redesign-neon.png'],
-      [131, 'Boxed Edition', 'locked-redesign-pop.png'],
+      [86, 'Firewall Lock', 'locked-redesign-neon.png'],
+      [141, 'Boxed Edition', 'locked-redesign-pop.png'],
     ] as const) {
       await page.evaluate(async (id) => {
         window.__GAME_TEST__!.loadLevel(id);
@@ -477,12 +477,27 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await page.screenshot({ path: path.join(RESULTS_DIR, 'special-tooltip.png') });
     await page.locator('#btn-tooltip-dismiss').click();
 
+    // 10b. Visually verify Hardcore Level 55 Eternal Diadem (full 64/64 board, 6 glowing Locked + 9 Hidden + 3 Hearts)!
+    await page.evaluate(async () => {
+      window.__GAME_TEST__!.loadLevel(54);
+      await window.__GAME_TEST__!.stepTicks(6, false);
+    });
+    if (await page.locator('#tutorial-tooltip').isVisible()) {
+      await page.locator('#btn-tooltip-dismiss').click();
+    }
+    const hc55 = await page.evaluate(() => window.__GAME_TEST__!.getState());
+    expect(hc55.levelName).toBe('Eternal Diadem');
+    expect(hc55.totalPearls).toBe(64);
+    expect(hc55.tiles.filter((t) => t.special === 'locked').length).toBeGreaterThanOrEqual(6);
+    expect(hc55.tiles.filter((t) => t.special === 'hidden').length).toBeGreaterThanOrEqual(9);
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'hardcore-l55-jewel.png') });
+
     // 11. Verify ALL 4 Worlds Visual Pop, Contrast & Saturation + Final-Color Victory Rush Mode
     const chapterSamples = [
       { level: 2, expectedTheme: 0, file: 'theme-0-jewel.png' },
-      { level: 52, expectedTheme: 1, file: 'theme-1-neon.png' },
-      { level: 102, expectedTheme: 2, file: 'theme-2-popart.png' },
-      { level: 152, expectedTheme: 3, file: 'theme-3-prism.png' },
+      { level: 57, expectedTheme: 1, file: 'theme-1-neon.png' },
+      { level: 112, expectedTheme: 2, file: 'theme-2-popart.png' },
+      { level: 167, expectedTheme: 3, file: 'theme-3-prism.png' },
     ];
     const themeCaptures: Buffer[] = [];
     await page.evaluate(async () => {
@@ -604,8 +619,8 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     // 14. Verify Star-Tier Card Borders (3★ Full, 2★ Dashed, 1★ Corners), Auto-Start at Active Frontier, Visual Tier Dividers & Floating Back-to-Top!
     await page.evaluate(() => {
       const raw = localStorage.getItem('pearl-loom-gallery-v2');
-      const parsed = raw ? JSON.parse(raw) : { catalogVersion: 4, completedCurated: {} };
-      parsed.catalogVersion = 4;
+      const parsed = raw ? JSON.parse(raw) : { catalogVersion: 5, completedCurated: {} };
+      parsed.catalogVersion = 5;
       parsed.completedCurated = {
         ...parsed.completedCurated,
         0: { bestScore: 3450, bestStars: 3, bestMaxStreak: 8, completedAt: '2026-11-29' },
@@ -628,7 +643,7 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await page.waitForFunction(
       () => {
         const imgs = Array.from(document.querySelectorAll('#gallery-grid img.embroidery-preview-svg')) as HTMLImageElement[];
-        return imgs.length === 50 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+        return imgs.length === 55 && imgs.every((img) => img.complete && img.naturalWidth > 0);
       },
       undefined,
       { timeout: 5_000 },
@@ -668,6 +683,17 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await expect(page.locator('#gallery-grid .square-level-card[data-level-index="2"] .card-star-frame-1')).toHaveCount(1);
     // Tier 1 divider should show ✓ 5/5 cleared state!
     await expect(page.locator('#gallery-grid .gallery-tier-divider').first()).toHaveClass(/is-done/);
+
+    // Capture Tier 11 Hardcore visual divider + Level 51 Crown Labyrinth card!
+    await page.evaluate(() => {
+      const sheet = document.getElementById('overlay-gallery')!;
+      const div10 = document.querySelectorAll('#gallery-grid .gallery-tier-divider')[10] as HTMLElement;
+      const sr = sheet.getBoundingClientRect();
+      const dr = div10.getBoundingClientRect();
+      sheet.scrollTop = Math.max(0, Math.round(sheet.scrollTop + (dr.top - sr.top) - 24));
+    });
+    await expect(page.locator('#gallery-grid .gallery-tier-divider.is-hardcore')).toHaveCount(1);
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'level-select-hardcore-tier.png') });
 
     // Tap floating ↑ Top pill -> smoothly jumps back to scrollTop === 0 and hides FAB!
     await page.locator('#btn-gallery-top').click();

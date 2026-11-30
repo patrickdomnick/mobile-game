@@ -349,6 +349,7 @@ export class MenuSheetsController {
       { pill: '8×8 I', heading: 'TIER 8 · 8×8 STANDARD', sub: 'Fun Shape · Full Suite' },
       { pill: '8×8 II', heading: 'TIER 9 · 8×8 EXPERT', sub: 'Fun Shape · Expert' },
       { pill: '8×8 III', heading: 'TIER 10 · 8×8 MASTER', sub: 'Fun Shape · Grand 64' },
+      { pill: '8×8 🔥', heading: 'TIER 11 · 8×8 HARDCORE', sub: 'Crucible · Dense Specials' },
     ];
 
     const tierCount = Math.ceil(chapterLevels.length / 5);
@@ -367,7 +368,7 @@ export class MenuSheetsController {
         };
         const pill = document.createElement('button');
         pill.type = 'button';
-        pill.className = `tier-pill${t === frontierTierIdx ? ' is-frontier' : ''}${doneInTier === slice.length && slice.length > 0 ? ' is-done' : ''}`;
+        pill.className = `tier-pill${t === frontierTierIdx ? ' is-frontier' : ''}${doneInTier === slice.length && slice.length > 0 ? ' is-done' : ''}${t === 10 ? ' is-hardcore' : ''}`;
         pill.dataset.tierIdx = String(t);
 
         const lbl = document.createElement('span');
@@ -404,7 +405,7 @@ export class MenuSheetsController {
         };
 
         const divider = document.createElement('div');
-        divider.className = `gallery-tier-divider${t === frontierTierIdx ? ' is-active-tier' : ''}${tierCleared ? ' is-done' : ''}`;
+        divider.className = `gallery-tier-divider${t === frontierTierIdx ? ' is-active-tier' : ''}${tierCleared ? ' is-done' : ''}${t === 10 ? ' is-hardcore' : ''}`;
         divider.dataset.tierAnchor = String(t);
 
         const leftRule = document.createElement('span');
@@ -524,7 +525,7 @@ export class MenuSheetsController {
       (this.galleryGridEl.querySelector('.square-level-card:last-of-type') as HTMLElement | null);
     if (!targetCard) return;
 
-    const posInCamp = Number(targetCard.dataset.levelIndex ?? '0') % 50;
+    const posInCamp = Number(targetCard.dataset.levelIndex ?? '0') % 55;
     const centerOnCard = () => {
       if (posInCamp === 0) {
         sheet.scrollTop = 0;

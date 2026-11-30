@@ -80,6 +80,8 @@ test('getLevelTierLabel tags sculpted square breathers as Fun Shape and .2 showc
   assert.equal(getLevelTierLabel({ id: 31, difficulty: 1, maxLocked: 2, maxHearts: 0 }), '🔒 Intro');
   assert.equal(getLevelTierLabel({ id: 10, boardShape: 14, difficulty: 3 }), 'Fun Shape');
   assert.equal(getLevelTierLabel({ id: 49, difficulty: 11 }), 'Masterpiece');
+  assert.equal(getLevelTierLabel({ id: 50, difficulty: 12 }), 'Hardcore');
+  assert.equal(getLevelTierLabel({ id: 54, difficulty: 16 }), 'Hardcore');
 });
 
 test('renderEmbroideryPreviewSvg produces crisp theme-matched SVG for unlocked and locked previews', () => {
@@ -164,7 +166,7 @@ test('EmbroideryGalleryStore tracks sequential unlocks, onboarding, specials, an
   assert.equal(reloaded.getCustomHistory()[0].rows, 5);
 });
 
-test('EmbroideryGalleryStore v3 -> v4 Option B migration resets campaign completions while preserving archives & onboarding', () => {
+test('EmbroideryGalleryStore v3 -> v5 legacy migration resets campaign completions while preserving archives & onboarding', () => {
   const storage = installMemoryStorage();
   storage.set(
     'pearl-loom-gallery-v2',
@@ -204,4 +206,38 @@ test('EmbroideryGalleryStore v3 -> v4 Option B migration resets campaign complet
   assert.equal(snap.dailyHistory.length, 1);
   assert.equal(snap.settings.hapticsEnabled, false);
   assert.equal(snap.settings.manualHour, 19.5);
+});
+
+test('EmbroideryGalleryStore v4 -> v5 lossless migration preserves all 1-50 stars across all 4 campaigns and unlocks Level 51', () => {
+  const storage = installMemoryStorage();
+  storage.set(
+    'pearl-loom-gallery-v2',
+    JSON.stringify({
+      catalogVersion: 4,
+      completedCurated: {
+        23: { bestScore: 4100, bestStars: 2, bestMaxStreak: 6, completedAt: '2026-11-29' }, // Jewel L24
+        49: { bestScore: 8900, bestStars: 3, bestMaxStreak: 12, completedAt: '2026-11-29' }, // Jewel L50
+        50: { bestScore: 3100, bestStars: 3, bestMaxStreak: 7, completedAt: '2026-11-29' }, // Neon L01 -> id 55
+        102: { bestScore: 2900, bestStars: 2, bestMaxStreak: 5, completedAt: '2026-11-29' }, // Pop L03 -> id 112
+        199: { bestScore: 9200, bestStars: 3, bestMaxStreak: 14, completedAt: '2026-11-29' }, // Prism L50 -> id 214
+      },
+      onboardingCompleted: true,
+      seenSpecials: ['heart', 'rainbow', 'hidden', 'locked'],
+    }),
+  );
+
+  const migrated = new EmbroideryGalleryStore();
+  const snap = migrated.getSnapshot();
+  assert.equal(snap.catalogVersion, 5);
+  assert.equal(snap.completedCurated[23]?.bestStars, 2);
+  assert.equal(snap.completedCurated[49]?.bestStars, 3);
+  assert.equal(snap.completedCurated[55]?.bestScore, 3100);
+  assert.equal(snap.completedCurated[112]?.bestStars, 2);
+  assert.equal(snap.completedCurated[214]?.bestScore, 9200);
+  assert.equal(snap.completedCurated[50], undefined, 'old Neon L01 id 50 must NOT bleed into Jewel L51!');
+
+  // Jewel L51 (id 50) must be immediately unlocked right after Jewel L50 (id 49) was completed!
+  const jewelIds = Array.from({ length: 55 }, (_, i) => i);
+  assert.equal(migrated.isLevelUnlocked(50, jewelIds), true);
+  assert.equal(migrated.isLevelUnlocked(51, jewelIds), false);
 });

@@ -1005,48 +1005,71 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
             emissive += qCol * 0.42 * qRim * tileMask;
           }
 
-          // Locked Pearl Overlay: clean frosted metallic rim + low-profile perimeter edge clasps ONLY along
+          // Locked Pearl Overlay: deep frosted metallic vault base + RADIANT GLOWING perimeter side locks ONLY along
           // still-occupied N/E/S/W sides (stays 100% clear of the pearl and directional arrow!).
           if (isLockedTile) {
-            var frostCol = toLinear(vec3<f32>(0.64, 0.72, 0.84));
-            var rimMetal = toLinear(vec3<f32>(0.88, 0.84, 0.74));
-            var claspHi = toLinear(vec3<f32>(1.0, 0.90, 0.62));
-            var claspOutline = vec3<f32>(0.015, 0.018, 0.028);
+            var vaultCol = toLinear(vec3<f32>(0.24, 0.28, 0.38));
+            var vaultMix: f32 = 0.56;
+            var rimMetal = toLinear(vec3<f32>(0.96, 0.80, 0.44));
+            var lockGlowCol = toLinear(vec3<f32>(1.0, 0.68, 0.08));
+            var claspHi = toLinear(vec3<f32>(1.0, 0.97, 0.80));
+            var claspOutline = vec3<f32>(0.010, 0.010, 0.018);
+            var glowBoost: f32 = 1.25;
             if (theme == 1u) {
-              frostCol = toLinear(vec3<f32>(0.18, 0.34, 0.52));
-              rimMetal = toLinear(vec3<f32>(0.68, 0.94, 1.0));
-              claspHi = toLinear(vec3<f32>(0.85, 0.98, 1.0));
+              vaultCol = toLinear(vec3<f32>(0.10, 0.24, 0.42));
+              vaultMix = 0.44;
+              rimMetal = toLinear(vec3<f32>(0.48, 0.96, 1.0));
+              lockGlowCol = toLinear(vec3<f32>(0.04, 0.95, 1.0));
+              claspHi = toLinear(vec3<f32>(0.92, 1.0, 1.0));
+              glowBoost = 1.38;
             } else if (theme == 2u) {
-              frostCol = toLinear(vec3<f32>(0.76, 0.84, 0.94));
-              rimMetal = toLinear(vec3<f32>(0.24, 0.28, 0.36));
-              claspHi = toLinear(vec3<f32>(1.0, 0.84, 0.14));
-              claspOutline = vec3<f32>(0.004, 0.004, 0.006);
+              vaultCol = toLinear(vec3<f32>(0.36, 0.42, 0.56));
+              vaultMix = 0.50;
+              rimMetal = toLinear(vec3<f32>(1.0, 0.72, 0.04));
+              lockGlowCol = toLinear(vec3<f32>(1.0, 0.62, 0.0));
+              claspHi = toLinear(vec3<f32>(1.0, 0.97, 0.52));
+              claspOutline = vec3<f32>(0.003, 0.003, 0.005);
+              glowBoost = 1.15;
             } else if (theme == 3u) {
-              frostCol = toLinear(vec3<f32>(0.26, 0.30, 0.44));
-              rimMetal = toLinear(vec3<f32>(0.86, 0.88, 0.94));
-              claspHi = toLinear(vec3<f32>(1.0, 0.92, 0.70));
+              vaultCol = toLinear(vec3<f32>(0.16, 0.18, 0.34));
+              vaultMix = 0.50;
+              rimMetal = toLinear(vec3<f32>(0.98, 0.82, 0.48));
+              lockGlowCol = toLinear(vec3<f32>(1.0, 0.72, 0.16));
+              claspHi = toLinear(vec3<f32>(1.0, 0.97, 0.82));
+              glowBoost = 1.28;
             }
 
-            // Gentle frosted glaze across card body (never obscures pearl color or arrow contrast)
-            tileCol = mix(tileCol, frostCol, select(0.22, 0.28, theme == 1u || theme == 3u));
+            // Calm luminous breathing pulse strictly on the side lock glow (zero pearl wiggle!)
+            let lockPulse = 0.86 + 0.14 * sin(renderU.time * 3.4 + f32(i) * 0.9);
+
+            // Frosted gunmetal-slate vault recess so bright glowing side locks have high luminance contrast!
+            tileCol = mix(tileCol, vaultCol, vaultMix);
+            tMet = mix(tMet, 0.42, 0.55);
+            tRough = mix(tRough, 0.32, 0.45);
+            // Brighten arrow ink slightly on darkened vault tiles so directional chevron stays razor-sharp
+            if (theme == 0u || theme == 2u) {
+              arrowCol = mix(arrowCol, toLinear(vec3<f32>(0.96, 0.97, 1.0)), 0.72);
+            }
 
             // Crisp thin metallic locked bezel hugging the outermost edge
-            let lockRim = smoothstep(-pitch * 0.044 - aa, -pitch * 0.044 + aa, dTile);
-            tileCol = mix(tileCol, rimMetal, lockRim * 0.88);
-            tMet = mix(tMet, 0.80, lockRim);
-            tRough = mix(tRough, 0.22, lockRim);
+            let lockRim = smoothstep(-pitch * 0.042 - aa, -pitch * 0.042 + aa, dTile);
+            tileCol = mix(tileCol, rimMetal, lockRim * 0.82);
+            tMet = mix(tMet, 0.78, lockRim);
+            tRough = mix(tRough, 0.20, lockRim);
 
-            // Compact high-contrast perimeter edge clasps strictly along each still-alive N/E/S/W neighbor edge
-            let claspSpan = pitch * 0.21;
-            let claspThick = pitch * 0.042;
-            let claspRad = pitch * 0.018;
-            let edgeCenter = tileHalf - claspThick * 0.45;
-            let outlinePad = pitch * 0.018;
-            let pinSpan = pitch * 0.095;
-            let pinThick = pitch * 0.018;
+            // Bold, high-contrast GLOWING perimeter side locks strictly along each still-alive N/E/S/W neighbor edge
+            let claspSpan = pitch * 0.30;
+            let claspThick = pitch * 0.058;
+            let claspRad = pitch * 0.024;
+            let edgeCenter = tileHalf - claspThick * 0.40;
+            let outlinePad = pitch * 0.022;
+            let pinSpan = pitch * 0.20;
+            let pinThick = pitch * 0.028;
+            let glowFalloff = pitch * 0.118;
             var claspOutMask: f32 = 0.0;
             var claspBodyMask: f32 = 0.0;
             var claspPinMask: f32 = 0.0;
+            var claspHalo: f32 = 0.0;
 
             // North (1024u -> -Z)
             if ((flags & 1024u) != 0u) {
@@ -1054,6 +1077,7 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
               let dBox = sdRoundedBox2D(q, vec2<f32>(claspSpan, claspThick), claspRad);
               claspOutMask = max(claspOutMask, smoothstep(aa, -aa, dBox - outlinePad));
               claspBodyMask = max(claspBodyMask, smoothstep(aa, -aa, dBox));
+              claspHalo = max(claspHalo, exp(-max(dBox, 0.0) / glowFalloff));
               let dPin = sdRoundedBox2D(q, vec2<f32>(pinSpan, pinThick), pinThick);
               claspPinMask = max(claspPinMask, smoothstep(aa, -aa, dPin));
             }
@@ -1063,6 +1087,7 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
               let dBox = sdRoundedBox2D(q, vec2<f32>(claspThick, claspSpan), claspRad);
               claspOutMask = max(claspOutMask, smoothstep(aa, -aa, dBox - outlinePad));
               claspBodyMask = max(claspBodyMask, smoothstep(aa, -aa, dBox));
+              claspHalo = max(claspHalo, exp(-max(dBox, 0.0) / glowFalloff));
               let dPin = sdRoundedBox2D(q, vec2<f32>(pinThick, pinSpan), pinThick);
               claspPinMask = max(claspPinMask, smoothstep(aa, -aa, dPin));
             }
@@ -1072,6 +1097,7 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
               let dBox = sdRoundedBox2D(q, vec2<f32>(claspSpan, claspThick), claspRad);
               claspOutMask = max(claspOutMask, smoothstep(aa, -aa, dBox - outlinePad));
               claspBodyMask = max(claspBodyMask, smoothstep(aa, -aa, dBox));
+              claspHalo = max(claspHalo, exp(-max(dBox, 0.0) / glowFalloff));
               let dPin = sdRoundedBox2D(q, vec2<f32>(pinSpan, pinThick), pinThick);
               claspPinMask = max(claspPinMask, smoothstep(aa, -aa, dPin));
             }
@@ -1081,22 +1107,29 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
               let dBox = sdRoundedBox2D(q, vec2<f32>(claspThick, claspSpan), claspRad);
               claspOutMask = max(claspOutMask, smoothstep(aa, -aa, dBox - outlinePad));
               claspBodyMask = max(claspBodyMask, smoothstep(aa, -aa, dBox));
+              claspHalo = max(claspHalo, exp(-max(dBox, 0.0) / glowFalloff));
               let dPin = sdRoundedBox2D(q, vec2<f32>(pinThick, pinSpan), pinThick);
               claspPinMask = max(claspPinMask, smoothstep(aa, -aa, dPin));
             }
 
+            // Radiant luminous glow spilling inward from each still-locked side
+            if (claspHalo > 0.01) {
+              let haloStrength = claspHalo * claspHalo * lockPulse;
+              tileCol = mix(tileCol, lockGlowCol, haloStrength * 0.56);
+              emissive += lockGlowCol * (0.95 * glowBoost) * haloStrength * tileMask;
+            }
             if (claspOutMask > 0.002) {
-              tileCol = mix(tileCol, claspOutline, claspOutMask * 0.88);
+              tileCol = mix(tileCol, claspOutline, claspOutMask * select(0.88, 0.96, theme == 2u));
             }
             if (claspBodyMask > 0.002) {
-              tileCol = mix(tileCol, rimMetal, claspBodyMask * 0.96);
-              tMet = mix(tMet, 0.88, claspBodyMask);
-              tRough = mix(tRough, 0.16, claspBodyMask);
-              emissive += rimMetal * select(0.18, 0.42, theme == 1u) * claspBodyMask * tileMask;
+              tileCol = mix(tileCol, lockGlowCol, claspBodyMask * 0.98);
+              tMet = mix(tMet, 0.65, claspBodyMask);
+              tRough = mix(tRough, 0.12, claspBodyMask);
+              emissive += lockGlowCol * (1.25 * glowBoost * lockPulse) * claspBodyMask * tileMask;
             }
             if (claspPinMask > 0.002) {
               tileCol = mix(tileCol, claspHi, claspPinMask);
-              emissive += claspHi * select(0.45, 0.72, theme == 1u) * claspPinMask * tileMask;
+              emissive += claspHi * (1.75 * glowBoost * lockPulse) * claspPinMask * tileMask;
             }
           }
 
