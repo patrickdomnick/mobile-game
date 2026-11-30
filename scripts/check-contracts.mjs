@@ -182,6 +182,47 @@ if (!/CACHE_NAME\s*=\s*['"]pearl-loom-v\d+['"]/.test(swJs)) {
   errors.push('PWA guard: public/sw.js must define versioned CACHE_NAME (pearl-loom-vN).');
 }
 
+// ---------------------------------------------------------------------------
+// 6. Curated Level Catalog Parity Guard (Go <-> levels.json <-> TS fallback)
+// ---------------------------------------------------------------------------
+const goChapters = extractConst(goArtworks, 'NumChapters');
+const goLevelsPerChapter = extractConst(goArtworks, 'LevelsPerChapter');
+const tsGallery = readText('src/gallery.ts');
+const tsBridge = readText('src/wasmBridge.ts');
+const tsCatVerMatch = tsGallery.match(/CURRENT_CATALOG_VERSION\s*=\s*(\d+)/);
+
+if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
+  errors.push('Catalog parity guard failed: could not parse NumChapters/LevelsPerChapter/CURRENT_CATALOG_VERSION.');
+} else {
+  const expectedTotal = goChapters * goLevelsPerChapter;
+  const expectedVersion = Number(tsCatVerMatch[1]);
+  const levelsJson = JSON.parse(readText('public/levels.json'));
+
+  if (levelsJson.version !== expectedVersion) {
+    errors.push(
+      `Catalog parity: public/levels.json version (${levelsJson.version}) != CURRENT_CATALOG_VERSION (${expectedVersion}).`,
+    );
+  }
+  if (!Array.isArray(levelsJson.chapters) || levelsJson.chapters.length !== goChapters) {
+    errors.push(
+      `Catalog parity: public/levels.json chapters (${levelsJson.chapters?.length}) != sim/artworks.go NumChapters (${goChapters}).`,
+    );
+  }
+  if (!Array.isArray(levelsJson.levels) || levelsJson.levels.length !== expectedTotal) {
+    errors.push(
+      `Catalog parity: public/levels.json levels (${levelsJson.levels?.length}) != Go total (${expectedTotal}). Re-run "cd sim && go run ./cmd/export-levels".`,
+    );
+  }
+
+  const chapterCountMatches = [...tsBridge.matchAll(/count:\s*(\d+)\s*\}/g)].map((m) => Number(m[1]));
+  const tsChapterSum = chapterCountMatches.reduce((acc, n) => acc + n, 0);
+  if (chapterCountMatches.length !== goChapters || tsChapterSum !== expectedTotal) {
+    errors.push(
+      `Catalog parity: src/wasmBridge.ts CHAPTERS counts (${chapterCountMatches.join('+')}=${tsChapterSum}) != Go total (${expectedTotal}).`,
+    );
+  }
+}
+
 if (errors.length > 0) {
   console.error('Contract guard FAILED:');
   for (const err of errors) {
@@ -190,4 +231,4 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log('✓ Contract guard passed (Go/TS/WGSL ABI parity, WGSL keywords, linear PBR, zero-spoiler, clean CSS, PWA subpath portability)');
+console.log('✓ Contract guard passed (Go/TS/WGSL ABI parity, WGSL keywords, linear PBR, zero-spoiler, clean CSS, PWA subpath & 220-level catalog parity)');

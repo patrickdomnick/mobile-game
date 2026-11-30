@@ -953,23 +953,36 @@ func distToEdge(c, r, cols, rows int, dir uint8) int {
 	}
 }
 
-// assignSpecialPearls stamps Rainbow, Locked, Hidden, and Heart pearls onto a freshly peeled board
-// so every Locked pearl is structurally unlockable (all orthogonal neighbors peeled earlier) and
-// every Hidden pearl begins genuinely hidden whenever possible.
-func assignSpecialPearls(tiles []Tile, peelOrder []int, art ArtworkDef, colorOrder [NumColors]uint8, colorCount int, rng *prng) {
+// assignSpecialPearlsCore stamps Locked, Hidden, and Heart pearls onto a freshly peeled board so every
+// Locked pearl is structurally unlockable (all orthogonal neighbors peeled earlier) and every Hidden pearl
+// begins genuinely hidden. When preferHighAdjLocked is true (Tier 11 Hardcore), interior 3-4 neighbor vaults
+// are prioritized so locked gems start surrounded by glowing locks on 3-4 sides.
+func assignSpecialPearlsCore(
+	tiles []Tile,
+	peelOrder []int,
+	art ArtworkDef,
+	colorOrder [NumColors]uint8,
+	colorCount int,
+	rng *prng,
+	preferHighAdjLocked bool,
+) (int, int) {
 	n := len(tiles)
 	if n == 0 {
-		return
+		return 0, 0
 	}
-	// Map tileIdx -> position in peelOrder
 	var peelRank [MaxGridTiles]int
 	for pos, tidx := range peelOrder {
 		peelRank[tidx] = pos
 	}
 
 	// 1. Place Locked Pearls on tiles whose 4 orthogonal neighbors ALL peel strictly earlier (guaranteed deadlock-free!)
+	lockedPlaced := 0
 	if art.MaxLocked > 0 {
-		var lockCands [MaxGridTiles]int
+		type lockCand struct {
+			idx int
+			adj int
+		}
+		var cands [MaxGridTiles]lockCand
 		nLock := 0
 		for i := 0; i < n; i++ {
 			if tiles[i].Special != SpecialNone {
@@ -991,18 +1004,27 @@ func assignSpecialPearls(tiles []Tile, peelOrder []int, art ArtworkDef, colorOrd
 			}
 			// Must have at least 2 orthogonal neighbors at start so clearing neighbors is genuinely fun!
 			if allEarlier && adjCount >= 2 {
-				lockCands[nLock] = i
+				cands[nLock] = lockCand{idx: i, adj: adjCount}
 				nLock++
 			}
 		}
-		// Shuffle candidates & place up to art.MaxLocked (avoiding placing 2 Locked pearls adjacent to each other!)
 		for i := nLock - 1; i > 0; i-- {
 			j := rng.intn(i + 1)
-			lockCands[i], lockCands[j] = lockCands[j], lockCands[i]
+			cands[i], cands[j] = cands[j], cands[i]
 		}
-		placed := 0
-		for k := 0; k < nLock && placed < art.MaxLocked; k++ {
-			idx := lockCands[k]
+		if preferHighAdjLocked {
+			for i := 1; i < nLock; i++ {
+				cur := cands[i]
+				j := i - 1
+				for j >= 0 && cands[j].adj < cur.adj {
+					cands[j+1] = cands[j]
+					j--
+				}
+				cands[j+1] = cur
+			}
+		}
+		for k := 0; k < nLock && lockedPlaced < art.MaxLocked; k++ {
+			idx := cands[k].idx
 			adjLocked := false
 			for j := 0; j < n; j++ {
 				if tiles[j].Special == SpecialLocked && absInt(tiles[j].Col-tiles[idx].Col)+absInt(tiles[j].Row-tiles[idx].Row) == 1 {
@@ -1015,13 +1037,11 @@ func assignSpecialPearls(tiles []Tile, peelOrder []int, art ArtworkDef, colorOrd
 			}
 			tiles[idx].Special = SpecialLocked
 			tiles[idx].Unlocked = false
-			placed++
+			lockedPlaced++
 		}
 	}
 
-	// Determine starting active colors (first 2 colors in queue)
-	c0 := -1
-	c1 := -1
+	c0, c1 := -1, -1
 	if colorCount >= 1 {
 		c0 = int(colorOrder[0])
 	}
@@ -1034,6 +1054,7 @@ func assignSpecialPearls(tiles []Tile, peelOrder []int, art ArtworkDef, colorOrd
 
 	// 2. Place Hidden Pearls strictly on non-starting colors so every Hidden pearl begins obsidian-dark
 	// and reliably reveals the exact moment its true color enters the active stitch bar!
+	hiddenPlaced := 0
 	if art.MaxHidden > 0 {
 		var hiddenCands [MaxGridTiles]int
 		nHid := 0
@@ -1050,12 +1071,11 @@ func assignSpecialPearls(tiles []Tile, peelOrder []int, art ArtworkDef, colorOrd
 			j := rng.intn(i + 1)
 			hiddenCands[i], hiddenCands[j] = hiddenCands[j], hiddenCands[i]
 		}
-		placed := 0
-		for k := 0; k < nHid && placed < art.MaxHidden; k++ {
+		for k := 0; k < nHid && hiddenPlaced < art.MaxHidden; k++ {
 			idx := hiddenCands[k]
 			tiles[idx].Special = SpecialHidden
 			tiles[idx].Revealed = false
-			placed++
+			hiddenPlaced++
 		}
 	}
 
@@ -1093,6 +1113,12 @@ func assignSpecialPearls(tiles []Tile, peelOrder []int, art ArtworkDef, colorOrd
 			placed++
 		}
 	}
+
+	return lockedPlaced, hiddenPlaced
+}
+
+func assignSpecialPearls(tiles []Tile, peelOrder []int, art ArtworkDef, colorOrder [NumColors]uint8, colorCount int, rng *prng) {
+	assignSpecialPearlsCore(tiles, peelOrder, art, colorOrder, colorCount, rng, false)
 }
 
 // scoreBoardFlow evaluates how smooth, inviting, and flow-inducing a verified 3-star board feels:
@@ -1351,29 +1377,7 @@ func generateSolvableBoard(art ArtworkDef) ([]Tile, [NumColors]uint8, int) {
 	}
 
 	allMask := fullMask(n)
-
-	// Precompute directional ray masks ONCE for the fixed chosen cell geometry!
-	var cellDirMasks [MaxGridTiles][4]uint64
-	for i := 0; i < n; i++ {
-		ic, ir := chosen[i].c, chosen[i].r
-		for j := 0; j < n; j++ {
-			if i == j {
-				continue
-			}
-			dc := chosen[j].c - ic
-			dr := chosen[j].r - ir
-			bitJ := uint64(1) << uint(j)
-			if dc == 0 && dr < 0 {
-				cellDirMasks[i][DirUp] |= bitJ
-			} else if dr == 0 && dc > 0 {
-				cellDirMasks[i][DirRight] |= bitJ
-			} else if dc == 0 && dr > 0 {
-				cellDirMasks[i][DirDown] |= bitJ
-			} else if dr == 0 && dc < 0 {
-				cellDirMasks[i][DirLeft] |= bitJ
-			}
-		}
-	}
+	cellDirMasks := buildCellDirMasks(chosen)
 
 	var bestTiles []Tile
 	bestFlowScore := -1_000_000
@@ -1381,101 +1385,18 @@ func generateSolvableBoard(art ArtworkDef) ([]Tile, [NumColors]uint8, int) {
 	const targetCandidates = 5
 
 	for attempt := 0; attempt < 96; attempt++ {
-		tiles := make([]Tile, n)
-		for i, cl := range chosen {
-			tiles[i] = Tile{
-				Col:   cl.c,
-				Row:   cl.r,
-				Alive: true,
-			}
-		}
-
-		alive := allMask
-		peelOrder := make([]int, 0, n)
-
 		inwardBiasPct := 38 + diff*6
 		if inwardBiasPct > 92 {
 			inwardBiasPct = 92
 		}
-
-		for len(peelOrder) < n {
-			type cand struct {
-				idx    int
-				dir    uint8
-				weight int
-			}
-			var cands [MaxGridTiles]cand
-			candN := 0
-			totalW := 0
-			m := alive
-			for m != 0 {
-				i := bits.TrailingZeros64(m)
-				m &= m - 1
-				bestDir := uint8(0)
-				bestDist := -1
-				var validDirs [4]uint8
-				vCount := 0
-				for d := uint8(0); d < 4; d++ {
-					if (alive & cellDirMasks[i][d]) == 0 {
-						validDirs[vCount] = d
-						vCount++
-						de := distToEdge(tiles[i].Col, tiles[i].Row, art.Cols, art.Rows, d)
-						if de > bestDist {
-							bestDist = de
-							bestDir = d
-						}
-					}
-				}
-				if vCount > 0 {
-					chosenDir := validDirs[rng.intn(vCount)]
-					if rng.intn(100) < inwardBiasPct && bestDist > 0 {
-						chosenDir = bestDir
-					}
-					w := 1 + distToEdge(tiles[i].Col, tiles[i].Row, art.Cols, art.Rows, chosenDir)
-					cands[candN] = cand{idx: i, dir: chosenDir, weight: w}
-					candN++
-					totalW += w
-				}
-			}
-			if candN == 0 {
-				break
-			}
-			roll := rng.intn(totalW)
-			pick := cands[0]
-			acc := 0
-			for k := 0; k < candN; k++ {
-				acc += cands[k].weight
-				if roll < acc {
-					pick = cands[k]
-					break
-				}
-			}
-			tiles[pick.idx].Dir = pick.dir
-			alive &^= (uint64(1) << uint(pick.idx))
-			peelOrder = append(peelOrder, pick.idx)
-		}
-
+		tiles, peelOrder := buildWeightedPeelOrder(chosen, &cellDirMasks, art.Cols, art.Rows, inwardBiasPct, &rng)
 		if len(peelOrder) != n {
 			continue
 		}
 
 		if attempt < 56 {
-			blockedCount := 0
-			for i := 0; i < n; i++ {
-				if (allMask & cellDirMasks[i][tiles[i].Dir]) != 0 {
-					blockedCount++
-				}
-			}
-			if blockedCount < targetMinBlocked {
+			if countInitialBlocked(tiles, allMask, &cellDirMasks) < targetMinBlocked {
 				continue
-			}
-		}
-
-		colorSeq := make([]uint8, 0, hoopN)
-		for qi := 0; qi < colorCount; qi++ {
-			c := colorOrder[qi]
-			for k := 0; k < colorCounts[c]; k++ {
-				colorSeq = append(colorSeq, c)
 			}
 		}
 
@@ -1492,46 +1413,7 @@ func generateSolvableBoard(art ArtworkDef) ([]Tile, [NumColors]uint8, int) {
 			window = 2
 			swaps = hoopN
 		}
-		for s := 0; s < swaps; s++ {
-			a := rng.intn(hoopN)
-			b := a + rng.intn(window*2+1) - window
-			if b >= 0 && b < hoopN && a != b {
-				colorSeq[a], colorSeq[b] = colorSeq[b], colorSeq[a]
-			}
-		}
-
-		// Pick rainbowN well-spaced peel positions in the first 65% of peelOrder for Rainbow Wild Pearls!
-		var isRainStep [MaxGridTiles]bool
-		if rainbowN > 0 {
-			span := (n * 65) / 100
-			if span < rainbowN+1 {
-				span = n
-			}
-			for r := 0; r < rainbowN; r++ {
-				pos := (span*(r+1))/(rainbowN+1) + rng.intn(3) - 1
-				if pos < 0 {
-					pos = 0
-				}
-				if pos >= n {
-					pos = n - 1
-				}
-				for isRainStep[pos] {
-					pos = (pos + 1) % n
-				}
-				isRainStep[pos] = true
-			}
-		}
-
-		colCursor := 0
-		for stepIdx, tileIdx := range peelOrder {
-			if isRainStep[stepIdx] {
-				tiles[tileIdx].Special = SpecialRainbow
-				tiles[tileIdx].Color = colorOrder[0]
-			} else {
-				tiles[tileIdx].Color = colorSeq[colCursor]
-				colCursor++
-			}
-		}
+		stampColorSequenceAndRainbows(tiles, peelOrder, colorOrder, colorCount, colorCounts, hoopN, rainbowN, window, swaps, &rng)
 
 		// Stamp Locked, Hidden, and Heart pearls onto the board
 		assignSpecialPearls(tiles, peelOrder, art, colorOrder, colorCount, &rng)
@@ -1580,6 +1462,189 @@ func generateSolvableBoard(art ArtworkDef) ([]Tile, [NumColors]uint8, int) {
 	}
 
 	// Deterministic guaranteed 0-tray-use 3-star fallback (respecting Rainbow extra tiles!)
+	return buildDeterministicFallbackBoard(chosen, art, colorOrder, colorCount, colorCounts, hoopN, rainbowN, &rng, false), colorOrder, colorCount
+}
+
+// buildCellDirMasks precomputes 64-bit directional blocker masks once for a fixed chosen cell geometry.
+func buildCellDirMasks(chosen []gridCell) [MaxGridTiles][4]uint64 {
+	var masks [MaxGridTiles][4]uint64
+	n := len(chosen)
+	for i := 0; i < n; i++ {
+		ic, ir := chosen[i].c, chosen[i].r
+		for j := 0; j < n; j++ {
+			if i == j {
+				continue
+			}
+			dc := chosen[j].c - ic
+			dr := chosen[j].r - ir
+			bitJ := uint64(1) << uint(j)
+			if dc == 0 && dr < 0 {
+				masks[i][DirUp] |= bitJ
+			} else if dr == 0 && dc > 0 {
+				masks[i][DirRight] |= bitJ
+			} else if dc == 0 && dr > 0 {
+				masks[i][DirDown] |= bitJ
+			} else if dr == 0 && dc < 0 {
+				masks[i][DirLeft] |= bitJ
+			}
+		}
+	}
+	return masks
+}
+
+// buildWeightedPeelOrder generates a guaranteed-acyclic interlocking directional tile layout by peeling outward.
+func buildWeightedPeelOrder(
+	chosen []gridCell,
+	cellDirMasks *[MaxGridTiles][4]uint64,
+	cols, rows, inwardBiasPct int,
+	rng *prng,
+) ([]Tile, []int) {
+	n := len(chosen)
+	tiles := make([]Tile, n)
+	for i, cl := range chosen {
+		tiles[i] = Tile{Col: cl.c, Row: cl.r, Alive: true}
+	}
+	alive := fullMask(n)
+	peelOrder := make([]int, 0, n)
+
+	for len(peelOrder) < n {
+		type cand struct {
+			idx    int
+			dir    uint8
+			weight int
+		}
+		var cands [MaxGridTiles]cand
+		candN := 0
+		totalW := 0
+		m := alive
+		for m != 0 {
+			i := bits.TrailingZeros64(m)
+			m &= m - 1
+			bestDir := uint8(0)
+			bestDist := -1
+			var validDirs [4]uint8
+			vCount := 0
+			for d := uint8(0); d < 4; d++ {
+				if (alive & cellDirMasks[i][d]) == 0 {
+					validDirs[vCount] = d
+					vCount++
+					de := distToEdge(tiles[i].Col, tiles[i].Row, cols, rows, d)
+					if de > bestDist {
+						bestDist = de
+						bestDir = d
+					}
+				}
+			}
+			if vCount > 0 {
+				chosenDir := validDirs[rng.intn(vCount)]
+				if rng.intn(100) < inwardBiasPct && bestDist > 0 {
+					chosenDir = bestDir
+				}
+				w := 1 + distToEdge(tiles[i].Col, tiles[i].Row, cols, rows, chosenDir)
+				cands[candN] = cand{idx: i, dir: chosenDir, weight: w}
+				candN++
+				totalW += w
+			}
+		}
+		if candN == 0 {
+			break
+		}
+		roll := rng.intn(totalW)
+		pick := cands[0]
+		acc := 0
+		for k := 0; k < candN; k++ {
+			acc += cands[k].weight
+			if roll < acc {
+				pick = cands[k]
+				break
+			}
+		}
+		tiles[pick.idx].Dir = pick.dir
+		alive &^= (uint64(1) << uint(pick.idx))
+		peelOrder = append(peelOrder, pick.idx)
+	}
+	return tiles, peelOrder
+}
+
+func countInitialBlocked(tiles []Tile, allMask uint64, cellDirMasks *[MaxGridTiles][4]uint64) int {
+	blocked := 0
+	for i := range tiles {
+		if (allMask & cellDirMasks[i][tiles[i].Dir]) != 0 {
+			blocked++
+		}
+	}
+	return blocked
+}
+
+func stampColorSequenceAndRainbows(
+	tiles []Tile,
+	peelOrder []int,
+	colorOrder [NumColors]uint8,
+	colorCount int,
+	colorCounts [NumColors]int,
+	hoopN, rainbowN, window, swaps int,
+	rng *prng,
+) {
+	n := len(tiles)
+	colorSeq := make([]uint8, 0, hoopN)
+	for qi := 0; qi < colorCount; qi++ {
+		c := colorOrder[qi]
+		for k := 0; k < colorCounts[c]; k++ {
+			colorSeq = append(colorSeq, c)
+		}
+	}
+	for s := 0; s < swaps; s++ {
+		a := rng.intn(hoopN)
+		b := a + rng.intn(window*2+1) - window
+		if b >= 0 && b < hoopN && a != b {
+			colorSeq[a], colorSeq[b] = colorSeq[b], colorSeq[a]
+		}
+	}
+
+	var isRainStep [MaxGridTiles]bool
+	if rainbowN > 0 {
+		span := (n * 65) / 100
+		if span < rainbowN+1 {
+			span = n
+		}
+		for r := 0; r < rainbowN; r++ {
+			pos := (span*(r+1))/(rainbowN+1) + rng.intn(3) - 1
+			if pos < 0 {
+				pos = 0
+			}
+			if pos >= n {
+				pos = n - 1
+			}
+			for isRainStep[pos] {
+				pos = (pos + 1) % n
+			}
+			isRainStep[pos] = true
+		}
+	}
+
+	colCursor := 0
+	for stepIdx, tileIdx := range peelOrder {
+		if isRainStep[stepIdx] {
+			tiles[tileIdx].Special = SpecialRainbow
+			tiles[tileIdx].Color = colorOrder[0]
+		} else {
+			tiles[tileIdx].Color = colorSeq[colCursor]
+			colCursor++
+		}
+	}
+}
+
+func buildDeterministicFallbackBoard(
+	chosen []gridCell,
+	art ArtworkDef,
+	colorOrder [NumColors]uint8,
+	colorCount int,
+	colorCounts [NumColors]int,
+	hoopN, rainbowN int,
+	rng *prng,
+	preferHighAdjLocked bool,
+) []Tile {
+	n := len(chosen)
 	tiles := make([]Tile, n)
 	peelOrder := make([]int, n)
 	for i, cl := range chosen {
@@ -1599,158 +1664,8 @@ func generateSolvableBoard(art ArtworkDef) ([]Tile, [NumColors]uint8, int) {
 		tiles[idx].Color = colorOrder[0]
 		idx++
 	}
-	assignSpecialPearls(tiles, peelOrder, art, colorOrder, colorCount, &rng)
-	return tiles, colorOrder, colorCount
-}
-
-// assignHardcoreSpecialPearls stamps dense Locked (4..6, preferring 3-4 neighbor interior vaults!),
-// Hidden (5..9, prioritizing early/mid peel ranks!), and Heart (2..3) pearls on Hardcore (diff >= 12) boards.
-func assignHardcoreSpecialPearls(tiles []Tile, peelOrder []int, art ArtworkDef, colorOrder [NumColors]uint8, colorCount int, rng *prng) (int, int) {
-	n := len(tiles)
-	if n == 0 {
-		return 0, 0
-	}
-	var peelRank [MaxGridTiles]int
-	for pos, tidx := range peelOrder {
-		peelRank[tidx] = pos
-	}
-
-	// 1. Place dense non-adjacent Locked pearls, preferring 4-neighbor & 3-neighbor cells so locks shine on 3-4 sides!
-	lockedPlaced := 0
-	if art.MaxLocked > 0 {
-		type lockCand struct {
-			idx int
-			adj int
-		}
-		var cands [MaxGridTiles]lockCand
-		nLock := 0
-		for i := 0; i < n; i++ {
-			if tiles[i].Special != SpecialNone {
-				continue
-			}
-			adjCount := 0
-			allEarlier := true
-			for j := 0; j < n; j++ {
-				if i == j {
-					continue
-				}
-				if absInt(tiles[j].Col-tiles[i].Col)+absInt(tiles[j].Row-tiles[i].Row) == 1 {
-					adjCount++
-					if peelRank[j] >= peelRank[i] {
-						allEarlier = false
-						break
-					}
-				}
-			}
-			if allEarlier && adjCount >= 2 {
-				cands[nLock] = lockCand{idx: i, adj: adjCount}
-				nLock++
-			}
-		}
-		// Shuffle first, then stable-sort by adj descending so 4-neighbor > 3-neighbor > 2-neighbor
-		for i := nLock - 1; i > 0; i-- {
-			j := rng.intn(i + 1)
-			cands[i], cands[j] = cands[j], cands[i]
-		}
-		for i := 1; i < nLock; i++ {
-			cur := cands[i]
-			j := i - 1
-			for j >= 0 && cands[j].adj < cur.adj {
-				cands[j+1] = cands[j]
-				j--
-			}
-			cands[j+1] = cur
-		}
-		for k := 0; k < nLock && lockedPlaced < art.MaxLocked; k++ {
-			idx := cands[k].idx
-			adjLocked := false
-			for j := 0; j < n; j++ {
-				if tiles[j].Special == SpecialLocked && absInt(tiles[j].Col-tiles[idx].Col)+absInt(tiles[j].Row-tiles[idx].Row) == 1 {
-					adjLocked = true
-					break
-				}
-			}
-			if adjLocked {
-				continue
-			}
-			tiles[idx].Special = SpecialLocked
-			tiles[idx].Unlocked = false
-			lockedPlaced++
-		}
-	}
-
-	c0, c1 := -1, -1
-	if colorCount >= 1 {
-		c0 = int(colorOrder[0])
-	}
-	if colorCount >= 2 {
-		c1 = int(colorOrder[1])
-	}
-	isStartActive := func(c uint8) bool {
-		return int(c) == c0 || int(c) == c1
-	}
-
-	// 2. Place dense Hidden pearls strictly on non-starting colors so every single one starts obsidian-dark!
-	hiddenPlaced := 0
-	if art.MaxHidden > 0 {
-		var hiddenCands [MaxGridTiles]int
-		nHid := 0
-		for i := 0; i < n; i++ {
-			if tiles[i].Special != SpecialNone {
-				continue
-			}
-			if !isStartActive(tiles[i].Color) {
-				hiddenCands[nHid] = i
-				nHid++
-			}
-		}
-		for i := nHid - 1; i > 0; i-- {
-			j := rng.intn(i + 1)
-			hiddenCands[i], hiddenCands[j] = hiddenCands[j], hiddenCands[i]
-		}
-		for k := 0; k < nHid && hiddenPlaced < art.MaxHidden; k++ {
-			idx := hiddenCands[k]
-			tiles[idx].Special = SpecialHidden
-			tiles[idx].Revealed = false
-			hiddenPlaced++
-		}
-	}
-
-	// 3. Place Heart pearls (capped at 3)
-	targetHearts := art.MaxHearts
-	if targetHearts > MaxHeartsPerLevel {
-		targetHearts = MaxHeartsPerLevel
-	}
-	if targetHearts > 0 {
-		var order [MaxGridTiles]int
-		for i := 0; i < n; i++ {
-			order[i] = i
-		}
-		for i := n - 1; i > 0; i-- {
-			j := rng.intn(i + 1)
-			order[i], order[j] = order[j], order[i]
-		}
-		placed := 0
-		for k := 0; k < n && placed == 0 && placed < targetHearts; k++ {
-			idx := order[k]
-			if tiles[idx].Special == SpecialNone && isStartActive(tiles[idx].Color) {
-				tiles[idx].Special = SpecialHeart
-				tiles[idx].IsHeart = true
-				placed++
-			}
-		}
-		for k := 0; k < n && placed < targetHearts; k++ {
-			idx := order[k]
-			if tiles[idx].Special != SpecialNone {
-				continue
-			}
-			tiles[idx].Special = SpecialHeart
-			tiles[idx].IsHeart = true
-			placed++
-		}
-	}
-
-	return lockedPlaced, hiddenPlaced
+	assignSpecialPearlsCore(tiles, peelOrder, art, colorOrder, colorCount, rng, preferHighAdjLocked)
+	return tiles
 }
 
 // simGreedyHardcoreBB runs a blazing-fast 1-ply human-simulation bot on bitboards to test whether
@@ -1838,7 +1753,7 @@ func simGreedyHardcoreBB(tiles []Tile, bb *boardBitboards, start solverState, se
 // generateHardcoreBoard constructs an AI-playtest-verified Tier 11 Hardcore Crucible board (diff 12..16):
 //   - High interlock density (>= 78-80% blocked, never relaxed!)
 //   - Dense specials (4..6 Locked vaults with 3-4 glowing side locks + 5..9 Hidden obsidian pearls)
-//   - Tight opening (1..4 immediate active moves)
+//   - Tight opening (1..5 immediate active moves)
 //   - Verified to trip naive 1-ply intuition while remaining mathematically 100% 3-star achievable!
 func generateHardcoreBoard(
 	art ArtworkDef,
@@ -1850,28 +1765,7 @@ func generateHardcoreBoard(
 	rng *prng,
 ) ([]Tile, [NumColors]uint8, int) {
 	allMask := fullMask(n)
-
-	var cellDirMasks [MaxGridTiles][4]uint64
-	for i := 0; i < n; i++ {
-		ic, ir := chosen[i].c, chosen[i].r
-		for j := 0; j < n; j++ {
-			if i == j {
-				continue
-			}
-			dc := chosen[j].c - ic
-			dr := chosen[j].r - ir
-			bitJ := uint64(1) << uint(j)
-			if dc == 0 && dr < 0 {
-				cellDirMasks[i][DirUp] |= bitJ
-			} else if dr == 0 && dc > 0 {
-				cellDirMasks[i][DirRight] |= bitJ
-			} else if dc == 0 && dr > 0 {
-				cellDirMasks[i][DirDown] |= bitJ
-			} else if dr == 0 && dc < 0 {
-				cellDirMasks[i][DirLeft] |= bitJ
-			}
-		}
-	}
+	cellDirMasks := buildCellDirMasks(chosen)
 
 	tierStep := art.Difficulty - 12 // 0..4 for L51..L55
 	if tierStep < 0 {
@@ -1895,95 +1789,18 @@ func generateHardcoreBoard(
 	eliteFound := 0
 
 	for attempt := 0; attempt < 320; attempt++ {
-		tiles := make([]Tile, n)
-		for i, cl := range chosen {
-			tiles[i] = Tile{Col: cl.c, Row: cl.r, Alive: true}
-		}
-
-		alive := allMask
-		peelOrder := make([]int, 0, n)
 		inwardBiasPct := 86 + tierStep*2
 		if inwardBiasPct > 94 {
 			inwardBiasPct = 94
 		}
-
-		for len(peelOrder) < n {
-			type cand struct {
-				idx    int
-				dir    uint8
-				weight int
-			}
-			var cands [MaxGridTiles]cand
-			candN := 0
-			totalW := 0
-			m := alive
-			for m != 0 {
-				i := bits.TrailingZeros64(m)
-				m &= m - 1
-				bestDir := uint8(0)
-				bestDist := -1
-				var validDirs [4]uint8
-				vCount := 0
-				for d := uint8(0); d < 4; d++ {
-					if (alive & cellDirMasks[i][d]) == 0 {
-						validDirs[vCount] = d
-						vCount++
-						de := distToEdge(tiles[i].Col, tiles[i].Row, art.Cols, art.Rows, d)
-						if de > bestDist {
-							bestDist = de
-							bestDir = d
-						}
-					}
-				}
-				if vCount > 0 {
-					chosenDir := validDirs[rng.intn(vCount)]
-					if rng.intn(100) < inwardBiasPct && bestDist > 0 {
-						chosenDir = bestDir
-					}
-					w := 1 + distToEdge(tiles[i].Col, tiles[i].Row, art.Cols, art.Rows, chosenDir)
-					cands[candN] = cand{idx: i, dir: chosenDir, weight: w}
-					candN++
-					totalW += w
-				}
-			}
-			if candN == 0 {
-				break
-			}
-			roll := rng.intn(totalW)
-			pick := cands[0]
-			acc := 0
-			for k := 0; k < candN; k++ {
-				acc += cands[k].weight
-				if roll < acc {
-					pick = cands[k]
-					break
-				}
-			}
-			tiles[pick.idx].Dir = pick.dir
-			alive &^= (uint64(1) << uint(pick.idx))
-			peelOrder = append(peelOrder, pick.idx)
-		}
-
+		tiles, peelOrder := buildWeightedPeelOrder(chosen, &cellDirMasks, art.Cols, art.Rows, inwardBiasPct, rng)
 		if len(peelOrder) != n {
 			continue
 		}
 
-		blockedCount := 0
-		for i := 0; i < n; i++ {
-			if (allMask & cellDirMasks[i][tiles[i].Dir]) != 0 {
-				blockedCount++
-			}
-		}
+		blockedCount := countInitialBlocked(tiles, allMask, &cellDirMasks)
 		if blockedCount < minBlocked {
 			continue
-		}
-
-		colorSeq := make([]uint8, 0, hoopN)
-		for qi := 0; qi < colorCount; qi++ {
-			c := colorOrder[qi]
-			for k := 0; k < colorCounts[c]; k++ {
-				colorSeq = append(colorSeq, c)
-			}
 		}
 
 		// Sweet-spot deep color scramble (window 8..12) creates genuine 2-ply/3-ply puzzles without DFS blowup
@@ -1993,47 +1810,9 @@ func generateHardcoreBoard(
 			window = 7 + tierStep/2
 			swaps = hoopN * 3
 		}
-		for s := 0; s < swaps; s++ {
-			a := rng.intn(hoopN)
-			b := a + rng.intn(window*2+1) - window
-			if b >= 0 && b < hoopN && a != b {
-				colorSeq[a], colorSeq[b] = colorSeq[b], colorSeq[a]
-			}
-		}
+		stampColorSequenceAndRainbows(tiles, peelOrder, colorOrder, colorCount, colorCounts, hoopN, rainbowN, window, swaps, rng)
 
-		var isRainStep [MaxGridTiles]bool
-		if rainbowN > 0 {
-			span := (n * 65) / 100
-			if span < rainbowN+1 {
-				span = n
-			}
-			for r := 0; r < rainbowN; r++ {
-				pos := (span*(r+1))/(rainbowN+1) + rng.intn(3) - 1
-				if pos < 0 {
-					pos = 0
-				}
-				if pos >= n {
-					pos = n - 1
-				}
-				for isRainStep[pos] {
-					pos = (pos + 1) % n
-				}
-				isRainStep[pos] = true
-			}
-		}
-
-		colCursor := 0
-		for stepIdx, tileIdx := range peelOrder {
-			if isRainStep[stepIdx] {
-				tiles[tileIdx].Special = SpecialRainbow
-				tiles[tileIdx].Color = colorOrder[0]
-			} else {
-				tiles[tileIdx].Color = colorSeq[colCursor]
-				colCursor++
-			}
-		}
-
-		lockedPlaced, hiddenPlaced := assignHardcoreSpecialPearls(tiles, peelOrder, art, colorOrder, colorCount, rng)
+		lockedPlaced, hiddenPlaced := assignSpecialPearlsCore(tiles, peelOrder, art, colorOrder, colorCount, rng, true)
 		reqLock := minLocked
 		if attempt >= 220 && reqLock > 4 {
 			reqLock = 4
@@ -2126,25 +1905,5 @@ func generateHardcoreBoard(
 	}
 
 	// Ultra-safe deterministic fallback (never reached in practice, verified by Go unit tests)
-	tiles := make([]Tile, n)
-	peelOrder := make([]int, n)
-	for i, cl := range chosen {
-		tiles[i] = Tile{Col: cl.c, Row: cl.r, Dir: DirUp, Alive: true}
-		peelOrder[i] = i
-	}
-	idx := 0
-	for qi := 0; qi < colorCount; qi++ {
-		c := colorOrder[qi]
-		for k := 0; k < colorCounts[c] && idx < hoopN; k++ {
-			tiles[idx].Color = c
-			idx++
-		}
-	}
-	for r := 0; r < rainbowN && idx < n; r++ {
-		tiles[idx].Special = SpecialRainbow
-		tiles[idx].Color = colorOrder[0]
-		idx++
-	}
-	assignHardcoreSpecialPearls(tiles, peelOrder, art, colorOrder, colorCount, rng)
-	return tiles, colorOrder, colorCount
+	return buildDeterministicFallbackBoard(chosen, art, colorOrder, colorCount, colorCounts, hoopN, rainbowN, rng, true), colorOrder, colorCount
 }

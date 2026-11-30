@@ -199,7 +199,7 @@ export function getBuiltinLevelsCatalog(): LevelsCatalog {
   });
 
   return {
-    version: 4,
+    version: 5,
     source: 'builtin',
     chapters,
     levels,

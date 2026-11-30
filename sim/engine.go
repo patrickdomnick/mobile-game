@@ -225,9 +225,8 @@ type Engine struct {
 	Remain               [NumColors]int
 	Active               [ActiveSlots]int
 	ColorGlowT           [NumColors]float32
-	wiggleRng            prng
-	lastWiggleIdx        int
-	lastRainbowWiggleIdx int
+	wiggleRng     prng
+	lastWiggleIdx int
 
 	HintTileIdx       int
 	HintPulse         float32
@@ -762,7 +761,6 @@ func (e *Engine) loadArtwork(art ArtworkDef) {
 	e.AutoQueueCooldown = 0
 	e.wiggleRng = newPRNG(art.Seed ^ 0x51C3D7A1)
 	e.lastWiggleIdx = -1
-	e.lastRainbowWiggleIdx = -1
 	for i := 0; i < NumColors; i++ {
 		e.ColorGlowT[i] = 0
 	}

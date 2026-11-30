@@ -4,7 +4,6 @@
   "jiggle": {
     "intervalMs": 1250,
     "quietHandMs": 1050,
-    "rainbowIntervalMs": 2200,
     "loadDelaySec": 0.7,
     "unlockDelaySec": 0.85,
     "intensity": 1.0

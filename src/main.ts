@@ -1,12 +1,14 @@
 import './style.css';
 import { ProceduralSoundscape } from './audio/soundscape';
-import { projectWorldToScreen, unprojectScreenToPlane } from './camera';
+import { unprojectScreenToPlane } from './camera';
 import { loadGameConfig, type GameConfig } from './config';
-import { EmbroideryGalleryStore, getTodayDateKey, type SeenSpecialKind } from './gallery';
+import { EmbroideryGalleryStore, getTodayDateKey } from './gallery';
 import { loadLevelsCatalog, type RemoteLevelDef } from './levels';
 import { isIosDevice, isStandalonePwa, isTouchDevice, setupInstallPrompt, setupPwaUpdateManager, setupSafariPwaShell } from './pwa';
-import { WebGPURaytracer, type RendererDiagnostics } from './renderer/webgpu';
+import { WebGPURaytracer } from './renderer/webgpu';
+import { installGameTestBridge, type GameTestBridge, type GameTestState, type ScreenMode } from './testBridge';
 import { CoachTooltipController } from './ui/coach';
+import { FxCalloutController } from './ui/fx';
 import { MenuSheetsController, customPrefsToMask, type SheetName } from './ui/sheets';
 import {
   TUNING_PARAM,
@@ -14,95 +16,14 @@ import {
   generateRandomSeed,
   getThemePalette,
   parseSeedInput,
-  type SeedDifficultyTier,
   type SimSnapshot,
 } from './wasmBridge';
 
-export type ScreenMode = 'intro' | 'menu' | 'playing';
-export type { SheetName };
-
-export interface GameTestState extends SimSnapshot {
-  ready: boolean;
-  screen: ScreenMode;
-  activeSheet: SheetName;
-  updateAvailable: boolean;
-  tutorialActive: boolean;
-  tutorialStep: number;
-  activeTooltipTitle: string | null;
-  onboardingCompleted: boolean;
-  seenSpecials: SeenSpecialKind[];
-  timeMode: 'auto' | 'manual';
-  hapticsEnabled: boolean;
-  configSource: 'network' | 'cache' | 'defaults';
-  config: GameConfig;
-  levelsCatalog: {
-    source: 'network' | 'cache' | 'builtin';
-    version: number;
-    count: number;
-    chapters: number;
-  };
-  audio: {
-    initialized: boolean;
-    muted: boolean;
-    notesScheduled: number;
-    state?: string;
-    finalRushMode: boolean;
-  };
-  gallery: {
-    completedCuratedIds: number[];
-    mandalasCompleted: number;
-    dailyCompletedToday: boolean;
-    dailyHistoryCount: number;
-    randomHistoryCount: number;
-    customHistoryCount: number;
-    seedDifficulty: SeedDifficultyTier;
-  };
-  renderer: RendererDiagnostics;
-}
-
-export interface GameTestBridge {
-  ready(): Promise<void>;
-  getState(): GameTestState;
-  stepTicks(ticks: number, skipRender?: boolean): Promise<void>;
-  tapTile(tileIndex: number): boolean;
-  undo(): boolean;
-  hint(): number;
-  triggerActiveWiggle(): number;
-  triggerRainbowWiggle(): number;
-  setTuning(paramId: number, value: number): void;
-  reset(): void;
-  loadLevel(levelIndex: number): void;
-  loadMandala(seed: number, diffTier?: SeedDifficultyTier, theme?: number): void;
-  loadCustomSeed(raw: string, diffTier?: SeedDifficultyTier, theme?: number): number;
-  loadCustomGenerated(opts: {
-    seed?: number;
-    theme: number;
-    cols: number;
-    rows: number;
-    colorCount: number;
-    specialMask: number;
-  }): void;
-  loadDaily(dateKey?: number): void;
-  setTimeOfDayOverride(hours: number | null): void;
-  setTheme(themeIndex: number): void;
-  enterGame(): void;
-  openStartMenu(): void;
-  startIntro(): void;
-  skipIntro(): void;
-  openSheet(name: SheetName): void;
-  simulateUpdateAvailable(): void;
-}
-
-declare global {
-  interface Window {
-    __GAME_TEST__?: GameTestBridge;
-  }
-}
+export type { GameTestBridge, GameTestState, ScreenMode, SheetName };
 
 const FIXED_DT = 1 / 60;
 const SOLAR_SYNC_INTERVAL_MS = 15_000;
 const SCENE_BUFFER_BYTES = 1248 * 4;
-const MAX_VISIBLE_CALLOUTS = 2;
 
 function getRealTimeOfDayHours(): number {
   const now = new Date();
@@ -270,18 +191,8 @@ async function bootstrap(): Promise<void> {
 
     let displayedScore = 0;
     let lastPoppedScore = 0;
-    let prevStitchEvents = 0;
-    let prevColorClearEvents = 0;
-    let prevLayerClearEvents = 0;
-    let prevHeartClearEvents = 0;
-    let prevRainbowClearEvents = 0;
-    let prevHiddenRevealEvents = 0;
-    let prevLockBreakEvents = 0;
-    let prevLockedTapEvents = 0;
-    let prevBlockedEvents = 0;
-    let prevHintEvents = 0;
-    let prevUndoEvents = 0;
 
+    const fx = new FxCalloutController(fxLayer);
     const coach = new CoachTooltipController(
       {
         root: document.getElementById('tutorial-tooltip'),
@@ -301,6 +212,7 @@ async function bootstrap(): Promise<void> {
       needsImmediateRender = true;
       renderer.setIdleThrottled(false);
     };
+    renderer.setOnDeviceRecovered(wakeRenderer);
 
     const prepareRunStart = (isTutorial = false): void => {
       coach.setTutorialActive(isTutorial);
@@ -546,47 +458,11 @@ async function bootstrap(): Promise<void> {
       wakeRenderer();
     };
 
-    // Anti-clutter callout gate: max 2 visible floating popups at once so the hoop stays unobstructed!
-    const spawnCallout = (
-      text: string,
-      variant: 'score' | 'streak' | 'heart' | 'rainbow' | 'reveal' | 'unlock' | 'milestone' | 'blocked' | 'penalty' | 'rescue',
-      screenX: number,
-      screenY: number,
-    ): void => {
-      if (!fxLayer || screenMode !== 'playing') return;
-      while (fxLayer.childElementCount >= MAX_VISIBLE_CALLOUTS) {
-        fxLayer.firstElementChild?.remove();
-      }
-      const el = document.createElement('div');
-      el.className = `fx-callout fx-callout-${variant}`;
-      el.textContent = text;
-      el.style.left = `${Math.max(14, Math.min(86, screenX * 100))}%`;
-      el.style.top = `${Math.max(16, Math.min(84, screenY * 100))}%`;
-      fxLayer.append(el);
-      const ttl =
-        variant === 'rescue' || variant === 'milestone' || variant === 'heart' || variant === 'rainbow' ? 1550 : 1020;
-      window.setTimeout(() => el.remove(), ttl);
-    };
-
     const triggerScorePop = (): void => {
       if (!scoreEl) return;
       scoreEl.classList.remove('is-pop');
       void scoreEl.offsetWidth;
       scoreEl.classList.add('is-pop');
-    };
-
-    const syncEventCountersBaseline = (snap: SimSnapshot): void => {
-      prevStitchEvents = snap.events.stitchEvents;
-      prevColorClearEvents = snap.events.colorClearEvents;
-      prevLayerClearEvents = snap.events.layerClearEvents;
-      prevHeartClearEvents = snap.events.heartClearEvents;
-      prevRainbowClearEvents = snap.events.rainbowClearEvents;
-      prevHiddenRevealEvents = snap.events.hiddenRevealEvents;
-      prevLockBreakEvents = snap.events.lockBreakEvents;
-      prevLockedTapEvents = snap.events.lockedTapEvents;
-      prevBlockedEvents = snap.events.blockedEvents;
-      prevHintEvents = snap.events.hintEvents;
-      prevUndoEvents = snap.events.undoEvents;
     };
 
     const updateHud = (snap: SimSnapshot): void => {
@@ -614,62 +490,7 @@ async function bootstrap(): Promise<void> {
         lastSwatchKey = '';
       }
 
-      // Priority-gated floating callouts (suppress minor +100 text when major milestones fire!)
-      let majorCalloutFired = false;
-      if (snap.events.heartClearEvents > prevHeartClearEvents && snap.lastHeartBonus > 0) {
-        spawnCallout(`♥ HEART +${snap.lastHeartBonus}!`, 'heart', 0.5, 0.24);
-        majorCalloutFired = true;
-      }
-      if (snap.events.rainbowClearEvents > prevRainbowClearEvents) {
-        spawnCallout(`🌈 WILD +250!`, 'rainbow', 0.5, 0.28);
-        majorCalloutFired = true;
-      }
-      if (snap.events.layerClearEvents > prevLayerClearEvents) {
-        spawnCallout(`★ RING ${snap.layersComplete}/${snap.totalLayers} +750!`, 'milestone', 0.5, 0.31);
-        majorCalloutFired = true;
-      } else if (snap.events.colorClearEvents > prevColorClearEvents) {
-        spawnCallout(`✦ COLOR CLEAR +500!`, 'milestone', 0.5, 0.35);
-        majorCalloutFired = true;
-      }
-
-      if (snap.events.hiddenRevealEvents > prevHiddenRevealEvents) {
-        spawnCallout(`✨ REVEALED!`, 'reveal', 0.5, 0.54);
-      } else if (snap.events.lockBreakEvents > prevLockBreakEvents) {
-        spawnCallout(`🔓 UNLOCKED!`, 'unlock', 0.5, 0.58);
-      } else if (!majorCalloutFired && snap.events.stitchEvents > prevStitchEvents && snap.lastScoreDelta > 0) {
-        const proj = projectWorldToScreen(snap.lastEventWorldX, 0.2, snap.lastEventWorldZ, getAspect());
-        const multLabel = snap.multiplier > 1 ? ` ×${snap.multiplier}!` : '';
-        spawnCallout(
-          `+${snap.lastScoreDelta}${multLabel}`,
-          snap.multiplier >= 3 ? 'streak' : 'score',
-          proj.screenX,
-          proj.screenY - 0.04,
-        );
-      }
-
-      if (snap.events.lockedTapEvents > prevLockedTapEvents) {
-        spawnCallout('🔒 Clear 4 adjacent!', 'blocked', 0.5, 0.64);
-      } else if (snap.events.blockedEvents > prevBlockedEvents) {
-        const proj =
-          snap.lastBlockerIdx >= 0 && snap.tiles[snap.lastBlockerIdx]
-            ? snap.tiles[snap.lastBlockerIdx]
-            : { screenX: 0.5, screenY: 0.65 };
-        spawnCallout('Blocked!', 'blocked', proj.screenX, proj.screenY - 0.03);
-      }
-
-      if (snap.events.hintEvents > prevHintEvents) {
-        if (snap.hintNeedsUndo) {
-          spawnCallout('Pinch! Tap Undo ↶ to backtrack', 'rescue', 0.5, 0.78);
-        } else if (snap.lastPenaltyDelta > 0) {
-          spawnCallout(`-${snap.lastPenaltyDelta} Hint`, 'penalty', 0.5, 0.80);
-        }
-      }
-
-      if (snap.events.undoEvents > prevUndoEvents) {
-        spawnCallout(`-${snap.lastPenaltyDelta || 150} Undo`, 'penalty', 0.26, 0.82);
-      }
-
-      syncEventCountersBaseline(snap);
+      fx.processEvents(snap, screenMode === 'playing', getAspect());
 
       lastKnownPhase = snap.phase;
 
@@ -1256,222 +1077,60 @@ async function bootstrap(): Promise<void> {
     window.setTimeout(handleViewportResize, 220);
 
     // Deterministic AI Playtest & E2E Bridge (Spec 02)
-    window.__GAME_TEST__ = {
-      ready: () => readyPromise,
-      getState: () => {
-        const prog = gallery.getSnapshot();
-        const today = getTodayDateKey().label;
-        return {
-          ready: isReady,
-          screen: screenMode,
-          activeSheet: sheets.getActiveSheet(),
-          updateAvailable: updateMgr.hasUpdate(),
-          tutorialActive: coach.isTutorialActive(),
-          tutorialStep: coach.getTutorialStep(),
-          activeTooltipTitle: coach.getActiveTooltipTitle(),
-          onboardingCompleted: prog.onboardingCompleted,
-          seenSpecials: [...prog.seenSpecials],
-          timeMode: settings.timeMode,
-          hapticsEnabled: settings.hapticsEnabled,
-          configSource: loadedConfig.source,
-          config: gameConfig,
-          levelsCatalog: {
-            source: levelsCatalog.source,
-            version: levelsCatalog.version,
-            count: levelsCatalog.levels.length,
-            chapters: levelsCatalog.chapters.length,
-          },
-          ...sim.readState(getAspect()),
-          audio: soundscape.getDiagnostics(),
-          gallery: {
-            completedCuratedIds: Object.keys(prog.completedCurated).map((k) => Number(k)),
-            mandalasCompleted: prog.mandalasCompleted,
-            dailyCompletedToday: prog.completedDailyDates.includes(today),
-            dailyHistoryCount: prog.dailyHistory.length,
-            randomHistoryCount: prog.randomHistory.length,
-            customHistoryCount: prog.customHistory.length,
-            seedDifficulty: prog.seedDifficulty,
-          },
-          renderer: renderer.getDiagnostics(),
-        };
+    installGameTestBridge({
+      readyPromise,
+      fixedDt: FIXED_DT,
+      sim,
+      renderer,
+      soundscape,
+      gallery,
+      sheets,
+      coach,
+      updateMgr,
+      loadedConfig,
+      levelsCatalog,
+      getIsReady: () => isReady,
+      getScreenMode: () => screenMode,
+      getSettings: () => settings,
+      setSettings: (next) => {
+        settings = next;
       },
-      stepTicks: async (ticks: number, skipRender = false) => {
-        const count = Math.max(1, Math.min(600, Math.floor(ticks)));
-        syncClock();
-        for (let i = 0; i < count; i++) {
-          sim.step(FIXED_DT);
-        }
-        const snap = sim.readState(getAspect());
-        displayedScore = snap.score;
-        if (skipRender) {
-          updateHud(snap);
-          needsImmediateRender = false;
-          return;
-        }
-        if (frameInFlight) {
-          await renderer.flush();
-        }
-        frameInFlight = true;
-        try {
-          renderer.render(sim.sceneView(), snap.elapsedSec);
-          updateHud(snap);
-          needsImmediateRender = false;
-          await renderer.flush();
-        } finally {
-          frameInFlight = false;
-        }
+      getAspect,
+      getFrameInFlight: () => frameInFlight,
+      setFrameInFlight: (inFlight) => {
+        frameInFlight = inFlight;
       },
-      tapTile: (tileIndex: number) => {
+      setNeedsImmediateRender: (needs) => {
+        needsImmediateRender = needs;
+      },
+      setDisplayedScore: (score) => {
+        displayedScore = score;
+      },
+      markUserInteraction: () => {
         lastUserTapAt = performance.now();
-        if (coach.hasActiveSpecialTip()) {
-          coach.dismiss();
-        }
-        const ok = sim.tapTile(tileIndex);
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-        return ok;
       },
-      undo: () => {
-        lastUserTapAt = performance.now();
-        const ok = sim.undo();
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-        return ok;
-      },
-      hint: () => {
-        lastUserTapAt = performance.now();
-        const idx = sim.hint();
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-        return idx;
-      },
-      triggerActiveWiggle: () => {
-        const idx = sim.triggerActiveWiggle();
-        if (idx >= 0) wakeRenderer();
-        return idx;
-      },
-      triggerRainbowWiggle: () => {
-        const idx = sim.triggerRainbowWiggle();
-        if (idx >= 0) wakeRenderer();
-        return idx;
-      },
-      setTuning: (paramId: number, value: number) => {
-        sim.setTuning(paramId, value);
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-      },
-      reset: () => {
-        lastUserTapAt = performance.now();
+      clearRunTracking: () => {
         recordedCompleteKey = '';
         displayedScore = 0;
         lastPoppedScore = 0;
-        sim.reset();
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
       },
-      loadLevel: (levelIndex: number) => {
-        prepareRunStart(false);
-        loadCatalogLevelById(levelIndex);
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-      },
-      loadMandala: (seed: number, diffTier?: SeedDifficultyTier, theme = -1) => {
-        prepareRunStart(false);
-        const tier = typeof diffTier === 'number' ? gallery.setSeedDifficulty(diffTier) : gallery.getSeedDifficulty();
-        sim.loadMandala(seed, tier, theme);
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-      },
-      loadCustomSeed: (raw: string, diffTier?: SeedDifficultyTier, theme = -1) => {
-        prepareRunStart(false);
-        const seed = parseSeedInput(raw);
-        const tier = typeof diffTier === 'number' ? gallery.setSeedDifficulty(diffTier) : gallery.getSeedDifficulty();
-        sim.loadMandala(seed, tier, theme);
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-        return seed;
-      },
-      loadCustomGenerated: (opts) => {
-        prepareRunStart(false);
-        sim.loadCustomGenerated({
-          seed: opts.seed ?? generateRandomSeed(),
-          theme: opts.theme,
-          cols: opts.cols,
-          rows: opts.rows,
-          colorCount: opts.colorCount,
-          specialMask: opts.specialMask,
-        });
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-      },
-      loadDaily: (dateKey?: number) => {
-        prepareRunStart(false);
-        sim.loadDaily(dateKey ?? getTodayDateKey().keyNum);
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-      },
-      setTimeOfDayOverride: (hours: number | null) => {
-        settings =
-          hours === null
-            ? gallery.updateSettings({ timeMode: 'auto' })
-            : gallery.updateSettings({ timeMode: 'manual', manualHour: hours });
-        syncClock();
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-      },
-      setTheme: (themeIndex: number) => {
-        sim.setTheme(themeIndex);
-        updateHud(sim.readState(getAspect()));
-        wakeRenderer();
-      },
-      enterGame: () => {
-        lastUserTapAt = performance.now();
-        if (screenMode === 'intro') sim.skipIntroUnravel();
-        sheets.closeAll();
-        setScreen('playing');
-        updateHud(sim.readState(getAspect()));
-      },
-      openStartMenu: () => {
-        if (screenMode === 'intro') sim.skipIntroUnravel();
-        coach.setTutorialActive(false);
-        sheets.closeAll();
-        setScreen('menu');
-      },
-      startIntro: () => startFirstLoadIntro(),
-      skipIntro: () => finishIntroIntoTutorial(true),
-      openSheet: (name: SheetName) => {
-        sheets.closeAll();
-        if (name === 'gallery') {
-          sheets.renderGalleryUi();
-          sheets.gallerySheet?.classList.remove('hidden');
-          sheets.scrollGalleryToFrontier();
-        } else if (name === 'daily-library') {
-          sheets.renderDailyLibraryUi();
-          sheets.dailyLibrarySheet?.classList.remove('hidden');
-        } else if (name === 'random') {
-          sheets.renderRandomStudioUi();
-          sheets.randomSheet?.classList.remove('hidden');
-        } else if (name === 'custom') {
-          sheets.renderCustomBuilderUi();
-          sheets.customSheet?.classList.remove('hidden');
-        } else if (name === 'settings') {
-          openSettings();
-        } else if (name === 'install') {
-          sheets.installModal?.classList.remove('hidden');
-        }
-        syncUpdateBanner();
-        wakeRenderer();
-      },
-      simulateUpdateAvailable: () => {
-        updateMgr.simulateUpdateAvailable();
-      },
-    };
+      prepareRunStart,
+      loadCatalogLevelById,
+      syncClock,
+      updateHud,
+      wakeRenderer,
+      setScreen,
+      startFirstLoadIntro,
+      finishIntroIntoTutorial,
+      openSettings,
+      syncUpdateBanner,
+    });
 
     // Initial solar sync + first raytraced frame
     syncClock();
     sim.step(FIXED_DT);
     const firstSnap = renderNow();
-    syncEventCountersBaseline(firstSnap);
+    fx.syncBaseline(firstSnap);
     needsImmediateRender = false;
     await renderer.flush();
     isReady = true;

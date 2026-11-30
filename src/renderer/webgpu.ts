@@ -35,6 +35,7 @@ export class WebGPURaytracer {
   private isIdleThrottled = false;
   private deviceLost = false;
   private recoveringDevice = false;
+  private onDeviceRecovered?: () => void;
 
   private constructor(
     canvas: HTMLCanvasElement,
@@ -51,6 +52,10 @@ export class WebGPURaytracer {
     this.isSoftwareAdapter = isSoftwareAdapter;
 
     this.initDeviceResources(device);
+  }
+
+  setOnDeviceRecovered(callback: () => void): void {
+    this.onDeviceRecovered = callback;
   }
 
   private initDeviceResources(device: GPUDevice): void {
@@ -129,6 +134,7 @@ export class WebGPURaytracer {
       const nextDevice = await adapter.requestDevice();
       this.initDeviceResources(nextDevice);
       this.resize();
+      this.onDeviceRecovered?.();
     } catch {
       // Retry on next foreground resume or render attempt
     } finally {

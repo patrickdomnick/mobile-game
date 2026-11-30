@@ -288,7 +288,30 @@ A zero-bloat craft polish, performance, and maintainability pass (zero new modes
 
 ---
 
-## 14. Iteration Log
+## 14. Pearl Loom v3.2–v3.3 Design Delta — 220-Level Sawtooth Campaigns, 120 FPS Level Select & Hardcore Crucible (`Status: Locked`)
+
+Scaling content depth, browse smoothness, visual clarity, and endgame challenge across all 4 campaigns:
+
+1. **Sawtooth 11-Tier Campaign Progression (4 Campaigns × 55 Levels = 220 Total)**:
+   - Each size step (`5×5` → `5×6` → `6×6` → `6×7` → `7×7` → `7×8` → `8×8`) follows a 5-level sawtooth cadence that resets color count, strips specials, and eases logic pressure on size-ups before ramping back to mastery.
+   - **Celebratory `.1` Square Breather Levels** (`6×6`, `7×7`, `8×8`): 3-color iconic shapes/letters/symbols (`L21`, `L31`, `L41` per campaign) offering joyful palette-cleanser motifs.
+   - **Gentle Special Introductions**: Every time a new special pearl enters a campaign track, its debut level runs at relaxed difficulty so its mechanic is unmistakable.
+   - **Tier 11 · `8×8 HARDCORE` (`L51–L55` per campaign)**: 20 AI-playtest-calibrated endgame puzzles (`generateHardcoreBoard`, 12k solver budget, `8..12` deep-interlock scramble window) featuring dense specials (`4–6 🔒`, `5–9 ?`, `0 🌈` on `L54–L55`) and lossless `v4 → v5` save migration.
+2. **Special Pearl Clarity & Visual Polish**:
+   - **Zero Special Wiggle**: Removed all periodic special-pearl wiggles; only unblocked/active matching-color standard pearls wiggle (never Rainbow or Hidden).
+   - **Instant Hidden Reveal**: Hidden (`?`) pearls reveal immediately whenever their color becomes stitchable on the active hoop queue (`reconcileHiddenReveals` on load, undo, and stitch).
+   - **Glowing Slate-Steel Locked Vaults (`src/renderer/raytrace.wgsl`)**: Redesigned adjacent-locked tiles into frosted slate-steel vaults with warm gold/amber pulsing glowing side locks (`clamp01`) that stay crisp across all 4 themes without obscuring board readability.
+3. **120 FPS Level Select, Frontier Auto-Scroll, Jump-to-Top & Star-Tier Borders**:
+   - **Sprite-Stamped Cached Retina Bitmaps (`src/preview.ts`)**: Replaced heavy inline DOM `<svg>` strings with cached 2D-canvas sprite-stamped Retina bitmaps (`120 FPS` smooth scrolling with lazy off-screen hydration).
+   - **Always-Start at Frontier + Visual Tier Dividers + Floating `↑ Top` Pill**: Opening Level Select scrolls smoothly to the active frontier level, separates size tiers with bold visual headers, and floats `#btn-gallery-top` outside `.sheet-panel` for instant 1-tap return to top.
+   - **Unified Star-Tier Card Borders**: `3★` solid full border, `2★` 8-segment dashed border, `1★` 4 curved corner brackets, and muted locked framing.
+4. **Architecture & Infrastructure Hardening (v3.3.1)**:
+   - Wired `renderer.setOnDeviceRecovered(wakeRenderer)` so iOS Safari WebGPU recovery immediately repaints out of the 0-FPS idle loop.
+   - Added Check #6 (Catalog Parity Guard) to `scripts/check-contracts.mjs`, unified Go solver helpers in `sim/solver.go`, extracted `src/ui/fx.ts` and `src/testBridge.ts` from `src/main.ts`, and cached CI toolchains in `.github/workflows/deploy-pages.yml`.
+
+---
+
+## 15. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
@@ -307,3 +330,8 @@ A zero-bloat craft polish, performance, and maintainability pass (zero new modes
 | 2026-11-25 | **Pearl Loom v3.0 / v3.0.1 — Animated Unravel Onboarding, Refined Menus, Miniature Previews & Custom Mode** | **Shipped & Verified** | Live 3D hoop-to-board unravel intro (~5.2s calm pace) + guided Level 1 tooltips & post-level scoring debrief; first-encounter Special Pearl tooltips + spacious per-pearl Settings guide; 4-row Start Menu; theme-synced 1-column square Level Select with Retina SVG embroidery previews; Daily Library, Random Studio, and Custom Mode builder + completed Custom archive (`pearl-loom-v16`). |
 | 2026-11-26 | **Pearl Loom v3.1 — Craft Polish, 13× Faster Bitboard Flow Solver, WebGPU ALU Pass & Clean Modularity** | **Shipped & Verified** | Directional arrow slide-off Bezier flights, spring overshoot bead bloom, musical cascade pitch-stepping, balanced 2-row gameplay HUD (`[♪\|⚙]` + `[Score ×Mult \| RING]`), smooth iOS sheet/modal motion, max-2 callout gate, 64-bit bitboard solver + `scoreBoardFlow` across all modes (`go test` 54s → ~4s), WGSL early-out/O(1) tray optimization + `device.lost` recovery, DRY `src/ui/` + 3-file Go split + dead-CSS purge, Vite 8.3.8 + TypeScript 7.0.2 + Node unit tests (`pearl-loom-v17`). |
 | 2026-11-26 | **Pearl Loom v3.1.1 — Atomic 1-Tap In-App PWA Updates** | **Shipped & Verified** | Fixed iOS standalone PWA 2× restart & half-loaded layout glitch: atomic `sw.js` precaching of matched HTML + hashed JS/CSS + WASM (`cache: 'no-cache'`), controlled `SKIP_WAITING` activation, `updateViaCache: 'none'` + build-stamped `version.json` dual detection on Start Menu / Level Complete / foreground resume, sleek in-app `#update-banner` with 1-tap **Update** button, and post-reload iOS viewport settle (`pearl-loom-v18`). |
+| 2026-11-29 | **Pearl Loom v3.2 / v3.2.1 — 200-Level Sawtooth Campaigns & Special Pearl Tuning** | **Shipped & Playtested** | Expanded to 4 campaigns × 50 levels (10 sawtooth tiers, celebratory `.1` shape breathers, gentle special-pearl introductions); removed special-pearl wiggles, fixed instant Hidden reveal on stitchable colors, and redesigned adjacent-locked tiles (`pearl-loom-v20`). |
+| 2026-11-29 | **Pearl Loom v3.2.2 — 120 FPS Bitmap Level Select, Tier Dividers, Jump-to-Top & Star Borders** | **Shipped & Playtested** | Sprite-stamped Retina bitmap Level Select cards (120 FPS scroll), frontier auto-scroll, visual tier dividers, floating bottom-right `↑ Top` pill, and unified `3★` solid / `2★` dashed / `1★` corner borders (`pearl-loom-v21`). |
+| 2026-11-30 | **Pearl Loom v3.3 — Glowing Locked Vaults & Tier 11 `8×8 HARDCORE` (220 Levels)** | **Shipped & Playtested** | Radiant pulsing gold/amber side locks on frosted slate-steel vaults in WGSL; AI-playtest-calibrated Tier 11 Hardcore (`L51–L55` × 4 = 220 total levels) with dense specials & lossless `v4 → v5` migration (`pearl-loom-v22`). |
+| 2026-11-30 | **Pearl Loom v3.3.1 — Architecture, Solver DRY & CI Clean Sweep** | **Shipped & Verified** | Wired WebGPU `device.lost` recovery wake, added Check #6 Catalog Parity Guard, DRY'd `sim/solver.go`, removed dead config/struct fields, extracted `src/ui/fx.ts` & `src/testBridge.ts`, cached CI toolchains, and synced v3.3 docs (`pearl-loom-v23`). |
+

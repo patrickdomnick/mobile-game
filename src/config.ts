@@ -5,7 +5,6 @@ export interface GameConfig {
   jiggle: {
     intervalMs: number;
     quietHandMs: number;
-    rainbowIntervalMs: number;
     loadDelaySec: number;
     unlockDelaySec: number;
     intensity: number;
@@ -36,7 +35,6 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   jiggle: {
     intervalMs: 1250,
     quietHandMs: 1050,
-    rainbowIntervalMs: 2200,
     loadDelaySec: 0.7,
     unlockDelaySec: 0.85,
     intensity: 1.0,
@@ -74,7 +72,6 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     jiggle: {
       intervalMs: clampNum(j.intervalMs, DEFAULT_GAME_CONFIG.jiggle.intervalMs, 350, 10000),
       quietHandMs: clampNum(j.quietHandMs, DEFAULT_GAME_CONFIG.jiggle.quietHandMs, 200, 10000),
-      rainbowIntervalMs: clampNum(j.rainbowIntervalMs, DEFAULT_GAME_CONFIG.jiggle.rainbowIntervalMs, 400, 10000),
       loadDelaySec: clampNum(j.loadDelaySec, DEFAULT_GAME_CONFIG.jiggle.loadDelaySec, 0, 4),
       unlockDelaySec: clampNum(j.unlockDelaySec, DEFAULT_GAME_CONFIG.jiggle.unlockDelaySec, 0, 4),
       intensity: clampNum(j.intensity, DEFAULT_GAME_CONFIG.jiggle.intensity, 0, 2.5),
