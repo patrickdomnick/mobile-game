@@ -311,7 +311,24 @@ Scaling content depth, browse smoothness, visual clarity, and endgame challenge 
 
 ---
 
-## 15. Iteration Log
+## 15. Pearl Loom v3.4 Design Delta — Level & Daily Leaderboards (`Status: Locked`)
+
+Introducing visual, world-themed competitive rankings across all 220 Campaign Levels and Daily Stitch:
+
+1. **Backend-Ready `LeaderboardProvider` + Physics-Calibrated Mock Data (`src/leaderboard.ts`)**:
+   - Clean provider contract (`getBoardSnapshot`, `getUserRankSummary`) backed by `MockLeaderboardProvider` so swapping to a live HTTP backend requires zero UI changes.
+   - Deterministically generates 140–260 realistic mock players per level seeded by `curated:<levelId>` or `daily:<dateKey>`, calibrated to Pearl Loom's exact triangular streak multiplier physics (`sim/gameplay.go`, max 12×, plus color/layer clears, No-Tray/No-Hint bonuses, Hearts & Rainbows).
+   - Live-merges the player's actual WASM score and persisted editable **Player Name** (`EmbroideryGalleryStore.playerName`, 1–16 chars) with real-time rank, percentile, neighbor rivals, and rank-climb delta (`▲ +N`).
+2. **Level Complete Compact Rank Spotlight + Neighbor Rivals (`#overlay-complete`)**:
+   - Displays glowing `#Rank · Top X%`, climb delta (`▲ +N`, `★ NEW RANK`, or `👑 #1 LEADER`), a compact 3-row neighbor ladder (rival directly above with exact point gap, gilded player row, rival below), and a 1-tap **`View Full Top 50 →`** button (hidden on Tutorial Level 1 & sandbox modes).
+3. **Level Select & Daily Library Rank Pills (`src/ui/cards.ts`, `src/ui/sheets.ts`)**:
+   - Unlocked campaign cards and Daily Library cards surface crisp non-nested **`👑 #1` / `🏆 #N`** (completed) or **`🏆 Ranks`** (unlocked) pill buttons that open the full Leaderboard Sheet directly without launching the level, hide the floating `↑ Top` FAB while open, and preserve exact scroll position on close.
+4. **Full Theme-Synced Leaderboard Sheet (`#overlay-leaderboard`, `src/ui/leaderboardSheet.ts`)**:
+   - Syncs `data-view-theme` to the level's world (`Jewel`, `Neon`, `Pop Art`, `Prism`) with a 3-pedestal **Top-3 Podium** (`👑 #1 Gold` center, `🥈 #2 Silver` left, `🥉 #3 Bronze` right), 3D-lit pearl monogram avatars, sticky personal standing bar (or unranked Play CTA), scrollable Top-50 list (plus out-of-top-50 user anchor), and inline Player Name editor.
+
+---
+
+## 16. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
@@ -334,4 +351,5 @@ Scaling content depth, browse smoothness, visual clarity, and endgame challenge 
 | 2026-11-29 | **Pearl Loom v3.2.2 — 120 FPS Bitmap Level Select, Tier Dividers, Jump-to-Top & Star Borders** | **Shipped & Playtested** | Sprite-stamped Retina bitmap Level Select cards (120 FPS scroll), frontier auto-scroll, visual tier dividers, floating bottom-right `↑ Top` pill, and unified `3★` solid / `2★` dashed / `1★` corner borders (`pearl-loom-v21`). |
 | 2026-11-30 | **Pearl Loom v3.3 — Glowing Locked Vaults & Tier 11 `8×8 HARDCORE` (220 Levels)** | **Shipped & Playtested** | Radiant pulsing gold/amber side locks on frosted slate-steel vaults in WGSL; AI-playtest-calibrated Tier 11 Hardcore (`L51–L55` × 4 = 220 total levels) with dense specials & lossless `v4 → v5` migration (`pearl-loom-v22`). |
 | 2026-11-30 | **Pearl Loom v3.3.1 — Architecture, Solver DRY & CI Clean Sweep** | **Shipped & Verified** | Wired WebGPU `device.lost` recovery wake, added Check #6 Catalog Parity Guard, DRY'd `sim/solver.go`, removed dead config/struct fields, extracted `src/ui/fx.ts` & `src/testBridge.ts`, cached CI toolchains, and synced v3.3 docs (`pearl-loom-v23`). |
+| 2026-11-30 | **Pearl Loom v3.4 — Level & Daily Leaderboards (Visual Showcase + Mock Data)** | **Shipped & Verified** | Backend-ready `LeaderboardProvider` + physics-calibrated deterministic `MockLeaderboardProvider` across all 220 Campaign levels & Daily Stitch; Level Complete Compact Rank Spotlight + Neighbor Rivals (`#Rank · Top X%`, `▲ +N` climbs); Level Select & Daily Library non-nested `👑 #1 / 🏆 #N / 🏆 Ranks` pills with scroll preservation; full theme-synced Top-3 Podium + Top-50 sheet with 3D pearl avatars & inline editable Player Name (`pearl-loom-v24`). |
 

@@ -4,6 +4,13 @@ import {
   type PreviewStitchTuple,
 } from '../preview';
 
+export interface SquareCardRankChip {
+  label: string;
+  tier: 'gold' | 'top' | 'ranked' | 'browse';
+  ariaLabel: string;
+  onClick: () => void;
+}
+
 export interface SquareArchiveCardOptions {
   badgeLeft: string;
   badgeRight: string;
@@ -22,11 +29,12 @@ export interface SquareArchiveCardOptions {
   footerRightText: string;
   footerRightClass: 'square-card-specials' | 'square-card-sub' | 'gallery-play-chip';
   footerLeftSub?: string;
+  rankChip?: SquareCardRankChip;
   dataset?: Record<string, string>;
   previewCacheKey?: string;
   /** When true, uses cached bitmap immediately if warm, or registers a deferred hydration callback. */
   onRegisterDeferredPreview?: (hydrate: () => void) => void;
-  onClick: (btn: HTMLButtonElement) => void;
+  onClick: (card: HTMLElement) => void;
 }
 
 /**
@@ -73,7 +81,7 @@ function buildStarBorderOverlay(stars: 1 | 2): SVGSVGElement {
  * Single DRY factory for Pearl Loom's 1-column square embroidery cards across
  * Level Select, Daily Library, Random Archive, and Custom Collection.
  */
-export function createSquareArchiveCard(opts: SquareArchiveCardOptions): HTMLButtonElement {
+export function createSquareArchiveCard(opts: SquareArchiveCardOptions): HTMLDivElement {
   const starTier =
     opts.completed && typeof opts.stars === 'number'
       ? (Math.max(1, Math.min(3, Math.round(opts.stars))) as 1 | 2 | 3)
@@ -81,9 +89,11 @@ export function createSquareArchiveCard(opts: SquareArchiveCardOptions): HTMLBut
         ? 3
         : 0;
 
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className =
+  // Use div[role=button] so inner Rank pill <button> is valid accessible HTML (zero nested <button>!)
+  const card = document.createElement('div');
+  card.setAttribute('role', 'button');
+  card.tabIndex = 0;
+  card.className =
     `square-level-card` +
     `${opts.completed ? ' is-completed' : ''}` +
     `${starTier > 0 ? ` is-stars-${starTier}` : ''}` +
@@ -92,19 +102,19 @@ export function createSquareArchiveCard(opts: SquareArchiveCardOptions): HTMLBut
 
   if (opts.dataset) {
     for (const [k, v] of Object.entries(opts.dataset)) {
-      btn.dataset[k] = v;
+      card.dataset[k] = v;
     }
   }
   if (starTier > 0) {
-    btn.dataset.stars = String(starTier);
+    card.dataset.stars = String(starTier);
   }
   if (typeof opts.locked === 'boolean') {
-    btn.setAttribute('aria-disabled', opts.locked ? 'true' : 'false');
+    card.setAttribute('aria-disabled', opts.locked ? 'true' : 'false');
   }
 
   // Precision SVG star-tier border frame for 1-star (corners only) & 2-star (dashed lines)
   if (starTier === 1 || starTier === 2) {
-    btn.append(buildStarBorderOverlay(starTier));
+    card.append(buildStarBorderOverlay(starTier));
   }
 
   // Top header row
@@ -124,10 +134,29 @@ export function createSquareArchiveCard(opts: SquareArchiveCardOptions): HTMLBut
 
   badges.append(numEl, gridEl);
 
+  const headRight = document.createElement('div');
+  headRight.className = 'square-card-head-right';
+
+  if (opts.rankChip) {
+    const rankBtn = document.createElement('button');
+    rankBtn.type = 'button';
+    rankBtn.className = `card-rank-btn is-${opts.rankChip.tier}`;
+    rankBtn.textContent = opts.rankChip.label;
+    rankBtn.setAttribute('aria-label', opts.rankChip.ariaLabel);
+    const rankClick = opts.rankChip.onClick;
+    rankBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      rankClick();
+    });
+    headRight.append(rankBtn);
+  }
+
   const statusEl = document.createElement('span');
   statusEl.className = opts.statusClass;
   statusEl.textContent = opts.statusText;
-  head.append(badges, statusEl);
+  headRight.append(statusEl);
+
+  head.append(badges, headRight);
 
   // Center cached Retina bitmap embroidery preview (1 lightweight <img> node instead of ~150 SVG nodes!)
   const previewWrap = document.createElement('div');
@@ -210,9 +239,15 @@ export function createSquareArchiveCard(opts: SquareArchiveCardOptions): HTMLBut
   metaRow.append(rightMeta);
 
   foot.append(titleRow, metaRow);
-  btn.append(head, previewWrap, foot);
-  btn.addEventListener('click', () => opts.onClick(btn));
-  return btn;
+  card.append(head, previewWrap, foot);
+  card.addEventListener('click', () => opts.onClick(card));
+  card.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      opts.onClick(card);
+    }
+  });
+  return card;
 }
 
 /** Single DRY factory for empty archive cards across Daily, Random, and Custom sheets. */

@@ -432,9 +432,14 @@
               <h3 class="settings-heading" id="daily-lib-today-title">Today's Daily Stitch</h3>
               <p class="settings-sub" id="daily-lib-today-sub">Fresh 6×6 pattern · Hearts &amp; Rainbow</p>
             </div>
-            <button id="btn-daily-lib-play-today" class="seed-play-btn" type="button">
-              Play Today
-            </button>
+            <div class="daily-lib-hero-actions">
+              <button id="btn-daily-lib-ranks" class="card-rank-btn is-browse daily-hero-rank-btn" type="button" aria-label="View Today's Daily Leaderboard">
+                🏆 Ranks
+              </button>
+              <button id="btn-daily-lib-play-today" class="seed-play-btn" type="button">
+                Play Today
+              </button>
+            </div>
           </div>
         </div>
 
@@ -606,6 +611,23 @@
           </div>
         </div>
 
+        <!-- Compact Rank Spotlight + Neighbor Rivals (Campaign & Daily) -->
+        <div id="complete-rank-card" class="complete-rank-card hidden" aria-label="Level Ranking">
+          <div class="complete-rank-head">
+            <div class="complete-rank-head-left">
+              <span class="complete-rank-trophy" aria-hidden="true">🏆</span>
+              <strong id="complete-rank-badge" class="complete-rank-badge">#14</strong>
+              <span id="complete-rank-pct" class="complete-rank-pct">of 184 · Top 8%</span>
+            </div>
+            <span id="complete-rank-delta" class="complete-rank-delta is-new">★ NEW RANK</span>
+          </div>
+          <div id="complete-rank-ladder" class="complete-rank-ladder" aria-label="Nearby Players"></div>
+          <button id="btn-complete-leaderboard" class="complete-rank-expand-btn" type="button">
+            <span>View Full Top 50</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+
         <!-- Shown after completing Tutorial Level 1 to teach scoring & 3-star ratings -->
         <div id="complete-tutorial-guide" class="tutorial-scoring-card hidden" aria-label="How Scoring Works">
           <p class="tutorial-scoring-heading">HOW SCORING &amp; STARS WORK</p>
@@ -624,6 +646,67 @@
         <button id="btn-complete-menu" class="modal-link-btn hidden" type="button">
           Back to Start Menu
         </button>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- THEME-SYNCED FULL LEVEL & DAILY LEADERBOARD SHEET               -->
+      <!-- =============================================================== -->
+      <section
+        id="overlay-leaderboard"
+        class="sheet-panel sheet-themed sheet-leaderboard hidden"
+        data-view-theme="0"
+        role="dialog"
+        aria-label="Level Leaderboard"
+      >
+        <div class="sheet-header">
+          <div class="lb-head-copy">
+            <p id="lb-eyebrow" class="modal-eyebrow">JEWEL ATELIER · LEVEL 01</p>
+            <h2 id="lb-title" class="sheet-title">Sunbeam Brooch</h2>
+            <p id="lb-subtitle" class="lb-subtitle">5×5 · Warm-Up · 184 players</p>
+          </div>
+          <button id="btn-close-leaderboard" class="pill pill-btn icon-pill" type="button" aria-label="Close Leaderboard">
+            ✕
+          </button>
+        </div>
+
+        <!-- Inline Editable Player Identity Chip -->
+        <div class="lb-identity-bar">
+          <span class="lb-identity-label">PLAYING AS</span>
+          <button id="btn-lb-edit-name" class="lb-name-chip" type="button" aria-label="Edit player name">
+            <span class="lb-name-sparkle" aria-hidden="true">✦</span>
+            <span id="lb-player-name-label">You</span>
+            <span class="lb-name-edit-icon" aria-hidden="true">✎</span>
+          </button>
+        </div>
+        <form id="lb-name-form" class="lb-name-editor hidden" aria-label="Edit Player Name">
+          <input
+            id="input-lb-player-name"
+            class="seed-input lb-name-input"
+            type="text"
+            maxlength="16"
+            autocomplete="nickname"
+            spellcheck="false"
+            placeholder="Enter your name…"
+            aria-label="Player Name"
+          />
+          <button id="btn-lb-name-save" class="seed-play-btn lb-name-save-btn" type="submit">Save</button>
+          <button id="btn-lb-name-cancel" class="pill pill-btn lb-name-cancel-btn" type="button">Cancel</button>
+        </form>
+
+        <!-- Hero Top-3 Stepped Podium -->
+        <div id="lb-podium" class="lb-podium" aria-label="Top 3 Players"></div>
+
+        <!-- Sticky Personal Standing / Unranked Target Banner -->
+        <div id="lb-you-banner" class="lb-you-banner" aria-live="polite"></div>
+
+        <!-- Ranked Top-50 List -->
+        <div class="lb-list-head">
+          <span>TOP 50 RANKINGS</span>
+          <span>SCORE</span>
+        </div>
+        <div id="lb-list" class="lb-list" aria-label="Top 50 Leaderboard"></div>
+
+        <p class="lb-preview-note">Preview Rankings · Local Mock Data (Ready for Live Sync)</p>
       </section>
 
       <!-- =============================================================== -->

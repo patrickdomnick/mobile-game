@@ -2754,6 +2754,822 @@ html.is-standalone #app {
   text-underline-offset: 3px;
 }
 
+/* ========================================================================= */
+/* v3.4 LEVEL & DAILY LEADERBOARDS (COMPLETION SPOTLIGHT, CARD PILLS, SHEET) */
+/* ========================================================================= */
+.modal-complete {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 44px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 18px 18px 16px;
+}
+
+.modal-complete::-webkit-scrollbar {
+  display: none;
+}
+
+.modal-complete .complete-metrics {
+  margin: 10px 0 10px;
+}
+
+.modal-complete .modal-copy {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+}
+
+/* Glossy 3D-shaded miniature pearl monogram avatar (matches WebGPU raytraced pearls) */
+.lb-avatar {
+  --orb-color: #f5b82e;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 26%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.25) 18%, transparent 38%),
+    radial-gradient(circle at 68% 72%, rgba(8, 10, 22, 0.56) 0%, transparent 62%),
+    var(--orb-color);
+  color: #ffffff;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.55),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.36),
+    0 3px 8px rgba(0, 0, 0, 0.34);
+  user-select: none;
+}
+
+.lb-avatar-sm {
+  width: 26px;
+  height: 26px;
+  font-size: 10px;
+}
+
+.lb-avatar-md {
+  width: 38px;
+  height: 38px;
+  font-size: 13px;
+}
+
+.lb-avatar-lg {
+  width: 46px;
+  height: 46px;
+  font-size: 15.5px;
+  box-shadow:
+    inset 0 1.5px 3px rgba(255, 255, 255, 0.72),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.35),
+    0 0 0 2.5px rgba(255, 214, 78, 0.85),
+    0 6px 16px rgba(255, 196, 46, 0.42);
+}
+
+.lb-you-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 5.5px;
+  margin-left: 5px;
+  border-radius: 999px;
+  background: var(--primary-grad);
+  color: var(--primary-ink);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  vertical-align: middle;
+}
+
+/* 1. Compact Rank Spotlight + Neighbor Rivals inside #overlay-complete */
+.complete-rank-card {
+  margin: 0 0 12px;
+  padding: 10px 11px 9px;
+  border-radius: 18px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.02) 100%),
+    var(--hud-bg);
+  border: 1.5px solid var(--hud-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 20px rgba(0, 0, 0, 0.24);
+  text-align: left;
+}
+
+.complete-rank-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.complete-rank-head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+.complete-rank-trophy {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.complete-rank-badge {
+  font-size: 17px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.complete-rank-badge.is-gold {
+  color: #ffd54a;
+  text-shadow: 0 2px 10px rgba(255, 200, 42, 0.45);
+}
+
+.complete-rank-pct {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.complete-rank-delta {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.complete-rank-delta.is-climb {
+  background: rgba(34, 197, 94, 0.22);
+  border: 1px solid rgba(74, 222, 128, 0.55);
+  color: #86efac;
+}
+
+.complete-rank-delta.is-new {
+  background: rgba(255, 210, 76, 0.16);
+  border: 1px solid rgba(255, 210, 76, 0.45);
+  color: var(--accent);
+}
+
+.complete-rank-delta.is-crown {
+  background: linear-gradient(135deg, #ffe27a 0%, #f5b82e 60%, #d98218 100%);
+  color: #1c1204;
+  box-shadow: 0 2px 10px rgba(245, 184, 46, 0.42);
+}
+
+.complete-rank-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.complete-ladder-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.complete-ladder-row.is-you {
+  background: var(--hud-bg-elevated);
+  border: 1.5px solid var(--accent);
+  color: var(--ink);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.complete-ladder-rank {
+  min-width: 28px;
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.complete-ladder-row.is-you .complete-ladder-rank {
+  color: var(--accent);
+}
+
+.complete-ladder-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.complete-ladder-score {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.complete-ladder-row.is-above .complete-ladder-score {
+  color: var(--accent);
+}
+
+.complete-ladder-row.is-you .complete-ladder-score {
+  color: var(--ink);
+  font-weight: 900;
+}
+
+.complete-rank-expand-btn {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--hud-border);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.complete-rank-expand-btn:active {
+  transform: scale(0.97);
+}
+
+/* Pop Art Theme (data-theme='2') high-contrast overrides for Complete Rank Spotlight */
+#app[data-theme='2'] .complete-rank-card {
+  border: 2px solid #14161e;
+  background: #fffdf2;
+  box-shadow: 3px 3px 0 #14161e;
+}
+
+#app[data-theme='2'] .complete-rank-badge.is-gold {
+  color: #b46900;
+  text-shadow: none;
+}
+
+#app[data-theme='2'] .complete-rank-delta.is-climb {
+  background: #dcfce7;
+  border-color: #14161e;
+  color: #166534;
+}
+
+#app[data-theme='2'] .complete-rank-delta.is-new {
+  background: #fef08a;
+  border-color: #14161e;
+  color: #14161e;
+}
+
+#app[data-theme='2'] .complete-ladder-row {
+  background: rgba(20, 22, 30, 0.05);
+}
+
+#app[data-theme='2'] .complete-ladder-row.is-you {
+  background: #fff7cc;
+  border: 2px solid #14161e;
+  box-shadow: 2px 2px 0 #14161e;
+}
+
+#app[data-theme='2'] .complete-rank-expand-btn {
+  background: #ffffff;
+  border: 2px solid #14161e;
+  color: #14161e;
+  box-shadow: 2px 2px 0 #14161e;
+}
+
+/* 2. Level Select & Daily Library Card Rank Pills */
+.square-card-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.daily-lib-hero-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.card-rank-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg-elevated);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  position: relative;
+  z-index: 4;
+  transition: transform 0.12s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.card-rank-btn:active {
+  transform: scale(0.93);
+}
+
+.card-rank-btn.is-gold {
+  background: linear-gradient(135deg, #ffe37e 0%, #f5b82e 55%, #d98218 100%);
+  border-color: rgba(255, 240, 178, 0.85);
+  color: #1c1204;
+  box-shadow: 0 3px 10px rgba(245, 184, 46, 0.42);
+}
+
+.card-rank-btn.is-top {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+}
+
+.card-rank-btn.is-ranked {
+  border-color: var(--hud-border);
+  color: var(--ink);
+}
+
+.card-rank-btn.is-browse {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-muted);
+}
+
+.daily-hero-rank-btn {
+  min-height: 36px;
+  padding: 6px 11px;
+  font-size: 11.5px;
+}
+
+.sheet-themed[data-view-theme='2'] .card-rank-btn {
+  border: 2px solid #14161e;
+  box-shadow: 2px 2px 0 #14161e;
+  color: #14161e;
+  background: #ffffff;
+}
+
+.sheet-themed[data-view-theme='2'] .card-rank-btn.is-gold {
+  background: linear-gradient(135deg, #ffe37e 0%, #ffd026 100%);
+}
+
+.sheet-themed[data-view-theme='2'] .card-rank-btn.is-top {
+  background: #fff3b0;
+  color: #b8151b;
+}
+
+/* 3. Full Theme-Synced Leaderboard Sheet (#overlay-leaderboard) */
+.sheet-leaderboard {
+  z-index: 29;
+  gap: 12px;
+}
+
+.lb-head-copy {
+  min-width: 0;
+}
+
+.lb-subtitle {
+  margin: 3px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.lb-identity-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: var(--hud-bg);
+  border: 1.5px solid var(--hud-border);
+}
+
+.lb-identity-label {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--ink-muted);
+}
+
+.lb-name-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1.5px solid var(--accent);
+  background: var(--hud-bg-elevated);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lb-name-sparkle {
+  color: var(--accent);
+}
+
+.lb-name-edit-icon {
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.lb-name-editor {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: var(--hud-bg-elevated);
+  border: 1.5px solid var(--accent);
+}
+
+.lb-name-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px !important;
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+}
+
+.lb-name-save-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.lb-name-cancel-btn {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* Hero Top-3 Stepped Podium Stage */
+.lb-podium {
+  display: grid;
+  grid-template-columns: 1fr 1.16fr 1fr;
+  align-items: end;
+  gap: 8px;
+  padding: 6px 0 2px;
+}
+
+.lb-pedestal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 11px 6px 0;
+  border-radius: 20px;
+  background: var(--hud-bg);
+  border: 1.5px solid var(--hud-border);
+  overflow: hidden;
+  text-align: center;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.28);
+}
+
+.lb-place-1 {
+  padding-top: 13px;
+  background:
+    radial-gradient(circle at 50% 18%, rgba(255, 212, 74, 0.22), transparent 62%),
+    var(--hud-bg-elevated);
+  border-color: rgba(255, 214, 78, 0.78);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36), 0 0 22px rgba(255, 200, 48, 0.18);
+}
+
+.lb-place-2 {
+  background:
+    radial-gradient(circle at 50% 20%, rgba(212, 224, 245, 0.14), transparent 60%),
+    var(--hud-bg);
+  border-color: rgba(206, 218, 240, 0.48);
+}
+
+.lb-place-3 {
+  background:
+    radial-gradient(circle at 50% 20%, rgba(224, 152, 92, 0.14), transparent 60%),
+    var(--hud-bg);
+  border-color: rgba(224, 152, 92, 0.48);
+}
+
+.lb-pedestal.is-you {
+  box-shadow: 0 0 0 2px var(--accent), 0 12px 26px rgba(0, 0, 0, 0.38);
+}
+
+.lb-pedestal-crest {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.lb-place-1 .lb-pedestal-crest {
+  font-size: 20px;
+  filter: drop-shadow(0 2px 6px rgba(255, 198, 42, 0.55));
+}
+
+.lb-pedestal-name {
+  max-width: 100%;
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lb-pedestal-stars {
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: #ffd026;
+  line-height: 1;
+}
+
+.lb-pedestal-score {
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.lb-pedestal-plinth {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #14121c;
+}
+
+.lb-place-1 .lb-pedestal-plinth {
+  height: 36px;
+  background: linear-gradient(180deg, #ffe688 0%, #f3b528 100%);
+}
+
+.lb-place-2 .lb-pedestal-plinth {
+  height: 26px;
+  background: linear-gradient(180deg, #e7eefb 0%, #aebcd4 100%);
+}
+
+.lb-place-3 .lb-pedestal-plinth {
+  height: 20px;
+  background: linear-gradient(180deg, #f3bd8d 0%, #c87b42 100%);
+}
+
+/* Sticky Personal Standing Banner */
+.lb-you-banner {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: var(--hud-bg-elevated);
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.lb-you-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.lb-you-rank-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 12px;
+  background: var(--primary-grad);
+  color: var(--primary-ink);
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-you-rank-pill.is-gold {
+  background: linear-gradient(135deg, #ffe37e 0%, #f5b82e 60%, #d98218 100%);
+  color: #1c1204;
+}
+
+.lb-you-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lb-you-copy strong {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lb-you-copy span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lb-banner-action {
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1.5px solid var(--hud-border);
+  background: var(--hud-bg);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lb-banner-action.is-primary {
+  background: var(--primary-grad);
+  color: var(--primary-ink);
+  border-color: transparent;
+}
+
+/* Ranked Top-50 List */
+.lb-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 0;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--ink-muted);
+}
+
+.lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lb-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 15px;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  transition: transform 0.12s ease;
+}
+
+.lb-row.is-top10 {
+  border-color: rgba(255, 214, 108, 0.36);
+}
+
+.lb-row.is-you {
+  background: var(--hud-bg-elevated);
+  border: 2px solid var(--accent);
+  box-shadow: inset 4px 0 0 var(--accent), 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.lb-row-rank {
+  min-width: 32px;
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.lb-row.is-top10 .lb-row-rank,
+.lb-row.is-you .lb-row-rank {
+  color: var(--accent);
+}
+
+.lb-row-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lb-row-name-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.lb-row-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lb-row-meta {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.lb-row-score {
+  flex-shrink: 0;
+  font-size: 13.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.lb-row.is-you .lb-row-score {
+  color: var(--accent);
+}
+
+.lb-ellipsis-divider {
+  text-align: center;
+  padding: 8px 0 4px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+.lb-preview-note {
+  margin: 6px 0 22px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  opacity: 0.82;
+}
+
+/* Pop Art Theme (data-view-theme='2') high-contrast comic styling for Leaderboard Sheet */
+.sheet-themed[data-view-theme='2'] .lb-identity-bar,
+.sheet-themed[data-view-theme='2'] .lb-pedestal,
+.sheet-themed[data-view-theme='2'] .lb-you-banner,
+.sheet-themed[data-view-theme='2'] .lb-row {
+  border: 2px solid #14161e;
+  box-shadow: 3px 3px 0 #14161e;
+}
+
+.sheet-themed[data-view-theme='2'] .lb-place-1 {
+  background: linear-gradient(180deg, #fff6bf 0%, #ffffff 72%);
+}
+
+.sheet-themed[data-view-theme='2'] .lb-row.is-you {
+  background: #fff7cc;
+  box-shadow: inset 5px 0 0 #e9292e, 3px 3px 0 #14161e;
+}
+
+.sheet-themed[data-view-theme='2'] .lb-pedestal-stars {
+  color: #d97706;
+}
+
+.sheet-themed[data-view-theme='2'] .lb-name-chip,
+.sheet-themed[data-view-theme='2'] .lb-banner-action {
+  border: 2px solid #14161e;
+  box-shadow: 2px 2px 0 #14161e;
+}
+
+
 
 
 

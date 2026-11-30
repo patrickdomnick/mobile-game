@@ -4,6 +4,13 @@ import {
   getTodayDateKey,
   type CustomModePrefs,
 } from '../gallery';
+import {
+  buildCuratedBoardMeta,
+  buildDailyBoardMeta,
+  type LeaderboardBoardMeta,
+  type LeaderboardProvider,
+  type LeaderboardUserRun,
+} from '../leaderboard';
 import { getLevelTierLabel, type LevelsCatalog, type RemoteLevelDef } from '../levels';
 import {
   SEED_DIFFICULTIES,
@@ -15,7 +22,7 @@ import {
 } from '../wasmBridge';
 import { createEmptyArchiveCard, createSquareArchiveCard } from './cards';
 
-export type SheetName = 'none' | 'gallery' | 'daily-library' | 'random' | 'custom' | 'settings' | 'install';
+export type SheetName = 'none' | 'gallery' | 'daily-library' | 'random' | 'custom' | 'settings' | 'install' | 'leaderboard';
 
 export function customPrefsToMask(p: CustomModePrefs): number {
   let mask = 0;
@@ -40,6 +47,11 @@ export interface SheetsHostCallbacks {
     colorCount: number;
     specialMask: number;
   }): void;
+  onOpenLeaderboard(req: {
+    meta: LeaderboardBoardMeta;
+    userRun: LeaderboardUserRun | null;
+    onPlayLevel?: () => void;
+  }): void;
 }
 
 /**
@@ -50,6 +62,7 @@ export class MenuSheetsController {
   private readonly gallery: EmbroideryGalleryStore;
   private readonly levelsCatalog: LevelsCatalog;
   private readonly soundscape: ProceduralSoundscape;
+  private readonly leaderboard: LeaderboardProvider;
   private readonly host: SheetsHostCallbacks;
 
   private activeGalleryChapter: number;
@@ -61,6 +74,7 @@ export class MenuSheetsController {
   readonly customSheet = document.getElementById('overlay-custom');
   readonly settingsSheet = document.getElementById('overlay-settings');
   readonly installModal = document.getElementById('overlay-install');
+  readonly leaderboardSheet = document.getElementById('overlay-leaderboard');
 
   // Start menu dynamic labels
   private readonly menuChapterLabel = document.getElementById('menu-chapter-label');
@@ -118,11 +132,13 @@ export class MenuSheetsController {
     gallery: EmbroideryGalleryStore,
     levelsCatalog: LevelsCatalog,
     soundscape: ProceduralSoundscape,
+    leaderboard: LeaderboardProvider,
     host: SheetsHostCallbacks,
   ) {
     this.gallery = gallery;
     this.levelsCatalog = levelsCatalog;
     this.soundscape = soundscape;
+    this.leaderboard = leaderboard;
     this.host = host;
     this.activeGalleryChapter = gallery.getSelectedCampaign();
 
@@ -141,9 +157,11 @@ export class MenuSheetsController {
     });
   }
 
-  private syncGalleryTopFab(): void {
+  syncGalleryTopFab(): void {
     if (!this.galleryTopBtn || !this.gallerySheet) return;
-    const isVisible = !this.gallerySheet.classList.contains('hidden') && this.gallerySheet.scrollTop > 180;
+    const lbOpen = Boolean(this.leaderboardSheet && !this.leaderboardSheet.classList.contains('hidden'));
+    const isVisible =
+      !lbOpen && !this.gallerySheet.classList.contains('hidden') && this.gallerySheet.scrollTop > 180;
     this.galleryTopBtn.classList.toggle('hidden', !isVisible);
   }
 
@@ -175,6 +193,7 @@ export class MenuSheetsController {
   }
 
   getActiveSheet(): SheetName {
+    if (this.leaderboardSheet && !this.leaderboardSheet.classList.contains('hidden')) return 'leaderboard';
     if (this.gallerySheet && !this.gallerySheet.classList.contains('hidden')) return 'gallery';
     if (this.dailyLibrarySheet && !this.dailyLibrarySheet.classList.contains('hidden')) return 'daily-library';
     if (this.randomSheet && !this.randomSheet.classList.contains('hidden')) return 'random';
@@ -190,6 +209,7 @@ export class MenuSheetsController {
 
   closeAll(): void {
     this.cancelPreviewHydration();
+    this.leaderboardSheet?.classList.add('hidden');
     this.gallerySheet?.classList.add('hidden');
     this.galleryTopBtn?.classList.add('hidden');
     this.dailyLibrarySheet?.classList.add('hidden');
@@ -454,6 +474,19 @@ export class MenuSheetsController {
       if ((lvl.maxHidden ?? 0) > 0) specIcons.push('?');
       if ((lvl.maxLocked ?? 0) > 0) specIcons.push('🔒');
 
+      const boardMeta = buildCuratedBoardMeta(lvl, activeCh.name, idxInCamp, tierLabel);
+      const userRun: LeaderboardUserRun | null = done
+        ? { score: done.bestScore, stars: done.bestStars, maxStreak: done.bestMaxStreak }
+        : null;
+      const rankSummary =
+        unlocked && userRun
+          ? this.leaderboard.getUserRankSummary({
+              meta: boardMeta,
+              playerName: prog.playerName,
+              userRun,
+            })
+          : null;
+
       const card = createSquareArchiveCard({
         badgeLeft: `LVL ${String(idxInCamp + 1).padStart(2, '0')}`,
         badgeRight: `${lvl.grid} · ${tierLabel}`,
@@ -471,6 +504,28 @@ export class MenuSheetsController {
         paletteDots: lvl.colors.map((cIdx) => (pal[cIdx] ?? pal[0]).hex),
         footerRightText: specIcons.length > 0 ? specIcons.join(' ') : lvl.noBlockers ? 'No Blockers' : 'Classic Pearls',
         footerRightClass: specIcons.length > 0 ? 'square-card-specials' : 'square-card-sub',
+        rankChip: unlocked
+          ? {
+              label: rankSummary
+                ? rankSummary.rank === 1
+                  ? '👑 #1'
+                  : `🏆 #${rankSummary.rank}`
+                : '🏆 Ranks',
+              tier: rankSummary ? rankSummary.tier : 'browse',
+              ariaLabel: rankSummary
+                ? `View ${lvl.name} leaderboard, ranked number ${rankSummary.rank}`
+                : `View ${lvl.name} leaderboard`,
+              onClick: () => {
+                this.soundscape.unlock();
+                this.soundscape.playUiTap(this.host.getHapticsEnabled());
+                this.host.onOpenLeaderboard({
+                  meta: boardMeta,
+                  userRun,
+                  onPlayLevel: () => this.host.onLaunchCurated(lvl.id),
+                });
+              },
+            }
+          : undefined,
         dataset: { levelIndex: String(lvl.id), locked: unlocked ? 'false' : 'true' },
         previewCacheKey: `lvl-${lvl.id}`,
         onRegisterDeferredPreview:
@@ -551,7 +606,9 @@ export class MenuSheetsController {
     const today = getTodayDateKey();
     const dailyTheme = getDailyThemeForDateKey(today.keyNum);
     const history = this.gallery.getDailyHistory();
-    const doneToday = history.some((d) => d.dateKey === today.keyNum);
+    const todayRec = history.find((d) => d.dateKey === today.keyNum) ?? null;
+    const doneToday = Boolean(todayRec);
+    const playerName = this.gallery.getPlayerName();
 
     if (this.dailyLibEyebrowEl) {
       this.dailyLibEyebrowEl.textContent = `${history.length} DAILY STITCH${history.length === 1 ? '' : 'ES'} SAVED`;
@@ -564,6 +621,35 @@ export class MenuSheetsController {
     }
     if (this.dailyLibPlayTodayBtn) {
       this.dailyLibPlayTodayBtn.textContent = doneToday ? 'Replay Today' : 'Play Today';
+    }
+
+    const dailyRanksBtn = document.getElementById('btn-daily-lib-ranks');
+    if (dailyRanksBtn) {
+      const todayMeta = buildDailyBoardMeta(
+        today.keyNum,
+        today.label,
+        dailyTheme.id,
+        dailyTheme.name,
+        todayRec?.pearls ?? 32,
+        todayRec?.grid ?? '6×6',
+      );
+      const todaySummary = todayRec
+        ? this.leaderboard.getUserRankSummary({
+            meta: todayMeta,
+            playerName,
+            userRun: {
+              score: todayRec.bestScore,
+              stars: todayRec.bestStars,
+              maxStreak: todayRec.bestMaxStreak,
+            },
+          })
+        : null;
+      dailyRanksBtn.className = `card-rank-btn is-${todaySummary ? todaySummary.tier : 'browse'} daily-hero-rank-btn`;
+      dailyRanksBtn.textContent = todaySummary
+        ? todaySummary.rank === 1
+          ? '👑 #1'
+          : `🏆 #${todaySummary.rank}`
+        : '🏆 Ranks';
     }
 
     if (!this.dailyLibraryGridEl) return;
@@ -582,6 +668,13 @@ export class MenuSheetsController {
 
     for (const rec of history) {
       const theme = VISUAL_THEMES[rec.theme] ?? VISUAL_THEMES[0];
+      const dailyMeta = buildDailyBoardMeta(rec.dateKey, rec.dateLabel, rec.theme, theme.name, rec.pearls, rec.grid);
+      const userRun: LeaderboardUserRun = {
+        score: rec.bestScore,
+        stars: rec.bestStars,
+        maxStreak: rec.bestMaxStreak,
+      };
+      const summary = this.leaderboard.getUserRankSummary({ meta: dailyMeta, playerName, userRun });
       const card = createSquareArchiveCard({
         badgeLeft: rec.dateLabel,
         badgeRight: `${theme.shortName} · ${rec.grid}`,
@@ -597,6 +690,22 @@ export class MenuSheetsController {
         footerLeftSub: `${rec.pearls} pearls · Best ${rec.bestMaxStreak}× streak`,
         footerRightText: 'REPLAY',
         footerRightClass: 'gallery-play-chip',
+        rankChip: summary
+          ? {
+              label: summary.rank === 1 ? '👑 #1' : `🏆 #${summary.rank}`,
+              tier: summary.tier,
+              ariaLabel: `View Daily ${rec.dateLabel} leaderboard, ranked number ${summary.rank}`,
+              onClick: () => {
+                this.soundscape.unlock();
+                this.soundscape.playUiTap(this.host.getHapticsEnabled());
+                this.host.onOpenLeaderboard({
+                  meta: dailyMeta,
+                  userRun,
+                  onPlayLevel: () => this.host.onLaunchDaily(rec.dateKey),
+                });
+              },
+            }
+          : undefined,
         dataset: { dailyDateKey: String(rec.dateKey) },
         onClick: () => {
           this.soundscape.unlock();

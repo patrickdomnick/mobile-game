@@ -85,7 +85,22 @@ export interface GalleryProgress {
   customPrefs: CustomModePrefs;
   onboardingCompleted: boolean;
   seenSpecials: SeenSpecialKind[];
+  playerName: string;
   settings: UserSettings;
+}
+
+export interface CompletionRecordResult {
+  previousBestScore: number | null;
+  isNewBest: boolean;
+}
+
+export function sanitizePlayerName(raw: string): string {
+  const cleaned = raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 16);
+  return cleaned.length > 0 ? cleaned : 'You';
 }
 
 function defaultSettings(): UserSettings {
@@ -125,6 +140,7 @@ function emptyProgress(): GalleryProgress {
     customPrefs: defaultCustomPrefs(),
     onboardingCompleted: false,
     seenSpecials: [],
+    playerName: 'You',
     settings: defaultSettings(),
   };
 }
@@ -246,6 +262,7 @@ export class EmbroideryGalleryStore {
         customPrefs,
         onboardingCompleted,
         seenSpecials,
+        playerName: typeof parsed.playerName === 'string' ? sanitizePlayerName(parsed.playerName) : 'You',
         settings: {
           hapticsEnabled: typeof s.hapticsEnabled === 'boolean' ? s.hapticsEnabled : true,
           timeMode: s.timeMode === 'manual' ? 'manual' : 'auto',
@@ -271,6 +288,17 @@ export class EmbroideryGalleryStore {
     } catch {
       // Non-fatal in private browsing
     }
+  }
+
+  getPlayerName(): string {
+    return this.data.playerName;
+  }
+
+  setPlayerName(raw: string): string {
+    const clean = sanitizePlayerName(raw);
+    this.data.playerName = clean;
+    this.save();
+    return clean;
   }
 
   isOnboardingCompleted(): boolean {
@@ -366,10 +394,12 @@ export class EmbroideryGalleryStore {
       pearls?: number;
       stitches?: [number, number, number][];
     },
-  ): void {
+  ): CompletionRecordResult {
     const today = getTodayDateKey();
+    let previousBestScore: number | null = null;
     if (mode === 'curated') {
       const prev = this.data.completedCurated[levelIndex];
+      previousBestScore = prev ? prev.bestScore : null;
       this.data.completedCurated[levelIndex] = {
         bestScore: prev ? Math.max(prev.bestScore, score) : score,
         bestStars: prev ? Math.max(prev.bestStars, stars) : stars,
@@ -387,6 +417,7 @@ export class EmbroideryGalleryStore {
       }
       const existingIdx = this.data.dailyHistory.findIndex((r) => r.dateKey === dateKey);
       const prev = existingIdx >= 0 ? this.data.dailyHistory[existingIdx] : null;
+      previousBestScore = prev ? prev.bestScore : null;
       const rec: DailyCompletionRecord = {
         dateKey,
         dateLabel,
@@ -413,6 +444,7 @@ export class EmbroideryGalleryStore {
         (r) => r.seed === seed && r.difficulty === difficulty && r.theme === theme,
       );
       const prev = existingIdx >= 0 ? this.data.randomHistory[existingIdx] : null;
+      previousBestScore = prev ? prev.bestScore : null;
       if (!prev) {
         this.data.mandalasCompleted++;
       }
@@ -452,6 +484,7 @@ export class EmbroideryGalleryStore {
           r.specialMask === specialMask,
       );
       const prev = existingIdx >= 0 ? this.data.customHistory[existingIdx] : null;
+      previousBestScore = prev ? prev.bestScore : null;
       const rec: CustomCompletionRecord = {
         seed,
         theme,
@@ -476,6 +509,10 @@ export class EmbroideryGalleryStore {
       }
     }
     this.save();
+    return {
+      previousBestScore,
+      isNewBest: previousBestScore === null || score > previousBestScore,
+    };
   }
 
   getDailyHistory(): readonly DailyCompletionRecord[] {
@@ -588,6 +625,7 @@ export class EmbroideryGalleryStore {
       customPrefs: { ...this.data.customPrefs },
       onboardingCompleted: this.data.onboardingCompleted,
       seenSpecials: [...this.data.seenSpecials],
+      playerName: this.data.playerName,
       settings: { ...this.data.settings },
     };
   }

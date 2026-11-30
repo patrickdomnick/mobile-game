@@ -27,6 +27,7 @@ export interface GameTestState extends SimSnapshot {
   activeTooltipTitle: string | null;
   onboardingCompleted: boolean;
   seenSpecials: SeenSpecialKind[];
+  playerName: string;
   timeMode: 'auto' | 'manual';
   hapticsEnabled: boolean;
   configSource: 'network' | 'cache' | 'defaults';
@@ -86,6 +87,8 @@ export interface GameTestBridge {
   startIntro(): void;
   skipIntro(): void;
   openSheet(name: SheetName): void;
+  openLeaderboard(levelId?: number): void;
+  setPlayerName(name: string): string;
   simulateUpdateAvailable(): void;
 }
 
@@ -127,6 +130,8 @@ export interface GameTestBridgeDeps {
   startFirstLoadIntro: () => void;
   finishIntroIntoTutorial: (immediateSkip?: boolean) => void;
   openSettings: () => void;
+  openLevelLeaderboard: (levelId?: number) => void;
+  setPlayerName: (name: string) => string;
   syncUpdateBanner: () => void;
 }
 
@@ -166,6 +171,8 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
     startFirstLoadIntro,
     finishIntroIntoTutorial,
     openSettings,
+    openLevelLeaderboard,
+    setPlayerName,
     syncUpdateBanner,
   } = deps;
 
@@ -185,6 +192,7 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
         activeTooltipTitle: coach.getActiveTooltipTitle(),
         onboardingCompleted: prog.onboardingCompleted,
         seenSpecials: [...prog.seenSpecials],
+        playerName: prog.playerName,
         timeMode: settings.timeMode,
         hapticsEnabled: settings.hapticsEnabled,
         configSource: loadedConfig.source,
@@ -371,10 +379,16 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
         openSettings();
       } else if (name === 'install') {
         sheets.installModal?.classList.remove('hidden');
+      } else if (name === 'leaderboard') {
+        openLevelLeaderboard();
       }
       syncUpdateBanner();
       wakeRenderer();
     },
+    openLeaderboard: (levelId?: number) => {
+      openLevelLeaderboard(levelId);
+    },
+    setPlayerName: (name: string) => setPlayerName(name),
     simulateUpdateAvailable: () => {
       updateMgr.simulateUpdateAvailable();
     },

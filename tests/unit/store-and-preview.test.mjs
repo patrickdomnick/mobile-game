@@ -241,3 +241,80 @@ test('EmbroideryGalleryStore v4 -> v5 lossless migration preserves all 1-50 star
   assert.equal(migrated.isLevelUnlocked(50, jewelIds), true);
   assert.equal(migrated.isLevelUnlocked(51, jewelIds), false);
 });
+
+test('MockLeaderboardProvider produces deterministic rankings, live user merge, neighbor rivals, and rank climb deltas', async () => {
+  const { MockLeaderboardProvider } = await import('../../src/leaderboard.ts');
+  const provider = new MockLeaderboardProvider();
+  const meta = {
+    boardKey: { kind: 'curated', levelId: 4 },
+    eyebrow: 'JEWEL ATELIER · LEVEL 05',
+    title: 'Garnet Star',
+    subtitle: '5×5 · Classic · 24 pearls',
+    themeId: 0,
+    grid: '5×5',
+    pearls: 24,
+    colorCount: 5,
+    maxHearts: 2,
+    maxRainbows: 0,
+    noBlockers: false,
+    isHardcore: false,
+  };
+
+  // Unranked browse snapshot
+  const browseA = provider.getBoardSnapshot({ meta, playerName: 'You', userRun: null });
+  const browseB = provider.getBoardSnapshot({ meta, playerName: 'You', userRun: null });
+  assert.equal(browseA.podium.length, 3);
+  assert.equal(browseA.topEntries.length, 50);
+  assert.equal(browseA.userEntry, null);
+  assert.equal(browseA.leaderScore, browseB.leaderScore, 'mock field must be deterministic across calls');
+  for (let i = 1; i < browseA.topEntries.length; i++) {
+    assert.ok(
+      browseA.topEntries[i - 1].score >= browseA.topEntries[i].score,
+      `expected monotonic scores at rank ${i + 1}`,
+    );
+  }
+
+  // Ranked user merge + climb delta when improving score
+  const midScore = browseA.topEntries[24].score;
+  const highScore = browseA.topEntries[4].score + 10;
+  const ranked = provider.getBoardSnapshot({
+    meta,
+    playerName: 'Patrick',
+    userRun: {
+      score: highScore,
+      stars: 3,
+      maxStreak: 11,
+      cleanPct: 96,
+      previousBestScore: midScore,
+    },
+  });
+  assert.ok(ranked.userEntry);
+  assert.equal(ranked.userEntry.playerName, 'Patrick');
+  assert.equal(ranked.userEntry.initials, 'PA');
+  assert.equal(ranked.userEntry.rank, 5);
+  assert.ok(ranked.rivalAbove && ranked.rivalAbove.rank === 4);
+  assert.ok(ranked.rivalBelow && ranked.rivalBelow.rank === 6);
+  assert.ok(ranked.rankDelta !== null && ranked.rankDelta >= 15, `expected strong climb delta, got ${ranked.rankDelta}`);
+  assert.ok(ranked.nextRankGap !== null && ranked.nextRankGap > 0);
+});
+
+test('EmbroideryGalleryStore persists sanitized playerName and returns previousBestScore from recordCompletion', () => {
+  installMemoryStorage();
+  const store = new EmbroideryGalleryStore();
+  assert.equal(store.getPlayerName(), 'You');
+  assert.equal(store.setPlayerName('  Atelier   Master 999999  '), 'Atelier Master 9');
+  assert.equal(store.setPlayerName('   '), 'You');
+  store.setPlayerName('Patrick');
+
+  const first = store.recordCompletion('curated', 1, 8200, 2, 5);
+  assert.equal(first.previousBestScore, null);
+  assert.equal(first.isNewBest, true);
+
+  const second = store.recordCompletion('curated', 1, 12450, 3, 9);
+  assert.equal(second.previousBestScore, 8200);
+  assert.equal(second.isNewBest, true);
+
+  const reloaded = new EmbroideryGalleryStore();
+  assert.equal(reloaded.getPlayerName(), 'Patrick');
+});
+

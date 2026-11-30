@@ -623,12 +623,12 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
       parsed.catalogVersion = 5;
       parsed.completedCurated = {
         ...parsed.completedCurated,
-        0: { bestScore: 3450, bestStars: 3, bestMaxStreak: 8, completedAt: '2026-11-29' },
-        1: { bestScore: 2620, bestStars: 2, bestMaxStreak: 5, completedAt: '2026-11-29' },
-        2: { bestScore: 1840, bestStars: 1, bestMaxStreak: 3, completedAt: '2026-11-29' },
-        3: { bestScore: 3980, bestStars: 3, bestMaxStreak: 9, completedAt: '2026-11-29' },
-        4: { bestScore: 2910, bestStars: 2, bestMaxStreak: 6, completedAt: '2026-11-29' },
-        5: { bestScore: 2150, bestStars: 1, bestMaxStreak: 4, completedAt: '2026-11-29' },
+        0: { bestScore: 14650, bestStars: 3, bestMaxStreak: 12, completedAt: '2026-11-29' },
+        1: { bestScore: 11820, bestStars: 2, bestMaxStreak: 8, completedAt: '2026-11-29' },
+        2: { bestScore: 9840, bestStars: 1, bestMaxStreak: 5, completedAt: '2026-11-29' },
+        3: { bestScore: 17980, bestStars: 3, bestMaxStreak: 13, completedAt: '2026-11-29' },
+        4: { bestScore: 13910, bestStars: 2, bestMaxStreak: 9, completedAt: '2026-11-29' },
+        5: { bestScore: 12150, bestStars: 1, bestMaxStreak: 6, completedAt: '2026-11-29' },
       };
       localStorage.setItem('pearl-loom-gallery-v2', JSON.stringify(parsed));
     });
@@ -731,6 +731,93 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
       sheet.scrollTop = Math.max(0, Math.round(sheet.scrollTop + (dr.top - sr.top) - 260));
     });
     await page.screenshot({ path: path.join(RESULTS_DIR, 'star-borders-divider.png') });
+
+    // 15. Verify v3.4 Level & Daily Leaderboards (Level Select Rank Pills, Top-3 Podium, Inline Name Edit, Pop Art Theme & Completion Spotlight)!
+    // Scroll back to Level 1 & Level 2 cards so rank pills are cleanly visible in Level Select
+    await page.evaluate(() => {
+      const sheet = document.getElementById('overlay-gallery')!;
+      sheet.scrollTop = 0;
+    });
+    const lvl0RankPill = page.locator('#gallery-grid .square-level-card[data-level-index="0"] .card-rank-btn');
+    const lvl6RankPill = page.locator('#gallery-grid .square-level-card[data-level-index="6"] .card-rank-btn');
+    await expect(lvl0RankPill).toBeVisible();
+    await expect(lvl0RankPill).toContainText('#');
+    await expect(lvl6RankPill).toContainText('Ranks');
+    // Locked Level 8 (index 7) must NOT show a rank pill
+    await expect(page.locator('#gallery-grid .square-level-card[data-level-index="7"] .card-rank-btn')).toHaveCount(0);
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'leaderboard-level-select.png') });
+
+    // Record scrollTop before tapping rank pill to prove closing leaderboard preserves exact scroll position!
+    await page.evaluate(() => {
+      const sheet = document.getElementById('overlay-gallery')!;
+      sheet.scrollTop = 320;
+    });
+    const scrollBeforeLb = await page.evaluate(() => document.getElementById('overlay-gallery')!.scrollTop);
+    await lvl0RankPill.click();
+    await expect(page.locator('#overlay-leaderboard')).toBeVisible();
+    await expect(page.locator('#btn-gallery-top')).toBeHidden();
+    await expect(page.locator('#overlay-leaderboard')).toHaveAttribute('data-view-theme', '0');
+    await expect(page.locator('#lb-podium .lb-pedestal')).toHaveCount(3);
+    await expect(page.locator('#lb-list .lb-row').first()).toBeVisible();
+
+    // Edit Player Name inline inside Leaderboard Sheet and confirm live update & persistence!
+    await page.locator('#btn-lb-edit-name').click();
+    await expect(page.locator('#lb-name-form')).toBeVisible();
+    await page.locator('#input-lb-player-name').fill('Patrick');
+    await page.locator('#btn-lb-name-save').click();
+    await expect(page.locator('#lb-name-form')).toBeHidden();
+    await expect(page.locator('#lb-player-name-label')).toHaveText('Patrick');
+    await expect(page.locator('#lb-you-banner')).toContainText('Patrick');
+    const namedState = await page.evaluate(() => window.__GAME_TEST__!.getState());
+    expect(namedState.playerName).toBe('Patrick');
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'leaderboard-sheet-jewel.png') });
+
+    // Close leaderboard -> Level Select remains visible at exact preserved scrollTop!
+    await page.locator('#btn-close-leaderboard').click();
+    await expect(page.locator('#overlay-leaderboard')).toBeHidden();
+    await expect(page.locator('#overlay-gallery')).toBeVisible();
+    const scrollAfterLb = await page.evaluate(() => document.getElementById('overlay-gallery')!.scrollTop);
+    expect(Math.abs(scrollAfterLb - scrollBeforeLb)).toBeLessThanOrEqual(2);
+
+    // Switch to Pop Art campaign (chapter 2) and inspect theme-synced Pop Art Leaderboard Sheet (unranked Play CTA)
+    await page.locator('#chapter-tabs .chapter-tab[data-chapter-id="2"]').click();
+    const popRankPill = page.locator('#gallery-grid .square-level-card[data-level-index="110"] .card-rank-btn');
+    await expect(popRankPill).toBeVisible();
+    await popRankPill.click();
+    await expect(page.locator('#overlay-leaderboard')).toBeVisible();
+    await expect(page.locator('#overlay-leaderboard')).toHaveAttribute('data-view-theme', '2');
+    await expect(page.locator('#lb-you-banner')).toContainText('Not Ranked Yet');
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'leaderboard-sheet-pop.png') });
+    await page.locator('#btn-close-leaderboard').click();
+
+    // Complete Level 2 (index 1, Jewel Atelier) and verify Compact Rank Spotlight + Neighbor Rivals on #overlay-complete!
+    await page.evaluate(async () => {
+      window.__GAME_TEST__!.enterGame();
+      window.__GAME_TEST__!.loadLevel(1);
+      await window.__GAME_TEST__!.stepTicks(3, true);
+      for (let i = 0; i < 40; i++) {
+        const cur = window.__GAME_TEST__!.getState();
+        if (cur.phase === 'complete') break;
+        const mv = window.__GAME_TEST__!.hint();
+        if (mv < 0) break;
+        window.__GAME_TEST__!.tapTile(mv);
+        await window.__GAME_TEST__!.stepTicks(18, true);
+      }
+      await window.__GAME_TEST__!.stepTicks(28, false);
+    });
+    await expect(page.locator('#overlay-complete')).toBeVisible();
+    await expect(page.locator('#complete-rank-card')).toBeVisible();
+    await expect(page.locator('#complete-rank-ladder .complete-ladder-row.is-you')).toHaveCount(1);
+    await expect(page.locator('#complete-rank-ladder .complete-ladder-row.is-you')).toContainText('Patrick');
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'leaderboard-complete.png') });
+
+    // Tapping "View Full Top 50 ->" opens leaderboard cleanly over completion modal and returns cleanly on close!
+    await page.locator('#btn-complete-leaderboard').click();
+    await expect(page.locator('#overlay-leaderboard')).toBeVisible();
+    await expect(page.locator('#lb-you-banner')).toContainText('Patrick');
+    await page.locator('#btn-close-leaderboard').click();
+    await expect(page.locator('#overlay-leaderboard')).toBeHidden();
+    await expect(page.locator('#overlay-complete')).toBeVisible();
 
     expect(consoleErrors, `Console errors: ${consoleErrors.join('\n')}`).toEqual([]);
     expect(pageErrors, `Page errors: ${pageErrors.join('\n')}`).toEqual([]);

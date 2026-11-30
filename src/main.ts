@@ -2,18 +2,28 @@ import './style.css';
 import { ProceduralSoundscape } from './audio/soundscape';
 import { unprojectScreenToPlane } from './camera';
 import { loadGameConfig, type GameConfig } from './config';
-import { EmbroideryGalleryStore, getTodayDateKey } from './gallery';
-import { loadLevelsCatalog, type RemoteLevelDef } from './levels';
+import { EmbroideryGalleryStore, formatDateKeyLabel, getTodayDateKey } from './gallery';
+import {
+  MockLeaderboardProvider,
+  buildCuratedBoardMeta,
+  buildDailyBoardMeta,
+  type LeaderboardBoardMeta,
+  type LeaderboardUserRun,
+} from './leaderboard';
+import { getLevelTierLabel, loadLevelsCatalog, type RemoteLevelDef } from './levels';
 import { isIosDevice, isStandalonePwa, isTouchDevice, setupInstallPrompt, setupPwaUpdateManager, setupSafariPwaShell } from './pwa';
 import { WebGPURaytracer } from './renderer/webgpu';
 import { installGameTestBridge, type GameTestBridge, type GameTestState, type ScreenMode } from './testBridge';
 import { CoachTooltipController } from './ui/coach';
 import { FxCalloutController } from './ui/fx';
+import { LeaderboardSheetController, renderCompleteRankSpotlight } from './ui/leaderboardSheet';
 import { MenuSheetsController, customPrefsToMask, type SheetName } from './ui/sheets';
 import {
   TUNING_PARAM,
+  VISUAL_THEMES,
   WasmSimulation,
   generateRandomSeed,
+  getDailyThemeForDateKey,
   getThemePalette,
   parseSeedInput,
   type SimSnapshot,
@@ -109,6 +119,7 @@ async function bootstrap(): Promise<void> {
 
   const closeGalleryBtn = document.getElementById('btn-close-gallery');
   const closeDailyLibraryBtn = document.getElementById('btn-close-daily-library');
+  const dailyLibRanksBtn = document.getElementById('btn-daily-lib-ranks');
   const dailyLibPlayTodayBtn = document.getElementById('btn-daily-lib-play-today');
   const closeRandomBtn = document.getElementById('btn-close-random');
   const seedForm = document.getElementById('seed-form') as HTMLFormElement | null;
@@ -129,6 +140,14 @@ async function bootstrap(): Promise<void> {
   const completeScoreEl = document.getElementById('complete-score');
   const completeStreakEl = document.getElementById('complete-streak');
   const completeCleanEl = document.getElementById('complete-clean');
+  const completeRankEls = {
+    card: document.getElementById('complete-rank-card'),
+    rankBadge: document.getElementById('complete-rank-badge'),
+    pctBadge: document.getElementById('complete-rank-pct'),
+    deltaBadge: document.getElementById('complete-rank-delta'),
+    ladder: document.getElementById('complete-rank-ladder'),
+    expandBtn: document.getElementById('btn-complete-leaderboard') as HTMLButtonElement | null,
+  };
   const completeTutorialGuide = document.getElementById('complete-tutorial-guide');
   const completeBonusLine = document.getElementById('complete-bonus-line');
   const nextLevelBtn = document.getElementById('btn-next-level');
@@ -218,11 +237,43 @@ async function bootstrap(): Promise<void> {
       coach.setTutorialActive(isTutorial);
       lastUserTapAt = performance.now();
       recordedCompleteKey = '';
+      lastCompleteLeaderboardReq = null;
+      lastRenderedCompleteRankKey = '';
       displayedScore = 0;
       lastPoppedScore = 0;
     };
 
-    const sheets = new MenuSheetsController(gallery, levelsCatalog, soundscape, {
+    const leaderboard = new MockLeaderboardProvider();
+    let lastCompleteLeaderboardReq: { meta: LeaderboardBoardMeta; userRun: LeaderboardUserRun } | null = null;
+    let lastRenderedCompleteRankKey = '';
+
+    const refreshCompleteSpotlight = (): void => {
+      if (!lastCompleteLeaderboardReq) {
+        renderCompleteRankSpotlight(null, completeRankEls);
+        return;
+      }
+      const lbSnap = leaderboard.getBoardSnapshot({
+        meta: lastCompleteLeaderboardReq.meta,
+        playerName: gallery.getPlayerName(),
+        userRun: lastCompleteLeaderboardReq.userRun,
+      });
+      renderCompleteRankSpotlight(lbSnap, completeRankEls);
+    };
+
+    const leaderboardSheet = new LeaderboardSheetController(leaderboard, gallery, soundscape, {
+      getHapticsEnabled: () => settings.hapticsEnabled,
+      onPlayerNameChanged: () => {
+        refreshCompleteSpotlight();
+        sheets.refreshAll();
+      },
+      onVisibilityChanged: () => {
+        sheets.syncGalleryTopFab();
+        syncUpdateBanner();
+        wakeRenderer();
+      },
+    });
+
+    const sheets = new MenuSheetsController(gallery, levelsCatalog, soundscape, leaderboard, {
       getHapticsEnabled: () => settings.hapticsEnabled,
       onSelectCampaignTheme: (themeId) => {
         sim.setTheme(themeId);
@@ -263,6 +314,9 @@ async function bootstrap(): Promise<void> {
         setScreen('playing');
         updateHud(sim.readState(getAspect()));
         wakeRenderer();
+      },
+      onOpenLeaderboard: (req) => {
+        leaderboardSheet.open(req);
       },
     });
 
@@ -502,7 +556,7 @@ async function bootstrap(): Promise<void> {
           updateBannerDismissed = false;
           void updateMgr.checkForUpdate();
           const stitches = sim.readHoopPreviewStitches();
-          gallery.recordCompletion(snap.mode, snap.levelIndex, snap.score, snap.stars, snap.maxStreak, {
+          const completionRes = gallery.recordCompletion(snap.mode, snap.levelIndex, snap.score, snap.stars, snap.maxStreak, {
             seed: snap.seed,
             theme: snap.themeIndex,
             difficulty: snap.seedDifficulty,
@@ -514,6 +568,54 @@ async function bootstrap(): Promise<void> {
             pearls: snap.totalPearls,
             stitches,
           });
+          const directPct =
+            snap.totalPearls > 0 ? Math.min(100, Math.round((snap.directCount / snap.totalPearls) * 100)) : 100;
+          const rankedScore =
+            completionRes.previousBestScore !== null
+              ? Math.max(snap.score, completionRes.previousBestScore)
+              : snap.score;
+
+          if (snap.mode === 'curated') {
+            const lvl = sheets.findCatalogLevel(snap.levelIndex);
+            const ch = sheets.getCampaignById(lvl.chapter);
+            const posInCamp = Math.max(0, ch.levelIds.indexOf(lvl.id));
+            lastCompleteLeaderboardReq = {
+              meta: buildCuratedBoardMeta(lvl, ch.name, posInCamp, getLevelTierLabel(lvl)),
+              userRun: {
+                score: rankedScore,
+                stars: snap.stars,
+                maxStreak: snap.maxStreak,
+                cleanPct: directPct,
+                previousBestScore: completionRes.previousBestScore,
+              },
+            };
+          } else if (snap.mode === 'daily') {
+            const today = getTodayDateKey();
+            const dateKey = snap.seed > 10000000 ? snap.seed : today.keyNum;
+            const dateLabel = formatDateKeyLabel(dateKey);
+            const theme = VISUAL_THEMES[snap.themeIndex] ?? getDailyThemeForDateKey(dateKey);
+            lastCompleteLeaderboardReq = {
+              meta: buildDailyBoardMeta(
+                dateKey,
+                dateLabel,
+                theme.id,
+                theme.name,
+                snap.totalPearls,
+                `${snap.gridCols}×${snap.gridRows}`,
+              ),
+              userRun: {
+                score: rankedScore,
+                stars: snap.stars,
+                maxStreak: snap.maxStreak,
+                cleanPct: directPct,
+                previousBestScore: completionRes.previousBestScore,
+              },
+            };
+          } else {
+            lastCompleteLeaderboardReq = null;
+          }
+          lastRenderedCompleteRankKey = '';
+
           if (coach.isTutorialActive() && snap.mode === 'curated' && snap.levelIndex === 0) {
             gallery.markOnboardingCompleted();
           }
@@ -633,6 +735,16 @@ async function bootstrap(): Promise<void> {
           const isTutorialComplete = coach.isTutorialActive() && snap.mode === 'curated' && snap.levelIndex === 0;
           completeTutorialGuide?.classList.toggle('hidden', !isTutorialComplete);
           completeMenuBtn?.classList.remove('hidden');
+
+          const rankRenderKey = `${recordedCompleteKey}:${isTutorialComplete ? 'tut' : 'std'}:${gallery.getPlayerName()}`;
+          if (rankRenderKey !== lastRenderedCompleteRankKey) {
+            lastRenderedCompleteRankKey = rankRenderKey;
+            if (isTutorialComplete || !lastCompleteLeaderboardReq) {
+              renderCompleteRankSpotlight(null, completeRankEls);
+            } else {
+              refreshCompleteSpotlight();
+            }
+          }
 
           const curCh = sheets.getCampaignById(snap.chapterIndex);
           const posInCamp = curCh ? curCh.levelIds.indexOf(snap.levelIndex) : -1;
@@ -865,6 +977,45 @@ async function bootstrap(): Promise<void> {
         wakeRenderer();
       });
     }
+
+    dailyLibRanksBtn?.addEventListener('click', () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      const today = getTodayDateKey();
+      const dailyTheme = getDailyThemeForDateKey(today.keyNum);
+      const todayRec = gallery.getDailyHistory().find((d) => d.dateKey === today.keyNum) ?? null;
+      leaderboardSheet.open({
+        meta: buildDailyBoardMeta(
+          today.keyNum,
+          today.label,
+          dailyTheme.id,
+          dailyTheme.name,
+          todayRec?.pearls ?? 32,
+          todayRec?.grid ?? '6×6',
+        ),
+        userRun: todayRec
+          ? { score: todayRec.bestScore, stars: todayRec.bestStars, maxStreak: todayRec.bestMaxStreak }
+          : null,
+        onPlayLevel: () => {
+          prepareRunStart(false);
+          sim.loadDaily(today.keyNum);
+          sheets.closeAll();
+          setScreen('playing');
+          updateHud(sim.readState(getAspect()));
+          wakeRenderer();
+        },
+      });
+    });
+
+    completeRankEls.expandBtn?.addEventListener('click', () => {
+      if (!lastCompleteLeaderboardReq) return;
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      leaderboardSheet.open({
+        meta: lastCompleteLeaderboardReq.meta,
+        userRun: lastCompleteLeaderboardReq.userRun,
+      });
+    });
 
     dailyLibPlayTodayBtn?.addEventListener('click', () => {
       soundscape.unlock();
@@ -1111,6 +1262,8 @@ async function bootstrap(): Promise<void> {
       },
       clearRunTracking: () => {
         recordedCompleteKey = '';
+        lastCompleteLeaderboardReq = null;
+        lastRenderedCompleteRankKey = '';
         displayedScore = 0;
         lastPoppedScore = 0;
       },
@@ -1123,6 +1276,54 @@ async function bootstrap(): Promise<void> {
       startFirstLoadIntro,
       finishIntroIntoTutorial,
       openSettings,
+      openLevelLeaderboard: (levelId?: number) => {
+        if (typeof levelId === 'number') {
+          const lvl = sheets.findCatalogLevel(levelId);
+          const ch = sheets.getCampaignById(lvl.chapter);
+          const posInCamp = Math.max(0, ch.levelIds.indexOf(lvl.id));
+          const done = gallery.getSnapshot().completedCurated[lvl.id];
+          leaderboardSheet.open({
+            meta: buildCuratedBoardMeta(lvl, ch.name, posInCamp, getLevelTierLabel(lvl)),
+            userRun: done
+              ? { score: done.bestScore, stars: done.bestStars, maxStreak: done.bestMaxStreak }
+              : null,
+            onPlayLevel: () => {
+              prepareRunStart(false);
+              loadCatalogLevelById(lvl.id);
+              sheets.closeAll();
+              setScreen('playing');
+              updateHud(sim.readState(getAspect()));
+              wakeRenderer();
+            },
+          });
+          return;
+        }
+        if (lastCompleteLeaderboardReq) {
+          leaderboardSheet.open({
+            meta: lastCompleteLeaderboardReq.meta,
+            userRun: lastCompleteLeaderboardReq.userRun,
+          });
+          return;
+        }
+        const snap = sim.readState(getAspect());
+        const lvl = sheets.findCatalogLevel(snap.levelIndex);
+        const ch = sheets.getCampaignById(lvl.chapter);
+        const posInCamp = Math.max(0, ch.levelIds.indexOf(lvl.id));
+        const done = gallery.getSnapshot().completedCurated[lvl.id];
+        leaderboardSheet.open({
+          meta: buildCuratedBoardMeta(lvl, ch.name, posInCamp, getLevelTierLabel(lvl)),
+          userRun: done
+            ? { score: done.bestScore, stars: done.bestStars, maxStreak: done.bestMaxStreak }
+            : null,
+        });
+      },
+      setPlayerName: (name: string) => {
+        const clean = gallery.setPlayerName(name);
+        leaderboardSheet.rerender();
+        refreshCompleteSpotlight();
+        sheets.refreshAll();
+        return clean;
+      },
       syncUpdateBanner,
     });
 
