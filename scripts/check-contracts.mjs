@@ -221,6 +221,39 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
       `Catalog parity: src/wasmBridge.ts CHAPTERS counts (${chapterCountMatches.join('+')}=${tsChapterSum}) != Go total (${expectedTotal}).`,
     );
   }
+
+  // -------------------------------------------------------------------------
+  // 7. Cloudflare Leaderboard API Contract & Bounds Parity Guard
+  // -------------------------------------------------------------------------
+  const clientCf = readText('src/leaderboardCloudflare.ts');
+  const workerSrc = readText('workers/leaderboard/src/index.ts');
+  const seedBounds = readText('workers/leaderboard/seed-bounds.sql');
+  const requiredRoutes = [
+    '/api/auth/anon',
+    '/api/auth/sync-code',
+    '/api/auth/link',
+    '/api/me/profile',
+    '/api/me/ranks',
+    '/api/boards/',
+    '/api/scores',
+  ];
+  for (const route of requiredRoutes) {
+    if (!clientCf.includes(route)) {
+      errors.push(`API contract: client src/leaderboardCloudflare.ts missing expected route "${route}".`);
+    }
+    if (!workerSrc.includes(route)) {
+      errors.push(`API contract: Worker workers/leaderboard/src/index.ts missing handler for "${route}".`);
+    }
+  }
+  if (!workerSrc.includes('/api/health')) {
+    errors.push('API contract: Worker workers/leaderboard/src/index.ts missing /api/health probe.');
+  }
+  const boundRows = seedBounds.match(/^INSERT OR REPLACE INTO level_bounds /gm) ?? [];
+  if (boundRows.length !== expectedTotal) {
+    errors.push(
+      `Backend bounds parity: workers/leaderboard/seed-bounds.sql has ${boundRows.length} rows != Go total (${expectedTotal}). Re-run "pnpm lb:export-sql".`,
+    );
+  }
 }
 
 if (errors.length > 0) {
@@ -231,4 +264,4 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log('✓ Contract guard passed (Go/TS/WGSL ABI parity, WGSL keywords, linear PBR, zero-spoiler, clean CSS, PWA subpath & 220-level catalog parity)');
+console.log('✓ Contract guard passed (Go/TS/WGSL ABI parity, WGSL keywords, linear PBR, zero-spoiler, clean CSS, PWA subpath, 220-level catalog & Cloudflare API parity)');

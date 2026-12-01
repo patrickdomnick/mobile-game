@@ -90,8 +90,9 @@ Keep `window.__GAME_TEST__` intact and backward-compatible (see `docs/specs/02-v
 - **Fast Local Iteration vs. Push for Real E2E Releases**:
   - **Active Agentic Iteration (fast loop)**: Iterate locally (`pnpm dev` / `pnpm verify`) and commit completed milestones to local `main`. Do **not** push to `origin/main` on every rapid tweak.
   - **Milestone Releases / Real iPhone E2E Checks**: Push `main` (`git push origin main`) when ready for a release or to test live on a real iPhone 16 over HTTPS.
-- **Automated HTTPS Deployment (GitHub Pages)**:
-  - Pushing to `main` (or triggering `workflow_dispatch`) runs `.github/workflows/deploy-pages.yml`, which runs Go tests, compiles TinyGo WASM, builds the Vite bundle, and publishes the installable HTTPS PWA to **`https://patrickdomnick.github.io/mobile-game/`**.
+- **Automated HTTPS Deployment (GitHub Pages & Cloudflare Worker)**:
+  - Pushing to `main` (or triggering `workflow_dispatch`) runs `.github/workflows/deploy-pages.yml` (publishing the PWA to **`https://patrickdomnick.github.io/mobile-game/`**) and, when `workers/leaderboard/**` or `public/levels.json` changes, runs `.github/workflows/deploy-worker.yml` (running Worker SQLite integration tests, applying numbered D1 migrations, syncing `seed-bounds.sql`, deploying the Cloudflare Worker, and smoke-testing `/api/health`).
+  - Whenever curated levels change, run `pnpm lb:export-sql` so `workers/leaderboard/seed-bounds.sql` stays in exact parity with `public/levels.json` (enforced by Check #7 in `pnpm check:contracts`).
   - **Subpath Portability Invariant**: Keep `vite.config.ts` at `base: './'` and all runtime asset/PWA URLs relative (`./game.wasm`, `./manifest.webmanifest`, `./sw.js`, `./apple-touch-icon.png`) so the exact same build works both locally (`http://localhost:4173/`) and on GitHub Pages (`/mobile-game/`).
 - **Hygiene**:
   - Do not commit `node_modules/`, `dist/`, `test-results/`, or generated `public/game.wasm` (WASM is built deterministically by `pnpm build:wasm`).

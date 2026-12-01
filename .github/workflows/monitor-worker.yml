@@ -1,0 +1,27 @@
+name: Monitor Leaderboard Worker Health
+
+on:
+  schedule:
+    # Probe every 6 hours ($0/mo — triggers GitHub email alert automatically if Worker or D1 fails)
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health-check:
+    name: Probe Cloudflare Worker & D1 Health
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe /api/health
+        env:
+          API_URL: ${{ vars.LEADERBOARD_API_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "::notice::LEADERBOARD_API_URL repo variable not set yet — skipping live health probe."
+            exit 0
+          fi
+          BODY=$(curl -sf --max-time 10 "${API_URL%/}/api/health")
+          echo "Live health response: $BODY"
+          echo "$BODY" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (!d.ok || d.db !== 'ok' || d.boundsCount < 220) { console.error('Unhealthy:', d); process.exit(1); }"

@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import worker from '../../workers/leaderboard/src/index.ts';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const MIGRATION_0001 = fs.readFileSync(
+  path.join(ROOT, 'workers/leaderboard/migrations/0001_initial.sql'),
+  'utf8',
+);
+const SEED_BOUNDS = fs.readFileSync(path.join(ROOT, 'workers/leaderboard/seed-bounds.sql'), 'utf8');
+
+/** Minimal Cloudflare D1 adapter backed by Node 22 built-in SQLite for real SQL integration testing. */
+function createSqliteD1() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec(MIGRATION_0001);
+  db.exec(SEED_BOUNDS);
+
+  const makeStmt = (sql, params = []) => ({
+    sql,
+    params,
+    bind(...args) {
+      return makeStmt(sql, args);
+    },
+    async first() {
+      const row = db.prepare(sql).get(...params);
+      return row ?? null;
+    },
+    async all() {
+      const results = db.prepare(sql).all(...params);
+      return { results };
+    },
+    async run() {
+      const res = db.prepare(sql).run(...params);
+      return { success: true, meta: { changes: res.changes } };
+    },
+  });
+
+  const d1 = {
+    prepare(sql) {
+      return makeStmt(sql);
+    },
+    async batch(stmts) {
+      db.exec('BEGIN');
+      try {
+        const out = [];
+        for (const s of stmts) {
+          out.push(await s.run());
+        }
+        db.exec('COMMIT');
+        return out;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    },
+  };
+
+  return { db, d1 };
+}
+
+async function reqJson(env, method, pathStr, { token, body } = {}) {
+  const headers = { Origin: 'https://patrickdomnick.github.io' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const req = new Request(`https://lb.example.test${pathStr}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const res = await worker.fetch(req, env);
+  const data = await res.json();
+  return { status: res.status, headers: res.headers, data };
+}
+
+test('Cloudflare Worker API executes end-to-end against real SQLite D1: health, auth, anti-cheat bounds, rate limit, rankings & Sync Code linking', async () => {
+  const { db, d1 } = createSqliteD1();
+  const env = {
+    DB: d1,
+    ALLOWED_ORIGINS: 'https://patrickdomnick.github.io,http://localhost:5173',
+  };
+
+  // 1. Deep /api/health probe verifies D1 + all 220 level bounds + X-API-Version
+  const health = await reqJson(env, 'GET', '/api/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get('X-API-Version'), '1');
+  assert.equal(health.data.ok, true);
+  assert.equal(health.data.db, 'ok');
+  assert.equal(health.data.apiVersion, 1);
+  assert.equal(health.data.boundsCount, 220);
+
+  // 2. Anonymous auth registers user and stores ONLY SHA-256 hash of token (never plaintext!)
+  const authA = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: { displayName: 'Patrick', avatarColor: '#e8245a', platform: 'ios-pwa' },
+  });
+  assert.equal(authA.status, 201);
+  assert.ok(authA.data.token.length === 64);
+  const storedTokenRow = db.prepare(`SELECT token_hash FROM device_tokens WHERE user_id = ?1`).get(authA.data.userId);
+  assert.ok(storedTokenRow && storedTokenRow.token_hash !== authA.data.token, 'plaintext token must NEVER be stored in D1');
+
+  const authB = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: { displayName: 'Aurelia', avatarColor: '#1fd1eb', platform: 'desktop-pwa' },
+  });
+  assert.equal(authB.status, 201);
+
+  // 3. Anti-cheat Tier 1 guard rejects tampered score > max_score and implausible speed
+  const cheatScore = await reqJson(env, 'POST', '/api/scores', {
+    token: authA.data.token,
+    body: { boardKey: 'curated:0', score: 999_999, stars: 3, maxStreak: 12, cleanPct: 100, durationMs: 25_000 },
+  });
+  assert.equal(cheatScore.status, 400);
+  assert.equal(cheatScore.data.error, 'score_out_of_bounds');
+
+  const tooFast = await reqJson(env, 'POST', '/api/scores', {
+    token: authA.data.token,
+    body: { boardKey: 'curated:0', score: 12_000, stars: 3, maxStreak: 12, cleanPct: 100, durationMs: 400 },
+  });
+  assert.equal(tooFast.status, 400);
+  assert.equal(tooFast.data.error, 'implausible_duration');
+
+  // 4. Valid submissions, rate limit enforcement, and monotonic PB preservation
+  const subA = await reqJson(env, 'POST', '/api/scores', {
+    token: authA.data.token,
+    body: { boardKey: 'curated:0', score: 13_400, stars: 3, maxStreak: 12, cleanPct: 96, durationMs: 18_000 },
+  });
+  assert.equal(subA.status, 200);
+  assert.equal(subA.data.userEntry.rank, 1);
+  assert.equal(subA.data.totalPlayers, 1);
+
+  // Immediate rapid resubmit triggers 429 rate_limited
+  const spam = await reqJson(env, 'POST', '/api/scores', {
+    token: authA.data.token,
+    body: { boardKey: 'curated:0', score: 14_000, stars: 3, maxStreak: 12, cleanPct: 100, durationMs: 18_000 },
+  });
+  assert.equal(spam.status, 429);
+  assert.equal(spam.data.error, 'rate_limited');
+
+  // Advance last_submit_ms in SQLite to simulate 5s elapsed, then submit LOWER score -> PB must NOT downgrade!
+  db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(authA.data.userId);
+  const lowerResub = await reqJson(env, 'POST', '/api/scores', {
+    token: authA.data.token,
+    body: { boardKey: 'curated:0', score: 9_100, stars: 1, maxStreak: 5, cleanPct: 70, durationMs: 18_000 },
+  });
+  assert.equal(lowerResub.status, 200);
+  assert.equal(lowerResub.data.userEntry.score, 13_400, 'monotonic PB upsert must never downgrade a player PB');
+
+  // Player B beats Player A -> Player B takes #1 and sees Player A as rivalBelow
+  const subB = await reqJson(env, 'POST', '/api/scores', {
+    token: authB.data.token,
+    body: { boardKey: 'curated:0', score: 14_200, stars: 3, maxStreak: 14, cleanPct: 100, durationMs: 19_000 },
+  });
+  assert.equal(subB.status, 200);
+  assert.equal(subB.data.userEntry.rank, 1);
+  assert.equal(subB.data.rivalBelow.playerName, 'Patrick');
+  assert.equal(subB.data.totalPlayers, 2);
+
+  // 5. Batch /api/me/ranks returns Player A as #2 of 2 cleanly in 1 query
+  const ranksA = await reqJson(env, 'GET', '/api/me/ranks', { token: authA.data.token });
+  assert.equal(ranksA.status, 200);
+  assert.equal(ranksA.data.summaries['curated:0'].rank, 2);
+  assert.equal(ranksA.data.summaries['curated:0'].totalPlayers, 2);
+
+  // 6. Display name sanitization via PATCH /api/me/profile reflects immediately on board queries
+  const patchName = await reqJson(env, 'PATCH', '/api/me/profile', {
+    token: authA.data.token,
+    body: { displayName: '  <b>Pat_iPhone</b>  ' },
+  });
+  assert.equal(patchName.status, 200);
+  assert.equal(patchName.data.displayName, 'b Pat_iPhone /b');
+
+  // 7. Safari-native 8-char Sync Code linking merges higher local PBs and rejects single-use replay!
+  const codeRes = await reqJson(env, 'POST', '/api/auth/sync-code', { token: authA.data.token });
+  assert.equal(codeRes.status, 200);
+  assert.match(codeRes.data.code, /^PL-[A-Z2-9]{4}-[A-Z2-9]{2}$/);
+
+  const linkRes = await reqJson(env, 'POST', '/api/auth/link', {
+    body: {
+      code: codeRes.data.code,
+      platform: 'desktop-pwa',
+      localScores: [{ boardKey: 'curated:0', score: 14_500, stars: 3, maxStreak: 14, cleanPct: 100 }],
+    },
+  });
+  assert.equal(linkRes.status, 200);
+  assert.equal(linkRes.data.userId, authA.data.userId);
+  assert.equal(linkRes.data.linkedDevices, 2);
+
+  // Linked device's higher local PB (14,500) merged and took #1 on curated:0!
+  const boardAfterLink = await reqJson(env, 'GET', '/api/boards/curated:0', { token: linkRes.data.token });
+  assert.equal(boardAfterLink.status, 200);
+  assert.equal(boardAfterLink.data.userEntry.rank, 1);
+  assert.equal(boardAfterLink.data.userEntry.score, 14_500);
+
+  // Reusing the same single-use Sync Code must fail with 400!
+  const replayLink = await reqJson(env, 'POST', '/api/auth/link', {
+    body: { code: codeRes.data.code, platform: 'android-pwa' },
+  });
+  assert.equal(replayLink.status, 400);
+  assert.equal(replayLink.data.error, 'code_invalid_or_expired');
+
+  db.close();
+});

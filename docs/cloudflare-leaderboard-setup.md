@@ -1,26 +1,22 @@
-# Pearl Loom — Cloudflare Workers + D1 Live Leaderboard Setup
+# Pearl Loom — Cloudflare Workers + D1 Backend Operations & Setup Guide
 
-Run a real, cross-platform global leaderboard (iPhone, iPad, Android & Desktop PWAs) on **Cloudflare Free Tier (\$0/month, never auto-pauses)**.
+Run, deploy, update, and monitor a **\$0/month cross-platform global leaderboard** (iPhone, iPad, Android & Desktop PWAs) on **Cloudflare Workers + D1 (Edge SQLite)** — fully integrated with our `main`-branch GitHub Actions workflow.
 
 ---
 
-## 1. Test Locally With Realistic Mock Scores (2 Minutes)
+## 1. Local Full-Stack Development (Mock Scores + Real SQLite D1)
+
+Run the live Worker locally on `http://localhost:8787` alongside `pnpm dev` (`http://localhost:5173`):
 
 ```bash
-# Generate fresh level physics bounds + local mock scores from public/levels.json
-node scripts/export-leaderboard-sql.mjs
+# Install Worker deps once
+pnpm --dir workers/leaderboard install
 
-# Install Wrangler & initialize local SQLite D1 database with mock players
-cd workers/leaderboard
-pnpm install
-pnpm run db:local:init
-pnpm run db:local:mock
-
-# Start the local Worker API at http://localhost:8787
-pnpm run dev
+# Apply numbered D1 migrations + 220 level bounds + 2,048 realistic mock scores + start Worker
+pnpm lb:dev
 ```
 
-Point `public/config.json` to your local Worker to test live sync, offline outbox, and dead-server resilience:
+To point your local PWA at your local Worker, temporarily set `public/config.json`:
 ```json
 "leaderboard": {
   "mode": "cloudflare",
@@ -28,35 +24,35 @@ Point `public/config.json` to your local Worker to test live sync, offline outbo
   "requestTimeoutMs": 3500
 }
 ```
-> **Dead-server test**: Stop `pnpm run dev` (`Ctrl+C`) while playing! Pearl Loom will continue smoothly with zero errors, save scores to your local Offline Outbox, and sync automatically the moment you start the Worker again.
+> **Dead-server test**: Stop `pnpm lb:dev` (`Ctrl+C`) while playing! Pearl Loom keeps working with zero errors, queues scores in your local Offline Outbox, and auto-flushes the moment the Worker comes back online.
 
 ---
 
-## 2. Deploy Live to Cloudflare (\$0/month Forever)
+## 2. One-Time Production Setup (3 Minutes, \$0/Month)
 
+### Step A — Provision Cloudflare D1 Database
 ```bash
 cd workers/leaderboard
-
-# 1. Authenticate with your Cloudflare account
 npx wrangler login
-
-# 2. Create the production D1 database
 npx wrangler d1 create pearl-loom-lb
 ```
-
-Copy the returned `database_id` into `workers/leaderboard/wrangler.toml`, then initialize production tables (clean — no mock bots!) and deploy:
-
+Copy the returned `database_id` into `workers/leaderboard/wrangler.toml`, commit it to `main`, and run your first deploy:
 ```bash
-# 3. Apply schema + exact 220-level anti-cheat score bounds to production D1
-pnpm run db:remote:init
-
-# 4. Deploy the Worker globally to Cloudflare Edge
-pnpm run deploy
+pnpm lb:deploy
 ```
+Wrangler prints your live edge URL, e.g. `https://pearl-loom-leaderboard.<your-subdomain>.workers.dev`.
 
-Wrangler outputs your live URL (e.g. `https://pearl-loom-leaderboard.<your-subdomain>.workers.dev`).
+### Step B — Enable Automatic GitHub Actions Deploys & 6-Hour Monitoring
+In GitHub → **Repository Settings → Secrets and variables → Actions**:
+1. Create a scoped Cloudflare API Token (`Account → D1: Edit` + `Account → Workers Scripts: Edit`).
+2. Add **Repository Secrets**:
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+3. Add **Repository Variable**:
+   - `LEADERBOARD_API_URL` = `https://pearl-loom-leaderboard.<your-subdomain>.workers.dev`
 
-Finally, update `public/config.json` in the repo root and push to `main`:
+### Step C — Activate Live Mode on Your PWA
+Update `public/config.json` and push to `main`:
 ```json
 "leaderboard": {
   "mode": "cloudflare",
@@ -64,15 +60,37 @@ Finally, update `public/config.json` in the repo root and push to `main`:
   "requestTimeoutMs": 3500
 }
 ```
-
-*(Note: Keep `"mode": "mock"` locally if you want deterministic offline preview rankings without running a Worker.)*
+*(Until those secrets are set, `.github/workflows/deploy-worker.yml` and `.github/workflows/monitor-worker.yml` skip remote steps cleanly so CI stays 100% green!)*
 
 ---
 
-## 3. Cross-Device Sync (iPhone + iPad + Android + PC)
+## 3. Day-to-Day Backend Updates (Matches Our Solo `main` Workflow)
 
-1. Play immediately on any device — an anonymous cryptographic profile is created automatically (zero login wall).
-2. To link a second device (e.g. link your PC or Android tablet to your iPhone standalone PWA):
-   - **Device A**: Open **Settings → Player & Cross-Device Sync** → tap **Generate Sync Code** (valid 15 minutes, single-use).
-   - **Device B**: Open **Settings → Player & Cross-Device Sync** → enter the code (e.g. `PL-7K4M-9X`) → tap **Link**.
-   - Both devices now share one leaderboard identity, and any higher local scores merge automatically!
+- **Adding / Editing Levels**:
+  1. Re-export `public/levels.json` and run `pnpm lb:export-sql` to regenerate `seed-bounds.sql` & `seed-mock.sql`.
+  2. Run `pnpm verify` — **Check #7** in `scripts/check-contracts.mjs` blocks commits if `seed-bounds.sql` or API routes ever drift out of sync!
+  3. Commit & push to `main` → `.github/workflows/deploy-worker.yml` automatically runs Worker tests, syncs bounds, deploys the Worker (`~25s`), and smoke-tests `/api/health` before GitHub Pages finishes building (`~60s`).
+- **Schema Changes (Zero-Downtime Expand-and-Contract)**:
+  1. Never edit an already-applied migration (`migrations/0001_initial.sql`).
+  2. Add a new numbered migration (e.g. `workers/leaderboard/migrations/0002_add_field.sql`) using additive columns with `DEFAULT` values so installed iPhone PWAs on older bundles keep working seamlessly.
+  3. Push to `main` → `wrangler d1 migrations apply pearl-loom-lb --remote` applies only pending migrations idempotently!
+
+---
+
+## 4. Monitoring, Live Logs & Emergency Recovery
+
+- **Live Production Log Tail**:
+  ```bash
+  pnpm lb:tail
+  ```
+  Structured PII-free JSON telemetry (`score_rejected`, `rate_limited`, `health_db_error`, `internal_error` — zero bearer tokens logged) is also searchable in **Cloudflare Dashboard → Workers & Pages → Logs** (`[observability] enabled = true`).
+- **Automated Uptime Alerts**: `.github/workflows/monitor-worker.yml` probes `GET /api/health` every 6 hours verifying `ok === true && db === "ok" && boundsCount >= 220` and emails you automatically via GitHub if unhealthy.
+- **5-Second Worker Rollback**:
+  ```bash
+  pnpm --dir workers/leaderboard run rollback
+  ```
+- **7-Day Free Point-in-Time DB Recovery (D1 Time Travel)**:
+  ```bash
+  npx wrangler d1 time-travel restore pearl-loom-lb --timestamp=2026-12-01T10:00:00Z
+  ```
+- **Instant App Kill-Switch**: Flip `"mode": "mock"` in `public/config.json` (fetched dynamically with `no-cache`) to immediately switch all PWAs off the live backend without rebuilding WASM.

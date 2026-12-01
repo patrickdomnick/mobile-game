@@ -21,11 +21,17 @@ interface ScoreRow {
   updated_at: number;
 }
 
+const API_VERSION = 1;
 const BOARD_KEY_RE = /^(?:curated:(?:[0-9]|[1-9][0-9]|1[0-9]{2}|2[0-1][0-9])|daily:20[2-9][0-9](?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const SYNC_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Excludes ambiguous 0/O/1/I
 const SYNC_CODE_TTL_MS = 15 * 60 * 1000;
 const RATE_LIMIT_MS = 2_500;
+
+/** Emits compact PII-free structured JSON telemetry visible in Cloudflare Workers Logs / `wrangler tail`. */
+function logEvent(event: string, fields: Record<string, string | number | boolean | null> = {}): void {
+  console.log(JSON.stringify({ service: 'pearl-loom-leaderboard', apiVersion: API_VERSION, event, ...fields }));
+}
 
 function sanitizeDisplayName(raw: unknown): string {
   if (typeof raw !== 'string') return 'You';
@@ -100,7 +106,7 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Version',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -112,6 +118,7 @@ function json(request: Request, env: Env, data: unknown, status = 200): Response
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      'X-API-Version': String(API_VERSION),
       ...corsHeaders(request, env),
     },
   });
@@ -301,9 +308,27 @@ export default {
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
     try {
-      // 1. Liveness health probe
+      // 1. Deep liveness & D1 health probe
       if (request.method === 'GET' && path === '/api/health') {
-        return json(request, env, { ok: true, service: 'pearl-loom-leaderboard', ts: Date.now() });
+        try {
+          const row = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM level_bounds`).first<{ cnt: number }>();
+          return json(request, env, {
+            ok: true,
+            db: 'ok',
+            apiVersion: API_VERSION,
+            boundsCount: Number(row?.cnt ?? 0),
+            service: 'pearl-loom-leaderboard',
+            ts: Date.now(),
+          });
+        } catch {
+          logEvent('health_db_error');
+          return json(
+            request,
+            env,
+            { ok: false, db: 'error', apiVersion: API_VERSION, service: 'pearl-loom-leaderboard', ts: Date.now() },
+            503,
+          );
+        }
       }
 
       // 2. Zero-friction Anonymous Device Registration
@@ -531,6 +556,7 @@ export default {
 
         const now = Date.now();
         if (now - user.lastSubmitMs < RATE_LIMIT_MS) {
+          logEvent('rate_limited', { boardKey: 'unknown' });
           return json(request, env, { error: 'rate_limited', retryAfterMs: RATE_LIMIT_MS }, 429);
         }
 
@@ -547,6 +573,7 @@ export default {
 
         const boardKey = typeof body.boardKey === 'string' ? body.boardKey : '';
         if (!BOARD_KEY_RE.test(boardKey)) {
+          logEvent('score_rejected', { reason: 'invalid_board_key' });
           return json(request, env, { error: 'invalid_board_key' }, 400);
         }
 
@@ -559,19 +586,24 @@ export default {
 
         // Tier 1 Physics & Plausibility Guard
         if (!Number.isFinite(score) || score <= 0 || score > bounds.maxScore) {
+          logEvent('score_rejected', { reason: 'score_out_of_bounds', boardKey, score, maxAllowed: bounds.maxScore });
           return json(request, env, { error: 'score_out_of_bounds', maxAllowed: bounds.maxScore }, 400);
         }
         if (stars < 1 || stars > 3) {
+          logEvent('score_rejected', { reason: 'invalid_stars', boardKey, stars });
           return json(request, env, { error: 'invalid_stars' }, 400);
         }
         if (maxStreak < 1 || maxStreak > bounds.pearls + 4) {
+          logEvent('score_rejected', { reason: 'invalid_streak', boardKey, maxStreak });
           return json(request, env, { error: 'invalid_streak' }, 400);
         }
         if (cleanPct < 0 || cleanPct > 100) {
+          logEvent('score_rejected', { reason: 'invalid_clean_pct', boardKey, cleanPct });
           return json(request, env, { error: 'invalid_clean_pct' }, 400);
         }
         const minDurationMs = Math.max(1_500, bounds.pearls * 140);
         if (!Number.isFinite(durationMs) || durationMs < minDurationMs) {
+          logEvent('score_rejected', { reason: 'implausible_duration', boardKey, durationMs, minDurationMs });
           return json(request, env, { error: 'implausible_duration' }, 400);
         }
 
@@ -629,7 +661,7 @@ export default {
 
       return json(request, env, { error: 'not_found' }, 404);
     } catch (err) {
-      console.error('[leaderboard-worker]', err);
+      logEvent('internal_error', { path, message: err instanceof Error ? err.message : 'unknown' });
       return json(request, env, { error: 'internal_error' }, 500);
     }
   },
