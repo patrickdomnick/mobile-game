@@ -737,5 +737,62 @@ test('inspect-leaderboard.mjs enforces strict SELECT-only SQL guard and parses .
   assert.equal(parsed.LEADERBOARD_API_URL, 'https://example.workers.dev');
 });
 
+test('classify-dependabot-pr.mjs auto-merges minor/patch/grouped/security updates and holds major or unknown bumps', async () => {
+  const { classifyDependabotPr } = await import('../../scripts/classify-dependabot-pr.mjs');
+
+  // 1. Single patch/minor bump -> allow auto-merge
+  assert.equal(
+    classifyDependabotPr({ title: 'chore(deps): bump vite from 8.3.8 to 8.4.1', body: '', labels: ['dependencies'] })
+      .allowAutoMerge,
+    true,
+  );
+
+  // 2. Grouped minor-and-patch table -> allow auto-merge
+  const groupedMinor = classifyDependabotPr({
+    title: 'chore(deps): bump the root-minor-and-patch group with 2 updates',
+    body: '| Package | From | To |\n| --- | --- | --- |\n| [vite](https://github.com/vitejs/vite) | `8.3.8` | `8.4.0` |\n| [typescript](https://github.com/microsoft/TypeScript) | `7.0.2` | `7.0.5` |',
+    labels: ['dependencies'],
+  });
+  assert.equal(groupedMinor.allowAutoMerge, true);
+  assert.equal(groupedMinor.reason, 'minor_or_patch');
+
+  // 3. Major npm bump -> hold for 1-click review
+  const majorVite = classifyDependabotPr({
+    title: 'chore(deps): bump vite from 8.3.8 to 9.0.0',
+    body: '',
+    labels: ['dependencies'],
+  });
+  assert.equal(majorVite.allowAutoMerge, false);
+  assert.equal(majorVite.reason, 'major_version_bump');
+  assert.deepEqual(majorVite.majorBumps, ['8.3.8 -> 9.0.0']);
+
+  // 4. Major GitHub Actions bump (v4 -> v5) -> hold
+  const majorAction = classifyDependabotPr({
+    title: 'chore(ci): bump actions/checkout from 4 to 5',
+    body: 'Bumps actions/checkout from 4 to 5.',
+    labels: ['dependencies', 'ci'],
+  });
+  assert.equal(majorAction.allowAutoMerge, false);
+  assert.equal(majorAction.reason, 'major_version_bump');
+
+  // 5. Security vulnerability PR -> allow auto-merge even across major bump
+  const securityPr = classifyDependabotPr({
+    title: 'chore(deps): bump example from 1.0.0 to 2.0.0',
+    body: 'Fixes a security vulnerability (CVE-2026-12345).',
+    labels: ['dependencies', 'security'],
+  });
+  assert.equal(securityPr.allowAutoMerge, true);
+  assert.equal(securityPr.reason, 'security_update');
+
+  // 6. Unrecognized version format -> fail closed!
+  const unknownPr = classifyDependabotPr({
+    title: 'chore(deps): update dependencies',
+    body: 'No version numbers here.',
+    labels: ['dependencies'],
+  });
+  assert.equal(unknownPr.allowAutoMerge, false);
+  assert.equal(unknownPr.reason, 'unrecognized_version_format');
+});
+
 
 

@@ -1,0 +1,74 @@
+# Pearl Loom — Safe, Grouped, Cooldown-Protected Dependabot Configuration
+# Keeps root pnpm, Cloudflare Worker pnpm, and GitHub Actions up to date automatically.
+# Note: sim/go.mod uses 100% pure Go stdlib (0 external modules), so no gomod ecosystem is needed.
+version: 2
+updates:
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '06:00'
+      timezone: 'UTC'
+    cooldown:
+      # Wait 7 days after release to neutralize freshly published malicious npm packages
+      # (GitHub security alerts automatically bypass cooldown so CVEs patch immediately).
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels:
+      - 'dependencies'
+    commit-message:
+      prefix: 'chore(deps)'
+    groups:
+      root-minor-and-patch:
+        patterns:
+          - '*'
+        update-types:
+          - 'minor'
+          - 'patch'
+
+  - package-ecosystem: 'npm'
+    directory: '/workers/leaderboard'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '06:00'
+      timezone: 'UTC'
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels:
+      - 'dependencies'
+      - 'worker'
+    commit-message:
+      prefix: 'chore(worker-deps)'
+    groups:
+      worker-minor-and-patch:
+        patterns:
+          - '*'
+        update-types:
+          - 'minor'
+          - 'patch'
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '06:00'
+      timezone: 'UTC'
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels:
+      - 'dependencies'
+      - 'ci'
+    commit-message:
+      prefix: 'chore(ci)'
+    groups:
+      actions-minor-and-patch:
+        patterns:
+          - '*'
+        update-types:
+          - 'minor'
+          - 'patch'
