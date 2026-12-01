@@ -9,24 +9,26 @@ struct PearlNode {
   props: vec4<f32>,  // x = colorIdx, y = dir/bloom/occ, z = flags/shimmer/pulse, w = interiorGlowT/active/tension
 };
 
-// Exact 1248-float (4,992-byte) scene buffer matching sim/engine.go
+// Exact 1256-float (5,024-byte) scene buffer matching sim/engine.go
 struct SceneData {
-  cameraPos: vec4<f32>,    // [0] xyz = pos (with micro-shake), w = elapsed
-  cameraTarget: vec4<f32>, // [1] xyz = target, w = fovY
-  sunDir: vec4<f32>,       // [2] xyz = dir, w = sunIntensity
-  sunColor: vec4<f32>,     // [3] rgb = sunColor, w = candleIntensity
-  ambientSky: vec4<f32>,   // [4] rgb = ambient, w = timeOfDayHours
-  deskTint: vec4<f32>,     // [5] rgb = deskBase, w = celebrateT
-  boardInfo: vec4<f32>,    // [6] x = cols, y = rows, z = cellPitch, w = tileCount
-  countsInfo: vec4<f32>,   // [7] x = hoopCount, y = trayLen, z = flyingCount, w = phase
-  activeColors: vec4<f32>, // [8] x = c0, y = c1, z = rem0, w = rem1
-  boardBounds: vec4<f32>,  // [9] x = cx, y = cz, z = halfW, w = halfD
-  hoopBounds: vec4<f32>,   // [10] x = cx, y = cz, z = radius, w = trayZ
-  themeSolar: vec4<f32>,   // [11] x = themeIndex (0..3), y = daylightFactor, z = horizonWarmth, w = traySpacing
-  juiceFX: vec4<f32>,      // [12] x = colorBurstPulse, y = colorBurstColor, z = layerBurstPulse, w = trayTension
-  blockerFX: vec4<f32>,    // [13] x = tappedX, y = tappedZ, z = blockerX, w = blockerZ
-  extraFX: vec4<f32>,      // [14] x = blockerFlashT, y = streakFloat, z = layersDoneRatio, w = hintIdx
-  queueFX: vec4<f32>,      // [15] x = multiplier, y = nextQueuedColor, z = levelIdx, w = spotlightMaxGlowT
+  cameraPos: vec4<f32>,     // [0] xyz = pos (with micro-shake), w = elapsed
+  cameraTarget: vec4<f32>,  // [1] xyz = target, w = fovY
+  sunDir: vec4<f32>,        // [2] xyz = dir, w = sunIntensity
+  sunColor: vec4<f32>,      // [3] rgb = sunColor, w = candleIntensity
+  ambientSky: vec4<f32>,    // [4] rgb = ambient, w = timeOfDayHours
+  deskTint: vec4<f32>,      // [5] rgb = deskBase, w = celebrateT
+  boardInfo: vec4<f32>,     // [6] x = cols, y = rows, z = cellPitch, w = tileCount
+  countsInfo: vec4<f32>,    // [7] x = hoopCount, y = trayLen, z = flyingCount, w = phase
+  activeColors: vec4<f32>,  // [8] x = c0, y = c1, z = rem0, w = rem1
+  boardBounds: vec4<f32>,   // [9] x = cx, y = cz, z = halfW, w = halfD
+  hoopBounds: vec4<f32>,    // [10] x = cx, y = cz, z = radius, w = trayZ
+  themeSolar: vec4<f32>,    // [11] x = themeIndex (0..3), y = daylightFactor, z = horizonWarmth, w = traySpacing
+  juiceFX: vec4<f32>,       // [12] x = colorBurstPulse, y = colorBurstColor, z = layerBurstPulse, w = trayTension
+  blockerFX: vec4<f32>,     // [13] x = tappedX, y = tappedZ, z = blockerX, w = blockerZ
+  extraFX: vec4<f32>,       // [14] x = blockerFlashT, y = streakFloat, z = layersDoneRatio, w = hintIdx
+  queueFX: vec4<f32>,       // [15] x = multiplier, y = nextQueuedColor, z = levelIdx, w = spotlightMaxGlowT
+  lineClearGeom: vec4<f32>, // [16] xy = laneStartXZ, zw = laneEndXZ (in exit travel order)
+  lineClearFX: vec4<f32>,   // [17] x = lineClearT (1->0), y = colorIdx (0..5, 6=rainbow), z = pearlStartFrac, w = glowScale
   palette: array<vec4<f32>, 6>,
   tiles: array<PearlNode, 64>,
   hoopPearls: array<PearlNode, 64>,
@@ -1180,6 +1182,96 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
     }
   }
 
+  // Directional Row / Column Clear luminous glow ribbon (sweeps across emptied lane & spills off exit rim!)
+  let lineClearT = scene.lineClearFX.x;
+  if (lineClearT > 0.005) {
+    let laneA = scene.lineClearGeom.xy;
+    let laneB = scene.lineClearGeom.zw;
+    let laneVec = laneB - laneA;
+    let laneLen = length(laneVec);
+    if (laneLen > 0.1) {
+      let laneDir = laneVec / laneLen;
+      let relP = p.xz - laneA;
+      let u = dot(relP, laneDir) / laneLen;
+      let perp = abs(relP.x * laneDir.y - relP.y * laneDir.x);
+      let pitch = max(scene.boardInfo.z, 0.36);
+
+      if (perp < pitch * 0.95 && u > -0.15 && u < 1.38) {
+        let colorIdx = scene.lineClearFX.y;
+        var trailCol = getPaletteLinear(colorIdx).rgb;
+        if (colorIdx >= 5.5) {
+          let ang = u * 6.28318 - renderU.time * 5.0;
+          trailCol = toLinear(clamp(vec3<f32>(
+            0.58 + 0.42 * sin(ang),
+            0.58 + 0.42 * sin(ang + 2.094395),
+            0.58 + 0.42 * sin(ang + 4.188790),
+          ), vec3<f32>(0.10), vec3<f32>(1.0)));
+        }
+        let glowScale = clamp(scene.lineClearFX.w, 0.45, 2.0);
+        let themeBoost = select(select(select(1.05, 1.35, theme == 1u), 1.15, theme == 2u), 1.22, theme == 3u);
+        let pearlStartU = clamp(scene.lineClearFX.z, 0.0, 0.95);
+        let elapsedFrac = 1.0 - lineClearT;
+        let headU = mix(min(pearlStartU, 0.68), 1.24, 1.0 - lineClearT * lineClearT);
+        let behind = headU - u;
+
+        var cometMask: f32 = 0.0;
+        if (behind >= -0.09 && behind <= 0.92 && u >= -0.04) {
+          let tipSmooth = smoothstep(-0.09, 0.04, behind);
+          let tailFade = exp(-max(behind, 0.0) * 2.9);
+          cometMask = tipSmooth * tailFade * smoothstep(0.0, 0.28, lineClearT);
+        }
+        let qCore = perp / (pitch * 0.145);
+        let qBloom = perp / (pitch * 0.41);
+        let coreProfile = exp(-qCore * qCore);
+        let bloomProfile = exp(-qBloom * qBloom);
+
+        let laneSpanMask = smoothstep(-0.02, 0.22, u) * smoothstep(1.22, 0.92, u);
+        let dirBias = mix(0.32, 1.24, clamp(u, 0.0, 1.0));
+        let laneAfterglow = laneSpanMask * dirBias * (lineClearT * lineClearT) * (coreProfile * 0.42 + bloomProfile * 0.56);
+
+        let exitDist = length(vec2<f32>((u - 0.98) * laneLen, perp));
+        let qExit = exitDist / (pitch * 0.44);
+        let exitPulse = smoothstep(0.0, 0.22, elapsedFrac) * smoothstep(0.0, 0.65, lineClearT);
+        let exitGlint = exp(-qExit * qExit) * exitPulse;
+
+        let hotCoreCol = mix(trailCol, vec3<f32>(1.0, 0.98, 0.94), 0.30);
+        var trailEmiss = vec3<f32>(0.0);
+        trailEmiss += hotCoreCol * (cometMask * coreProfile * 1.45);
+        trailEmiss += trailCol * (cometMask * bloomProfile * 1.65);
+        trailEmiss += trailCol * (laneAfterglow * 1.15);
+        trailEmiss += mix(trailCol, vec3<f32>(1.0, 0.98, 0.92), 0.22) * (exitGlint * 1.35);
+
+        if (theme == 2u) {
+          let popRim = smoothstep(pitch * 0.31, pitch * 0.22, perp) * smoothstep(pitch * 0.14, pitch * 0.21, perp) * laneSpanMask * lineClearT;
+          albedo = mix(albedo, trailCol * 1.15, clamp(laneAfterglow * 0.55 + cometMask * bloomProfile * 0.45, 0.0, 0.72));
+          emissive += trailEmiss * glowScale * 0.88 + trailCol * popRim * 0.55;
+        } else {
+          emissive += trailEmiss * glowScale * themeBoost;
+        }
+      }
+    }
+  }
+
+  // Soft color-matched light pool cast on the board/desk beneath a line-clearing flying pearl
+  let fCountDesk = min(u32(scene.countsInfo.z), 12u);
+  if (fCountDesk > 0u) {
+    for (var fi: u32 = 0u; fi < 12u; fi = fi + 1u) {
+      let fp = scene.flyingPearls[fi];
+      if (fp.props.y > 0.5) {
+        let flyBits = u32(max(fp.props.w + 0.5, 0.0));
+        if ((flyBits & 16u) != 0u) {
+          let dFly = length(p.xz - fp.posRad.xz);
+          if (dFly < 0.88) {
+            let qFly = dFly / 0.35;
+            let flyPool = exp(-qFly * qFly) * (1.0 - clamp(fp.posRad.y * 0.36, 0.0, 0.65));
+            let flyCol = getPaletteLinear(fp.props.x).rgb;
+            emissive += flyCol * flyPool * 1.30;
+          }
+        }
+      }
+    }
+  }
+
   let inShadowZone =
     hpDist < hoopR + 0.32 ||
     abs(p.z - trayZ) < 0.42 ||
@@ -1393,7 +1485,9 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
       if (fp.props.y < 0.5) {
         continue;
       }
-      let flySpecial = u32(max(fp.props.w + 0.5, 0.0));
+      let flyBits = u32(max(fp.props.w + 0.5, 0.0));
+      let flySpecial = flyBits & 15u;
+      let isLineClearFly = (flyBits & 16u) != 0u;
       var hit: SphereAA;
       if (flySpecial == 1u) {
         hit = intersectHeartPearlAA(ro, rd, fp.posRad.xyz, fp.posRad.w, pixelScale);
@@ -1408,9 +1502,9 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
         let pal = getPaletteLinear(fp.props.x);
         hitColorLin = pal.rgb;
         hitIrid = pal.w;
-        hitSpark = 0.50;
+        hitSpark = select(0.50, 0.72, isLineClearFly);
         hitBlocker = false;
-        hitInteriorGlow = 0.45;
+        hitInteriorGlow = select(0.45, 0.62, isLineClearFly);
         hitIsBoard = false;
         hitSpecialKind = select(0u, flySpecial, flySpecial <= 2u);
         hitLockDirBits = 0u;

@@ -6,7 +6,7 @@ import "math"
 func (e *Engine) IsAnimating() bool {
 	if e.IntroActive || e.CelebrateT > 0.005 || e.HintTileIdx >= 0 || e.ShakeAmt > 0.005 ||
 		e.ColorBurstPulse > 0.005 || e.LayerBurstPulse > 0.005 || e.BlockerFlashT > 0.005 ||
-		e.hasReadyQueuedTile() {
+		e.LineClearT > 0.005 || e.hasReadyQueuedTile() {
 		return true
 	}
 	for i := range e.Flying {
@@ -216,6 +216,12 @@ func (e *Engine) Step(dt float32) {
 			e.LastBlockerIdx = -1
 		}
 	}
+	if e.LineClearT > 0 {
+		e.LineClearT -= dt * 1.18
+		if e.LineClearT < 0 {
+			e.LineClearT = 0
+		}
+	}
 
 	for i := 0; i < e.TileCount; i++ {
 		if e.Tiles[i].WobbleT > 0 {
@@ -355,7 +361,7 @@ func (e *Engine) syncBuffers() {
 	shakeX := float32(math.Sin(float64(e.ElapsedSec)*78.0)) * shakeMag
 	shakeZ := float32(math.Cos(float64(e.ElapsedSec)*64.0)) * shakeMag
 
-	// --- Header (16 vec4s = 64 floats) ---
+	// --- Header (18 vec4s = 72 floats) ---
 	// 0: cameraPos + elapsed
 	e.Scene[0] = CamPosX + shakeX
 	e.Scene[1] = CamPosY
@@ -488,6 +494,18 @@ func (e *Engine) syncBuffers() {
 	e.Scene[61] = float32(e.nextQueuedColor())
 	e.Scene[62] = float32(e.LevelIndex)
 	e.Scene[63] = maxGlow
+
+	// 16: lineClearGeom (laneStartX, laneStartZ, laneEndX, laneEndZ) in exit travel order
+	e.Scene[64] = e.LineClearStartX
+	e.Scene[65] = e.LineClearStartZ
+	e.Scene[66] = e.LineClearEndX
+	e.Scene[67] = e.LineClearEndZ
+
+	// 17: lineClearFX (lineClearT, colorIdx, pearlStartFrac, glowScale)
+	e.Scene[68] = e.LineClearT
+	e.Scene[69] = float32(e.LineClearColor)
+	e.Scene[70] = e.LineClearPearlFrac
+	e.Scene[71] = e.Tuning.GlowIntensity
 
 	// --- Palette (6 vec4s) ---
 	for c := 0; c < NumColors; c++ {
@@ -720,6 +738,10 @@ func (e *Engine) syncBuffers() {
 		py := inv*inv*f.StartY + 2*inv*t*f.CtrlY + t*t*f.EndY
 		pz := inv*inv*f.StartZ + 2*inv*t*f.CtrlZ + t*t*f.EndZ
 
+		flyBits := f.Special
+		if f.LineClear {
+			flyBits |= FlyingLineClearBit
+		}
 		e.Scene[base+0] = px
 		e.Scene[base+1] = py
 		e.Scene[base+2] = pz
@@ -727,10 +749,10 @@ func (e *Engine) syncBuffers() {
 		e.Scene[base+4] = float32(f.Color)
 		e.Scene[base+5] = 1.0
 		e.Scene[base+6] = t
-		e.Scene[base+7] = float32(f.Special)
+		e.Scene[base+7] = float32(flyBits)
 	}
 
-	// --- Compact Telemetry State Buffer (68 floats) ---
+	// --- Compact Telemetry State Buffer (74 floats) ---
 	e.State[0] = float32(e.FrameCount)
 	e.State[1] = e.ElapsedSec
 	e.State[2] = float32(e.LevelIndex)
@@ -824,4 +846,12 @@ func (e *Engine) syncBuffers() {
 	}
 	e.State[66] = float32(e.CustomSpecialMask)
 	e.State[67] = float32(e.CustomColorCount)
+
+	// v3.6 Directional Row / Column Clear telemetry
+	e.State[68] = float32(e.LineClearEvents)
+	e.State[69] = float32(e.LineClearKind)
+	e.State[70] = float32(e.LineClearDir)
+	e.State[71] = float32(e.LineClearColor)
+	e.State[72] = e.LineClearWorldX
+	e.State[73] = e.LineClearWorldZ
 }

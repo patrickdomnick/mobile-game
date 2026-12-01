@@ -860,6 +860,81 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 393, height: 852 });
 
+    // 17. Verify v3.6 Directional Row / Column Clear Glow Trail & Color-Matched Floating Pill!
+    const lineClearMeta = await page.evaluate(async () => {
+      window.__GAME_TEST__!.enterGame();
+      window.__GAME_TEST__!.loadLevel(0);
+      await window.__GAME_TEST__!.stepTicks(4, true);
+
+      const initial = window.__GAME_TEST__!.getState();
+      // Find a row (>= 2 pearls) containing a Left/Right exit pearl, or a column (>= 2 pearls) with Up/Down exit pearl
+      const byRow = new Map<number, typeof initial.tiles>();
+      const byCol = new Map<number, typeof initial.tiles>();
+      for (const t of initial.tiles) {
+        if (!t.alive) continue;
+        byRow.set(t.row, [...(byRow.get(t.row) ?? []), t]);
+        byCol.set(t.col, [...(byCol.get(t.col) ?? []), t]);
+      }
+
+      let group: typeof initial.tiles = [];
+      let finisherIdx = -1;
+      for (const [, tiles] of byRow) {
+        if (tiles.length < 2) continue;
+        const fin = tiles.find((t) => t.dir === 1 || t.dir === 3);
+        if (fin) {
+          group = tiles;
+          finisherIdx = fin.index;
+          break;
+        }
+      }
+      if (finisherIdx < 0) {
+        for (const [, tiles] of byCol) {
+          if (tiles.length < 2) continue;
+          const fin = tiles.find((t) => t.dir === 0 || t.dir === 2);
+          if (fin) {
+            group = tiles;
+            finisherIdx = fin.index;
+            break;
+          }
+        }
+      }
+
+      // Clear every OTHER pearl in that row/column first, let earlier flights settle to 0-FPS idle, then clear the final axis-matched pearl!
+      for (const t of group) {
+        if (t.index !== finisherIdx) {
+          window.__GAME_TEST__!.tapTile(t.index);
+          await window.__GAME_TEST__!.stepTicks(16, true);
+        }
+      }
+      await window.__GAME_TEST__!.stepTicks(90, true);
+      await window.__GAME_TEST__!.stepTicks(1, false);
+
+      const beforeEvents = window.__GAME_TEST__!.getState().events.lineClearEvents;
+      const tapped = window.__GAME_TEST__!.tapTile(finisherIdx);
+      const livePill = document.querySelector('.fx-callout-lineclear') as HTMLElement | null;
+      const pillText = livePill?.textContent ?? '';
+      const pillAccent = livePill?.style.getPropertyValue('--fx-accent') ?? '';
+      // Advance 5 ticks (~83ms) and render 1 clean WebGPU frame mid-sweep across the emptied lane!
+      await window.__GAME_TEST__!.stepTicks(5, false);
+      const after = window.__GAME_TEST__!.getState();
+      return {
+        tapped,
+        beforeEvents,
+        afterEvents: after.events.lineClearEvents,
+        kind: after.events.lastLineClearKind,
+        dir: after.events.lastLineClearDir,
+        color: after.events.lastLineClearColor,
+        pillText,
+        pillAccent,
+      };
+    });
+    expect(lineClearMeta.tapped).toBe(true);
+    expect(lineClearMeta.afterEvents).toBeGreaterThan(lineClearMeta.beforeEvents);
+    expect([1, 2]).toContain(lineClearMeta.kind);
+    expect(lineClearMeta.pillText).toMatch(/(ROW|COLUMN) CLEAR!/);
+    expect(lineClearMeta.pillAccent).toMatch(/^#[0-9a-f]{6}$/i);
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'line-clear-trail.png') });
+
     expect(consoleErrors, `Console errors: ${consoleErrors.join('\n')}`).toEqual([]);
     expect(pageErrors, `Page errors: ${pageErrors.join('\n')}`).toEqual([]);
     expect(failedResponses, `Failed HTTP responses: ${failedResponses.join('\n')}`).toEqual([]);

@@ -349,7 +349,28 @@ Extending Pearl Loom's leaderboard into a real, \$0/month cross-platform edge ba
 
 ---
 
-## 17. Iteration Log
+## 17. Pearl Loom v3.6 Design Delta — Directional Row & Column Clear Feedback (`Status: Locked`)
+
+Rewarding spatial board-clearing moments with immediate, cohesive color-matched visual, textual, auditory, and tactile feedback whenever the **last pearl of a row or column** exits along its lane:
+
+1. **Axis-Matched Trigger Rule (`sim/gameplay.go`, `sim/engine.go`)**:
+   - **Row Clear**: Triggers when the last alive pearl of a row (`RowInitialCount[row] >= 2`, preventing spam on 1-pearl sculpted corners) exits **Left** or **Right** (whether heading directly to the hoop or into the holding tray).
+   - **Column Clear**: Triggers when the last alive pearl of a column (`ColInitialCount[col] >= 2`) exits **Up** or **Down**.
+   - **Pure Feel (Score Parity)**: Keeps scoring unchanged for now to preserve 100% fairness with live Cloudflare leaderboard scores and 220-level bounds *(optional small score bonus kept in mind for a future leaderboard season)*.
+   - **Final Victory Pearl**: Renders the full colored WebGPU trail across the cleared lane while letting the Level Complete fanfare & modal own the celebratory text/audio cleanly.
+   - **GPU ABI (`1,248 → 1,256` floats)**: Adds 2 header `vec4<f32>` fields (`lineClearGeom` & `lineClearFX`, bumping `SceneHeaderFloats` `64 → 72`), packs `LineClear` as bit `16` in `flyingPearls[i].props.w`, and extends `StateBuf` (`68 → 74` floats) with `LineClearEvents`, `Kind`, `Dir`, `Color`, and anchor `WorldXZ`. Keeps `IsAnimating()` active during the `~0.85s` glow sweep and resets cleanly on `Undo()`.
+2. **WebGPU Raytraced Color-Matched Glow Trail (`src/renderer/raytrace.wgsl`)**:
+   - **Sweeping Comet Ribbon**: A linear-space PBR luminous ribbon in the exact exiting pearl color (or prismatic rainbow for Rainbow Wild pearls) sweeps from the pearl's cell across the emptied lane toward the exit rim, with a hot pearlescent core + wide gemstone bloom + exit bevel glint.
+   - **Full-Lane Afterglow & Flying Halo**: Soft lingering lane afterglow fading smoothly with `lineClearT²`, paired with a boosted flying-pearl glow aura and soft colored light pool cast beneath the exiting pearl across all 4 visual worlds (*Jewel Atelier*, *Cyber Arcade*, *Pop Studio*, *Cathedral Glass*).
+3. **Color-Matched Directional Floating Callout (`src/ui/fx.ts`, `src/style.css`)**:
+   - Spawns a crisp directional pill tinted in the exact active theme's pearl color (`← ROW CLEAR!`, `ROW CLEAR! →`, `↑ COLUMN CLEAR!`, `↓ COLUMN CLEAR!`) with contrast-adaptive typography and subtle directional glide animation.
+4. **Directional Stereo Swish, Color-Harmonized Chime & Tactile Haptics (`src/audio/soundscape.ts`)**:
+   - Synthesizes a bandpass-filtered air/silk directional sweep (stereo-panned Left/Right, pitch-contoured Up/Down) layered with a color-harmonized 3-note sparkle triad and warm tactile sub-bass thump.
+   - Triggers an escalated rolling vibration cadence (`[12, 18, 22, 16, 28]`) on Android/Vibration API alongside camera micro-shake (`addShake(0.32)`) and iOS Safari native Taptic tap feedback.
+
+---
+
+## 18. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
@@ -374,4 +395,5 @@ Extending Pearl Loom's leaderboard into a real, \$0/month cross-platform edge ba
 | 2026-11-30 | **Pearl Loom v3.3.1 — Architecture, Solver DRY & CI Clean Sweep** | **Shipped & Verified** | Wired WebGPU `device.lost` recovery wake, added Check #6 Catalog Parity Guard, DRY'd `sim/solver.go`, removed dead config/struct fields, extracted `src/ui/fx.ts` & `src/testBridge.ts`, cached CI toolchains, and synced v3.3 docs (`pearl-loom-v23`). |
 | 2026-11-30 | **Pearl Loom v3.4 — Level & Daily Leaderboards (Visual Showcase + Mock Data)** | **Shipped & Verified** | Backend-ready `LeaderboardProvider` + physics-calibrated deterministic `MockLeaderboardProvider` across all 220 Campaign levels & Daily Stitch; Level Complete Compact Rank Spotlight + Neighbor Rivals (`#Rank · Top X%`, `▲ +N` climbs); Level Select & Daily Library non-nested `👑 #1 / 🏆 #N / 🏆 Ranks` pills with scroll preservation; full theme-synced Top-3 Podium + Top-50 sheet with 3D pearl avatars & inline editable Player Name (`pearl-loom-v24`). |
 | 2026-11-30 | **Pearl Loom v3.5 — Cross-Platform Cloudflare Workers + D1 Backend, Offline Resilience & Safari/PC/Tablet Polish** | **Shipped & Verified** | Self-contained \$0/mo Cloudflare Worker + D1 edge backend (`workers/leaderboard/`) with Tier 1 physics ceiling & rate-limit guards, 220-level bounds + 2,048-score local D1 mock SQL seeds; zero-throw `CloudflareLeaderboardProvider` with `3.5s` timeouts, exponential circuit breaker, local rank/board cache, and auto-flushing offline outbox; Safari-native 8-char Sync Code cross-device linking; 16px Safari anti-zoom inputs, centered `460px` desktop/tablet sheets, `Escape` key dismissal & `Open Spot` podium slots (`pearl-loom-v25`). |
+| 2026-12-01 | **Pearl Loom v3.6 — Directional Row & Column Clear Glow Trail, Text, Sound & Haptics** | **Shipped & Verified** | Axis-matched Row (Left/Right) & Column (Up/Down) Clear detection (`1,256`-float ABI, `74`-float telemetry, bit `16` flying aura, clean Undo reset); linear-space WebGPU sweeping color-matched comet ribbon + soft lane afterglow + exit rim glint + flying-pearl desk glow pool across all 4 themes; color-matched directional floating badges (`← ROW CLEAR!`, `ROW CLEAR! →`, `↑ COLUMN CLEAR!`, `↓ COLUMN CLEAR!`) with contrast-adaptive ink; stereo-panned bandpass swish + tactile sub-bass thump + color-harmonized 3-note chime + rolling haptics (`pearl-loom-v29`). |
 

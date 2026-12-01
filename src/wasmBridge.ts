@@ -401,6 +401,10 @@ export interface AudioEventCounters {
   lockedTapEvents: number;
   queueEvents: number;
   completeEvents: number;
+  lineClearEvents: number;
+  lastLineClearKind: number;
+  lastLineClearDir: number;
+  lastLineClearColor: number;
 }
 
 export interface SimSnapshot {
@@ -440,6 +444,8 @@ export interface SimSnapshot {
   lastBlockerIdx: number;
   lastEventWorldX: number;
   lastEventWorldZ: number;
+  lastLineClearWorldX: number;
+  lastLineClearWorldZ: number;
   nextQueuedColor: number;
   trayTension: number;
   undoDepth: number;
@@ -763,13 +769,13 @@ export class WasmSimulation {
 
   /**
    * Snapshots the current pattern's normalized hoop stitches [normX, normZ, colorIdx] directly
-   * from WASM SceneHoopOffset (offset 600) for compact localStorage embroidery archive previews!
+   * from WASM SceneHoopOffset (offset 608) for compact localStorage embroidery archive previews!
    */
   readHoopPreviewStitches(): [number, number, number][] {
     const s = new Float32Array(this.exports.memory.buffer, this.statePtr, this.stateLen);
     const hoopCount = Math.max(0, Math.min(64, Math.round(s[10] ?? 0)));
     const scene = this.sceneView();
-    const SCENE_HOOP_OFFSET = 64 + 6 * 4 + 64 * 8; // 600
+    const SCENE_HOOP_OFFSET = 72 + 6 * 4 + 64 * 8; // 608
     const HOOP_CENTER_Z = -1.84;
     const HOOP_SPAN = 1.38 * 0.86;
     const out: [number, number, number][] = [];
@@ -941,6 +947,8 @@ export class WasmSimulation {
       lastBlockerIdx: Math.round(s[45]),
       lastEventWorldX: s[46],
       lastEventWorldZ: s[47],
+      lastLineClearWorldX: s.length > 72 ? s[72] : 0,
+      lastLineClearWorldZ: s.length > 73 ? s[73] : 2.28,
       nextQueuedColor: Math.round(scene[61] ?? -1),
       trayTension: scene[51] ?? 0,
       undoDepth: Math.round(s[8]),
@@ -973,6 +981,10 @@ export class WasmSimulation {
         lockedTapEvents: s.length > 59 ? Math.round(s[59]) : 0,
         queueEvents: s.length > 63 ? Math.round(s[63]) : 0,
         completeEvents: Math.round(s[30]),
+        lineClearEvents: s.length > 68 ? Math.round(s[68]) : 0,
+        lastLineClearKind: s.length > 69 ? Math.round(s[69]) : 0,
+        lastLineClearDir: s.length > 70 ? Math.round(s[70]) : 0,
+        lastLineClearColor: s.length > 71 ? Math.round(s[71]) : 0,
       },
     };
   }

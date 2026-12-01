@@ -6,14 +6,14 @@ const (
 	MaxLayers     = 3
 
 	// Scene buffer layout (all vec4<f32> aligned for WebGPU storage buffer)
-	// Header:       16 * 4 = 64 floats
+	// Header:       18 * 4 = 72 floats
 	// Palette:       6 * 4 = 24 floats
 	// Tiles:        64 * 8 = 512 floats
 	// HoopPearls:   64 * 8 = 512 floats
 	// TrayPearls:    5 * 8 = 40 floats
 	// FlyingPearls: 12 * 8 = 96 floats
-	// Total = 1248 floats (4,992 bytes)
-	SceneHeaderFloats  = 64
+	// Total = 1256 floats (5,024 bytes)
+	SceneHeaderFloats  = 72
 	ScenePaletteFloats = NumColors * 4
 	SceneTileOffset    = SceneHeaderFloats + ScenePaletteFloats
 	SceneHoopOffset    = SceneTileOffset + MaxGridTiles*8
@@ -21,11 +21,18 @@ const (
 	SceneFlyingOffset  = SceneTrayOffset + TrayCapacity*8
 	SceneFloats        = SceneFlyingOffset + MaxFlying*8
 
-	// Telemetry / state buffer layout for JS & E2E bridge (68 floats incl. seed halves, Special Pearl events & intro state)
-	StateFloats          = 68
+	// Telemetry / state buffer layout for JS & E2E bridge (74 floats incl. seed halves, Special Pearl & Line Clear events)
+	StateFloats          = 74
 	MaxHeartsPerLevel    = 3
 	CustomLevelHeaderLen = 14
 	CustomLevelBufFloats = CustomLevelHeaderLen + MaxHoopPearls*4
+
+	// Directional Row / Column Clear feedback kinds & packed flying-pearl bit
+	LineClearNone         = uint8(0)
+	LineClearRow          = uint8(1)
+	LineClearCol          = uint8(2)
+	LineClearColorRainbow = 6
+	FlyingLineClearBit    = uint8(16)
 
 	// Live remote config.json tuning parameter indices (updated via sim_set_tuning without rebuilding!)
 	TuningLoadDelay       = 0
@@ -121,6 +128,7 @@ type FlyingPearl struct {
 	Duration    float32
 	ToHoop      bool
 	ToTile      bool
+	LineClear   bool
 	TargetIndex int
 }
 
@@ -205,9 +213,24 @@ type Engine struct {
 	LastBlockerIdx       int
 	BlockerFlashT        float32
 
-	GridCols  int
-	GridRows  int
-	CellPitch float32
+	// Directional Row / Column Clear glow trail state
+	LineClearT         float32
+	LineClearKind      uint8
+	LineClearDir       uint8
+	LineClearColor     int
+	LineClearStartX    float32
+	LineClearStartZ    float32
+	LineClearEndX      float32
+	LineClearEndZ      float32
+	LineClearPearlFrac float32
+	LineClearWorldX    float32
+	LineClearWorldZ    float32
+
+	GridCols        int
+	GridRows        int
+	CellPitch       float32
+	RowInitialCount [8]uint8
+	ColInitialCount [8]uint8
 
 	Tiles      [MaxGridTiles]Tile
 	TileCount  int
@@ -252,6 +275,7 @@ type Engine struct {
 	LockedTapEvents    uint32
 	QueueEvents        uint32
 	CompleteEvents     uint32
+	LineClearEvents    uint32
 
 	undoStack []undoSnapshot
 
@@ -683,9 +707,22 @@ func (e *Engine) loadArtwork(art ArtworkDef) {
 	e.LastTappedBlockedIdx = -1
 	e.LastBlockerIdx = -1
 	e.BlockerFlashT = 0
+	e.LineClearT = 0
+	e.LineClearKind = LineClearNone
+	e.LineClearDir = 0
+	e.LineClearColor = 0
+	e.LineClearStartX = 0
+	e.LineClearStartZ = 0
+	e.LineClearEndX = 0
+	e.LineClearEndZ = 0
+	e.LineClearPearlFrac = 0
+	e.LineClearWorldX = 0
+	e.LineClearWorldZ = 0
 
 	e.GridCols = art.Cols
 	e.GridRows = art.Rows
+	e.RowInitialCount = [8]uint8{}
+	e.ColInitialCount = [8]uint8{}
 	e.TrayLen = 0
 	e.HintTileIdx = -1
 	e.HintPulse = 0
@@ -694,6 +731,7 @@ func (e *Engine) loadArtwork(art ArtworkDef) {
 	for i := range e.Flying {
 		e.Flying[i].Active = false
 		e.Flying[i].ToTile = false
+		e.Flying[i].LineClear = false
 	}
 	for i := range e.TrayPulse {
 		e.TrayPulse[i] = 0
@@ -716,6 +754,13 @@ func (e *Engine) loadArtwork(art ArtworkDef) {
 	e.TileCount = len(tiles)
 	for i := 0; i < e.TileCount; i++ {
 		e.Tiles[i] = tiles[i]
+		r, c := tiles[i].Row, tiles[i].Col
+		if r >= 0 && r < len(e.RowInitialCount) {
+			e.RowInitialCount[r]++
+		}
+		if c >= 0 && c < len(e.ColInitialCount) {
+			e.ColInitialCount[c]++
+		}
 	}
 
 	e.HoopCount = len(art.Stitches)

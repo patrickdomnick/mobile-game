@@ -1682,6 +1682,63 @@ html.is-standalone #app {
   box-shadow: 0 6px 18px rgba(245, 180, 42, 0.46);
 }
 
+.fx-callout-lineclear {
+  font-size: 16px;
+  padding: 6px 15px;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+  background: linear-gradient(
+    135deg,
+    var(--fx-accent-hi, #b8eecd) 0%,
+    var(--fx-accent, #20e380) 48%,
+    var(--fx-accent-lo, #04b33a) 100%
+  );
+  color: var(--fx-ink, #130f1a);
+  text-shadow: none;
+  border: 1.5px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    0 8px 24px color-mix(in srgb, var(--fx-accent, #20e380) 62%, transparent),
+    0 0 18px color-mix(in srgb, var(--fx-accent-hi, #ffffff) 48%, transparent);
+  animation: fxLineClearGlide 1450ms cubic-bezier(0.16, 0.92, 0.26, 1) forwards;
+}
+
+.fx-callout-lineclear.is-rainbow {
+  background: linear-gradient(135deg, #ff3b8d, #ffd83d, #2ce8a2, #29b6ff);
+  color: #130f1a;
+  box-shadow: 0 8px 24px rgba(255, 112, 180, 0.55);
+}
+
+@keyframes fxLineClearGlide {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.72);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(
+        calc(-50% + var(--fx-slide-x, 0px) * 0.35),
+        calc(-50% + var(--fx-slide-y, -16px) * 0.35)
+      )
+      scale(1.08);
+  }
+  74% {
+    opacity: 1;
+    transform: translate(
+        calc(-50% + var(--fx-slide-x, 0px) * 0.82),
+        calc(-50% + var(--fx-slide-y, -16px) * 0.82)
+      )
+      scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(
+        calc(-50% + var(--fx-slide-x, 0px)),
+        calc(-50% + var(--fx-slide-y, -16px))
+      )
+      scale(0.95);
+  }
+}
+
 /* v2.10: Snappier, faster Final-Color Victory Rush UI */
 #app[data-rush='on'] .fx-callout {
   animation-duration: 0.62s;

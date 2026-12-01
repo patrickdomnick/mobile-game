@@ -93,6 +93,7 @@ export class ProceduralSoundscape {
   private padOscB: OscillatorNode | null = null;
   private padGain: GainNode | null = null;
   private silentEl: HTMLAudioElement | null = null;
+  private noiseBuf: AudioBuffer | null = null;
 
   private muted = false;
   private rumbleScale = 1.0;
@@ -221,6 +222,7 @@ export class ProceduralSoundscape {
     this.padGain = null;
     this.filter = null;
     this.masterGain = null;
+    this.noiseBuf = null;
     this.ctx = null;
   }
 
@@ -529,6 +531,101 @@ export class ProceduralSoundscape {
     }, intervalMs + jitter);
   }
 
+  /**
+   * Directional Row/Column Clear audio foley:
+   * 1. Bandpass-swept silk/air swish with subtle Left/Right stereo panning & Up/Down pitch contour.
+   * 2. Warm sub-bass tactile thump (reinforces physical impact on iOS Safari where navigator.vibrate is absent).
+   * 3. Color-harmonized 3-note sparkle triad in the active solar scale.
+   */
+  private playLineClearFoley(dir: number, colorIdx: number, rootMidi: number): void {
+    if (!this.ctx || !this.filter || !this.masterGain) return;
+    if ((this.ctx.state as string) !== 'running' && !this.muted) {
+      this.ctx.resume().catch(() => {});
+    }
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // 1. Directional silk/air swish via cached short white-noise buffer
+    try {
+      if (!this.noiseBuf) {
+        const sr = Math.max(22050, ctx.sampleRate || 44100);
+        const len = Math.floor(sr * 0.20);
+        const buf = ctx.createBuffer(1, len, sr);
+        const data = buf.getChannelData(0);
+        let seed = 0x51a7c9d3;
+        for (let i = 0; i < len; i++) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          data[i] = (seed / 0xffffffff) * 2 - 1;
+        }
+        this.noiseBuf = buf;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.4;
+      const rising = dir === 0 || dir === 1; // Up or Right sweeps upward; Down or Left sweeps warm downward
+      bp.frequency.setValueAtTime(rising ? 620 : 1850, now);
+      bp.frequency.exponentialRampToValueAtTime(rising ? 2150 : 540, now + 0.17);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.095, now + 0.025);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.185);
+
+      src.connect(bp);
+      bp.connect(env);
+      if (typeof ctx.createStereoPanner === 'function') {
+        const pan = ctx.createStereoPanner();
+        const targetPan = dir === 3 ? -0.38 : dir === 1 ? 0.38 : 0;
+        pan.pan.setValueAtTime(targetPan * 0.2, now);
+        pan.pan.linearRampToValueAtTime(targetPan, now + 0.14);
+        env.connect(pan);
+        pan.connect(this.masterGain);
+      } else {
+        env.connect(this.masterGain);
+      }
+
+      src.start(now);
+      src.stop(now + 0.195);
+      this.notesScheduled++;
+    } catch {
+      // non-fatal
+    }
+
+    // 2. Warm tactile sub-bass thump (95Hz -> 52Hz) for crisp physical weight on iOS & Desktop
+    try {
+      const thumpOsc = ctx.createOscillator();
+      const thumpEnv = ctx.createGain();
+      thumpOsc.type = 'sine';
+      thumpOsc.frequency.setValueAtTime(95, now);
+      thumpOsc.frequency.exponentialRampToValueAtTime(52, now + 0.11);
+      thumpEnv.gain.setValueAtTime(0.0001, now);
+      thumpEnv.gain.linearRampToValueAtTime(0.11, now + 0.008);
+      thumpEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.125);
+      thumpOsc.connect(thumpEnv);
+      thumpEnv.connect(this.masterGain);
+      thumpOsc.start(now);
+      thumpOsc.stop(now + 0.14);
+      this.notesScheduled++;
+    } catch {
+      // non-fatal
+    }
+
+    // 3. Color-harmonized 3-note luminous sparkle triad in the active solar scale
+    const colorStep = Math.max(0, Math.min(5, colorIdx % 6));
+    const degA = SOLAR_SCALE_SEMITONES[colorStep % SOLAR_SCALE_SEMITONES.length];
+    const degB = SOLAR_SCALE_SEMITONES[(colorStep + 2) % SOLAR_SCALE_SEMITONES.length];
+    const degC = SOLAR_SCALE_SEMITONES[(colorStep + 4) % SOLAR_SCALE_SEMITONES.length];
+    const triad = [degA, degB, degC];
+    triad.forEach((semi, idx) => {
+      const hz = midiToHz(rootMidi + 12 + semi);
+      this.playTone(hz, 0.62, 0.088 - idx * 0.012, idx === 2 ? 'triangle' : 'sine', 0.02 + idx * 0.036, 0.005);
+    });
+  }
+
   /** Consumes WASM simulation event counters and plays Balatro/VS escalating foley & Android haptics. */
   syncEvents(events: AudioEventCounters, info: SyncAudioContext): void {
     if (!this.lastEvents) {
@@ -578,6 +675,14 @@ export class ProceduralSoundscape {
         [4, 7, 11, 16].forEach((semi, idx) => {
           this.playTone(midiToHz(rootMidi + semi), 0.78, 0.115, 'sine', idx * 0.045, 0.006);
         });
+      }
+    }
+
+    if (events.lineClearEvents > prev.lineClearEvents) {
+      // Escalated rolling 3-beat tactile haptic sweep + stereo directional silk swish + color-tuned triad!
+      vibratePattern(info.hapticsEnabled, [12, 18, 22, 16, 28], rScale);
+      if (this.ctx && !this.muted) {
+        this.playLineClearFoley(events.lastLineClearDir, events.lastLineClearColor, rootMidi);
       }
     }
 

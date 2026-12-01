@@ -405,7 +405,7 @@ func (e *Engine) triggerColorCleared(color uint8) {
 // spawnFlight launches a pearl along a graceful quadratic Bezier arc.
 // When launchDX/launchDZ are non-zero (freed board tile), the initial tangent visibly
 // slides outward along the tile's arrow direction before sweeping smoothly into the hoop or tray!
-func (e *Engine) spawnFlight(color uint8, special uint8, sx, sy, sz, ex, ey, ez float32, launchDX, launchDZ float32, delay float32, toHoop bool, targetIdx int) {
+func (e *Engine) spawnFlight(color uint8, special uint8, sx, sy, sz, ex, ey, ez float32, launchDX, launchDZ float32, delay float32, toHoop bool, targetIdx int, lineClear bool) {
 	slot := -1
 	for i := range e.Flying {
 		if !e.Flying[i].Active {
@@ -427,6 +427,10 @@ func (e *Engine) spawnFlight(color uint8, special uint8, sx, sy, sz, ex, ey, ez 
 		slide := e.CellPitch * 1.15
 		if !toHoop {
 			slide = e.CellPitch * 0.85
+		}
+		if lineClear {
+			// Slightly more pronounced outward exit glide so the trailing glow ribbon reads unmistakably!
+			slide *= 1.22
 		}
 		ctrlX = sx + launchDX*slide + (ex-sx)*0.32
 		ctrlZ = sz + launchDZ*slide + (ez-sz)*0.32
@@ -463,8 +467,105 @@ func (e *Engine) spawnFlight(color uint8, special uint8, sx, sy, sz, ex, ey, ez 
 		Delay:       delay,
 		Duration:    dur,
 		ToHoop:      toHoop,
+		LineClear:   lineClear,
 		TargetIndex: targetIdx,
 	}
+}
+
+// checkDirectionalLineClear detects when the last alive pearl of a row (exiting Left/Right)
+// or column (exiting Up/Down) leaves the board, igniting a color-matched directional glow trail.
+func (e *Engine) checkDirectionalLineClear(col, row int, dir uint8, color uint8, isRainbow bool, sx, sz float32) bool {
+	halfW := float32(e.GridCols) * e.CellPitch * 0.5
+	halfD := float32(e.GridRows) * e.CellPitch * 0.5
+	rimPad := e.CellPitch * 0.24
+
+	trailColor := int(color)
+	if isRainbow {
+		trailColor = LineClearColorRainbow
+	}
+
+	if dir == DirLeft || dir == DirRight {
+		if row < 0 || row >= len(e.RowInitialCount) || e.RowInitialCount[row] < 2 {
+			return false
+		}
+		for i := 0; i < e.TileCount; i++ {
+			if e.Tiles[i].Alive && e.Tiles[i].Row == row {
+				return false
+			}
+		}
+		leftRim := BoardCenterX - halfW - rimPad
+		rightRim := BoardCenterX + halfW + rimPad
+		startX, endX := leftRim, rightRim
+		if dir == DirLeft {
+			startX, endX = rightRim, leftRim
+		}
+		frac := float32(0.5)
+		if denom := endX - startX; denom != 0 {
+			frac = (sx - startX) / denom
+		}
+		if frac < 0.0 {
+			frac = 0.0
+		} else if frac > 0.95 {
+			frac = 0.95
+		}
+		e.LineClearT = 1.0
+		e.LineClearKind = LineClearRow
+		e.LineClearDir = dir
+		e.LineClearColor = trailColor
+		e.LineClearStartX = startX
+		e.LineClearStartZ = sz
+		e.LineClearEndX = endX
+		e.LineClearEndZ = sz
+		e.LineClearPearlFrac = frac
+		// Nudge callout anchor gently inward toward row center so edge clears stay crisp inside viewport
+		e.LineClearWorldX = sx*0.55 + BoardCenterX*0.45
+		e.LineClearWorldZ = sz
+		e.LineClearEvents++
+		e.addShake(0.32)
+		return true
+	}
+
+	if dir == DirUp || dir == DirDown {
+		if col < 0 || col >= len(e.ColInitialCount) || e.ColInitialCount[col] < 2 {
+			return false
+		}
+		for i := 0; i < e.TileCount; i++ {
+			if e.Tiles[i].Alive && e.Tiles[i].Col == col {
+				return false
+			}
+		}
+		topRim := BoardCenterZ - halfD - rimPad
+		bottomRim := BoardCenterZ + halfD + rimPad
+		startZ, endZ := topRim, bottomRim
+		if dir == DirUp {
+			startZ, endZ = bottomRim, topRim
+		}
+		frac := float32(0.5)
+		if denom := endZ - startZ; denom != 0 {
+			frac = (sz - startZ) / denom
+		}
+		if frac < 0.0 {
+			frac = 0.0
+		} else if frac > 0.95 {
+			frac = 0.95
+		}
+		e.LineClearT = 1.0
+		e.LineClearKind = LineClearCol
+		e.LineClearDir = dir
+		e.LineClearColor = trailColor
+		e.LineClearStartX = sx
+		e.LineClearStartZ = startZ
+		e.LineClearEndX = sx
+		e.LineClearEndZ = endZ
+		e.LineClearPearlFrac = frac
+		e.LineClearWorldX = sx
+		e.LineClearWorldZ = sz*0.55 + BoardCenterZ*0.45
+		e.LineClearEvents++
+		e.addShake(0.32)
+		return true
+	}
+
+	return false
 }
 
 func (e *Engine) captureUndoSnapshot() undoSnapshot {
@@ -529,7 +630,7 @@ func (e *Engine) drainTrayToHoop() {
 					if isH {
 						sp = SpecialHeart
 					}
-					e.spawnFlight(c, sp, sx, 0.22, sz, hp.WorldX, 0.14, hp.WorldZ, 0, 0, stagger, true, hoopIdx)
+					e.spawnFlight(c, sp, sx, 0.22, sz, hp.WorldX, 0.14, hp.WorldZ, 0, 0, stagger, true, hoopIdx, false)
 					stagger += staggerStep
 					e.Remain[c]--
 					e.Streak++
@@ -762,6 +863,9 @@ func (e *Engine) TapTile(idx int) bool {
 
 	isHeart := e.Tiles[idx].IsHeart
 	specialKind := e.Tiles[idx].Special
+	tileCol := e.Tiles[idx].Col
+	tileRow := e.Tiles[idx].Row
+	tileDir := e.Tiles[idx].Dir
 	if specialKind == SpecialHidden {
 		e.Tiles[idx].Revealed = true
 	}
@@ -772,11 +876,13 @@ func (e *Engine) TapTile(idx int) bool {
 	e.HintTileIdx = -1
 	e.HintPulse = 0
 
+	lineCleared := e.checkDirectionalLineClear(tileCol, tileRow, tileDir, color, isRainbow, sx, sz)
+
 	if direct {
 		hoopIdx := e.claimHoopSlot(color)
 		if hoopIdx >= 0 {
 			hp := &e.HoopPearls[hoopIdx]
-			e.spawnFlight(color, specialKind, sx, 0.22, sz, hp.WorldX, 0.14, hp.WorldZ, launchDX, launchDZ, 0, true, hoopIdx)
+			e.spawnFlight(color, specialKind, sx, 0.22, sz, hp.WorldX, 0.14, hp.WorldZ, launchDX, launchDZ, 0, true, hoopIdx, lineCleared)
 			e.Remain[color]--
 			e.DirectCount++
 			e.Streak++
@@ -817,7 +923,7 @@ func (e *Engine) TapTile(idx int) bool {
 		ex, ez := e.traySlotWorldPos(slot)
 		e.LastEventWorldX = ex
 		e.LastEventWorldZ = ez
-		e.spawnFlight(color, specialKind, sx, 0.22, sz, ex, 0.20, ez, launchDX, launchDZ, 0, false, slot)
+		e.spawnFlight(color, specialKind, sx, 0.22, sz, ex, 0.20, ez, launchDX, launchDZ, 0, false, slot, lineCleared)
 		e.TrayEvents++
 		e.drainTrayToHoop()
 	}
@@ -867,6 +973,7 @@ func (e *Engine) Undo() bool {
 	}
 	for i := range e.Flying {
 		e.Flying[i].Active = false
+		e.Flying[i].LineClear = false
 	}
 
 	e.Tray = snap.tray
@@ -902,6 +1009,8 @@ func (e *Engine) Undo() bool {
 	e.LastTappedBlockedIdx = -1
 	e.LastBlockerIdx = -1
 	e.BlockerFlashT = 0
+	e.LineClearT = 0
+	e.LineClearKind = LineClearNone
 	e.UndoEvents++
 
 	e.syncBuffers()

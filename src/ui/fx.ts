@@ -1,5 +1,5 @@
 import { projectWorldToScreen } from '../camera';
-import type { SimSnapshot } from '../wasmBridge';
+import { VISUAL_THEMES, type SimSnapshot } from '../wasmBridge';
 
 export type FxCalloutVariant =
   | 'score'
@@ -9,11 +9,27 @@ export type FxCalloutVariant =
   | 'reveal'
   | 'unlock'
   | 'milestone'
+  | 'lineclear'
   | 'blocked'
   | 'penalty'
   | 'rescue';
 
 const MAX_VISIBLE_CALLOUTS = 2;
+
+function computeReadableInkHex(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '#ffffff';
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  return lum > 0.60 ? '#130f1a' : '#ffffff';
+}
+
+interface SpawnCalloutOpts {
+  vars?: Record<string, string>;
+  extraClass?: string;
+}
 
 /**
  * Manages priority-gated floating HUD callouts over the embroidery board.
@@ -31,6 +47,7 @@ export class FxCalloutController {
   private prevBlockedEvents = 0;
   private prevHintEvents = 0;
   private prevUndoEvents = 0;
+  private prevLineClearEvents = 0;
 
   constructor(private readonly fxLayer: HTMLElement | null) {}
 
@@ -46,6 +63,7 @@ export class FxCalloutController {
     this.prevBlockedEvents = snap.events.blockedEvents;
     this.prevHintEvents = snap.events.hintEvents;
     this.prevUndoEvents = snap.events.undoEvents;
+    this.prevLineClearEvents = snap.events.lineClearEvents;
   }
 
   spawn(
@@ -54,19 +72,33 @@ export class FxCalloutController {
     screenX: number,
     screenY: number,
     isPlaying: boolean,
+    opts?: SpawnCalloutOpts,
   ): void {
     if (!this.fxLayer || !isPlaying) return;
     while (this.fxLayer.childElementCount >= MAX_VISIBLE_CALLOUTS) {
       this.fxLayer.firstElementChild?.remove();
     }
     const el = document.createElement('div');
-    el.className = `fx-callout fx-callout-${variant}`;
+    el.className = opts?.extraClass
+      ? `fx-callout fx-callout-${variant} ${opts.extraClass}`
+      : `fx-callout fx-callout-${variant}`;
     el.textContent = text;
-    el.style.left = `${Math.max(14, Math.min(86, screenX * 100))}%`;
+    if (opts?.vars) {
+      for (const [k, v] of Object.entries(opts.vars)) {
+        el.style.setProperty(k, v);
+      }
+    }
+    const minX = variant === 'lineclear' ? 24 : 14;
+    const maxX = variant === 'lineclear' ? 76 : 86;
+    el.style.left = `${Math.max(minX, Math.min(maxX, screenX * 100))}%`;
     el.style.top = `${Math.max(16, Math.min(84, screenY * 100))}%`;
     this.fxLayer.append(el);
     const ttl =
-      variant === 'rescue' || variant === 'milestone' || variant === 'heart' || variant === 'rainbow' ? 1550 : 1020;
+      variant === 'lineclear'
+        ? 1650
+        : variant === 'rescue' || variant === 'milestone' || variant === 'heart' || variant === 'rainbow'
+          ? 1550
+          : 1020;
     window.setTimeout(() => el.remove(), ttl);
   }
 
@@ -86,6 +118,51 @@ export class FxCalloutController {
       majorCalloutFired = true;
     } else if (snap.events.colorClearEvents > this.prevColorClearEvents) {
       this.spawn(`✦ COLOR CLEAR +500!`, 'milestone', 0.5, 0.35, isPlaying);
+      majorCalloutFired = true;
+    }
+
+    // Directional Row / Column Clear color-matched floating badge (final victory pearl yields cleanly to Level Complete!)
+    if (snap.events.lineClearEvents > this.prevLineClearEvents && snap.phase !== 'complete') {
+      const dir = snap.events.lastLineClearDir;
+      const colorIdx = snap.events.lastLineClearColor;
+      let label = 'ROW CLEAR!';
+      let slideX = '0px';
+      let slideY = '-20px';
+      if (dir === 3) {
+        label = '← ROW CLEAR!';
+        slideX = '-24px';
+        slideY = '-14px';
+      } else if (dir === 1) {
+        label = 'ROW CLEAR! →';
+        slideX = '24px';
+        slideY = '-14px';
+      } else if (dir === 0) {
+        label = '↑ COLUMN CLEAR!';
+        slideX = '0px';
+        slideY = '-30px';
+      } else if (dir === 2) {
+        label = '↓ COLUMN CLEAR!';
+        slideX = '0px';
+        slideY = '18px';
+      }
+
+      const proj = projectWorldToScreen(snap.lastLineClearWorldX, 0.22, snap.lastLineClearWorldZ, aspect);
+      const isRainbow = colorIdx >= 6;
+      const themeColors = (VISUAL_THEMES[snap.themeIndex] ?? VISUAL_THEMES[0]).colors;
+      const pearlCol = themeColors[Math.max(0, Math.min(themeColors.length - 1, colorIdx))] ?? themeColors[0];
+      const inkHex = isRainbow ? '#130f1a' : computeReadableInkHex(pearlCol.hex);
+
+      this.spawn(label, 'lineclear', proj.screenX, proj.screenY - 0.03, isPlaying, {
+        extraClass: isRainbow ? 'is-rainbow' : undefined,
+        vars: {
+          '--fx-accent-hi': pearlCol.hiHex,
+          '--fx-accent': pearlCol.hex,
+          '--fx-accent-lo': pearlCol.loHex,
+          '--fx-ink': inkHex,
+          '--fx-slide-x': slideX,
+          '--fx-slide-y': slideY,
+        },
+      });
       majorCalloutFired = true;
     }
 

@@ -1266,3 +1266,160 @@ func TestHardcoreTier11ChallengeAndDenseSpecials(t *testing.T) {
 	}
 }
 
+func TestDirectionalRowAndColumnClearFeedback(t *testing.T) {
+	var e Engine
+	e.LoadCuratedLevel(0)
+	e.GridCols = 4
+	e.GridRows = 4
+	e.CellPitch = 0.72
+	e.Phase = PhasePlaying
+	e.AutoQueueLen = 0
+	e.TrayLen = 0
+	e.LineClearEvents = 0
+	e.LineClearT = 0
+	e.RowInitialCount = [8]uint8{}
+	e.ColInitialCount = [8]uint8{}
+	for c := 0; c < NumColors; c++ {
+		e.Remain[c] = 0
+		e.ColorGlowT[c] = 0
+	}
+	e.Remain[0] = 3
+	e.Remain[1] = 2
+	e.Remain[2] = 3
+	e.ColorQueue = [NumColors]uint8{0, 1, 2}
+	e.QueueLen = 3
+	e.QueuePos = 2
+	e.Active = [ActiveSlots]int{0, 2}
+	e.HoopCount = 8
+	for i := 0; i < 8; i++ {
+		c := uint8(0)
+		if i >= 3 && i < 5 {
+			c = 1
+		} else if i >= 5 {
+			c = 2
+		}
+		e.HoopPearls[i] = HoopPearl{Color: c, Claimed: false, Stitched: false}
+	}
+
+	// Board layout:
+	// Row 0 (2 tiles): (1,0) green Left (LAST of row 0), (2,0) green Right
+	// Row 1 (2 tiles): (0,1) ruby Right (LAST of row 1), (3,1) ruby Right
+	// Row 2 (1 tile — sculpted tip!): (2,2) cobalt Left -> MUST NOT fire Row Clear!
+	// Col 3 (3 tiles total across rows 1,2,3 -> let's use Col 0 for Column Up & Col 3 for Column Down):
+	// Let's keep rows/cols super clean and non-interfering:
+	// Tile 0: (2,0) color 2 (Emerald), DirRight
+	// Tile 1: (1,0) color 2 (Emerald), DirLeft   -> clearing Tile 0 then Tile 1 clears Row 0 Left with color 2!
+	// Tile 2: (3,1) color 0 (Ruby),    DirRight
+	// Tile 3: (1,1) color 0 (Ruby),    DirRight  -> clearing Tile 2 then Tile 3 clears Row 1 Right with color 0!
+	// Tile 4: (0,2) color 1 (Cobalt),  DirUp     -> perpendicular exit from Row 2 (2 tiles); clearing Tile 5 then Tile 4 clears Col 0? Wait: Col 0 has tiles at (0,2) & (0,3)!
+	// Tile 5: (0,3) color 1 (Cobalt),  DirDown   -> clearing Tile 4 then Tile 5 clears Col 0 Down with color 1!
+	// Tile 6: (3,3) color 2 (Emerald), DirUp     -> Row 3 has 2 tiles (0,3) & (3,3); Col 3 has 2 tiles (3,1) & (3,3); clearing Tile 2 then Tile 6 clears Col 3 Up!
+	// Tile 7: (2,2) color 0 (Ruby),    DirLeft   -> Row 2 starts with 1 tile at col 2? No, (0,2) is also Row 2 -> put solo tip on Row 2? Even simpler: Row 2 has only Tile 7!
+	e.TileCount = 7
+	e.Tiles[0] = Tile{Col: 2, Row: 0, Color: 2, Dir: DirRight, Alive: true}
+	e.Tiles[1] = Tile{Col: 1, Row: 0, Color: 2, Dir: DirLeft, Alive: true}
+	e.Tiles[2] = Tile{Col: 3, Row: 1, Color: 0, Dir: DirRight, Alive: true}
+	e.Tiles[3] = Tile{Col: 1, Row: 1, Color: 0, Dir: DirRight, Alive: true}
+	e.Tiles[4] = Tile{Col: 0, Row: 3, Color: 1, Dir: DirDown, Alive: true}
+	e.Tiles[5] = Tile{Col: 0, Row: 2, Color: 1, Dir: DirUp, Alive: true}
+	e.Tiles[6] = Tile{Col: 3, Row: 3, Color: 2, Dir: DirUp, Alive: true}
+	for i := 0; i < e.TileCount; i++ {
+		e.RowInitialCount[e.Tiles[i].Row]++
+		e.ColInitialCount[e.Tiles[i].Col]++
+	}
+	e.syncBuffers()
+
+	// 1. Tap Tile 0 (first of Row 0) -> Row 0 still has Tile 1, so LineClearEvents stays 0
+	if !e.TapTile(0) {
+		t.Fatalf("expected TapTile(0) to succeed")
+	}
+	if e.LineClearEvents != 0 {
+		t.Fatalf("expected 0 LineClearEvents when row still has tiles, got %d", e.LineClearEvents)
+	}
+
+	// 2. Tap Tile 1 (last of Row 0, Green=2, exiting Left) -> MUST fire Row Clear Left with color 2!
+	if !e.TapTile(1) {
+		t.Fatalf("expected TapTile(1) to succeed")
+	}
+	if e.LineClearEvents != 1 || e.LineClearKind != LineClearRow || e.LineClearDir != DirLeft || e.LineClearColor != 2 {
+		t.Fatalf("expected Row Clear Left color=2, got events=%d kind=%d dir=%d color=%d",
+			e.LineClearEvents, e.LineClearKind, e.LineClearDir, e.LineClearColor)
+	}
+	if !(e.LineClearStartX > e.LineClearEndX) {
+		t.Fatalf("expected Left travel order StartX > EndX, got start=%v end=%v", e.LineClearStartX, e.LineClearEndX)
+	}
+	if e.State[68] != 1 || e.State[69] != float32(LineClearRow) || e.State[70] != float32(DirLeft) || e.State[71] != 2 {
+		t.Fatalf("unexpected State[68..71]: %v %v %v %v", e.State[68], e.State[69], e.State[70], e.State[71])
+	}
+	if !e.IsAnimating() {
+		t.Fatalf("expected IsAnimating()=true while LineClearT > 0.005")
+	}
+	// Verify flying pearl packs FlyingLineClearBit (16) in GPU props.w
+	foundLineClearFly := false
+	for i := 0; i < MaxFlying; i++ {
+		bits := uint32(e.Scene[SceneFlyingOffset+i*8+7])
+		if e.Scene[SceneFlyingOffset+i*8+5] > 0.5 && (bits&uint32(FlyingLineClearBit)) != 0 {
+			foundLineClearFly = true
+			break
+		}
+	}
+	if !foundLineClearFly {
+		t.Fatalf("expected active flying pearl to expose FlyingLineClearBit (16) in GPU scene buffer")
+	}
+
+	// 3. Undo must cleanly reset active LineClearT
+	if !e.Undo() {
+		t.Fatalf("expected Undo() to succeed")
+	}
+	if e.LineClearT != 0 || e.LineClearKind != LineClearNone {
+		t.Fatalf("expected Undo() to clear active LineClearT/Kind, got T=%v kind=%d", e.LineClearT, e.LineClearKind)
+	}
+	// Re-clear Tile 1 and verify smooth decay over ~0.95s
+	if !e.TapTile(1) {
+		t.Fatalf("expected re-TapTile(1) to succeed")
+	}
+	for s := 0; s < 60; s++ {
+		e.Step(FixedDT)
+	}
+	if e.LineClearT != 0 {
+		t.Fatalf("expected LineClearT to decay to 0 after 1.0s, got %v", e.LineClearT)
+	}
+
+	// 4. Tap Tile 2 then Tile 3 (last of Row 1, Ruby=0, exiting Right) -> Row Clear Right with StartX < EndX!
+	if !e.TapTile(2) || !e.TapTile(3) {
+		t.Fatalf("expected Row 1 tiles to clear")
+	}
+	if e.LineClearKind != LineClearRow || e.LineClearDir != DirRight || e.LineClearColor != 0 || !(e.LineClearStartX < e.LineClearEndX) {
+		t.Fatalf("expected Row Clear Right color=0 with StartX < EndX, got kind=%d dir=%d color=%d start=%v end=%v",
+			e.LineClearKind, e.LineClearDir, e.LineClearColor, e.LineClearStartX, e.LineClearEndX)
+	}
+
+	// 5. Row 2 has only 1 tile (Tile 5 at (0,2), DirUp). Clearing Tile 5 leaves Tile 4 at (0,3) so Col 0 is NOT empty yet.
+	// Clearing Tile 4 next (last of Col 0, Cobalt=1, exiting Down) -> MUST fire Column Clear Down with StartZ < EndZ!
+	eventsBeforeCol := e.LineClearEvents
+	if !e.TapTile(5) {
+		t.Fatalf("expected TapTile(5) to succeed")
+	}
+	if e.LineClearEvents != eventsBeforeCol {
+		t.Fatalf("expected 1-pearl Row 2 with DirUp NOT to fire LineClear, got %d vs %d", e.LineClearEvents, eventsBeforeCol)
+	}
+	if !e.TapTile(4) {
+		t.Fatalf("expected TapTile(4) to succeed")
+	}
+	if e.LineClearEvents != eventsBeforeCol+1 || e.LineClearKind != LineClearCol || e.LineClearDir != DirDown || e.LineClearColor != 1 || !(e.LineClearStartZ < e.LineClearEndZ) {
+		t.Fatalf("expected Column Clear Down color=1 with StartZ < EndZ, got events=%d kind=%d dir=%d color=%d startZ=%v endZ=%v",
+			e.LineClearEvents, e.LineClearKind, e.LineClearDir, e.LineClearColor, e.LineClearStartZ, e.LineClearEndZ)
+	}
+
+	// 6. Tap Tile 6 (last of Col 3, Emerald=2, exiting Up) -> MUST fire Column Clear Up with StartZ > EndZ!
+	eventsBeforeUp := e.LineClearEvents
+	if !e.TapTile(6) {
+		t.Fatalf("expected TapTile(6) to succeed")
+	}
+	if e.LineClearEvents != eventsBeforeUp+1 || e.LineClearKind != LineClearCol || e.LineClearDir != DirUp || e.LineClearColor != 2 || !(e.LineClearStartZ > e.LineClearEndZ) {
+		t.Fatalf("expected Column Clear Up color=2 with StartZ > EndZ, got events=%d kind=%d dir=%d color=%d startZ=%v endZ=%v",
+			e.LineClearEvents, e.LineClearKind, e.LineClearDir, e.LineClearColor, e.LineClearStartZ, e.LineClearEndZ)
+	}
+}
+
+
