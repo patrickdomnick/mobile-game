@@ -23,8 +23,8 @@
     "undoPenalty": 150
   },
   "leaderboard": {
-    "mode": "mock",
-    "apiBaseUrl": "",
+    "mode": "cloudflare",
+    "apiBaseUrl": "https://pearl-loom-leaderboard.patrick-386.workers.dev",
     "requestTimeoutMs": 3500
   }
 }

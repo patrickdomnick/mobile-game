@@ -14,12 +14,16 @@ jobs:
     name: Probe Cloudflare Worker & D1 Health
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Probe /api/health
         env:
-          API_URL: ${{ vars.LEADERBOARD_API_URL }}
+          API_URL_VAR: ${{ vars.LEADERBOARD_API_URL }}
         run: |
+          API_URL="${API_URL_VAR:-$(node -e "const c = JSON.parse(require('fs').readFileSync('public/config.json','utf8')); console.log(c.leaderboard?.apiBaseUrl || '');")}"
           if [ -z "$API_URL" ]; then
-            echo "::notice::LEADERBOARD_API_URL repo variable not set yet — skipping live health probe."
+            echo "::notice::No LEADERBOARD_API_URL variable or public/config.json apiBaseUrl set — skipping live health probe."
             exit 0
           fi
           BODY=$(curl -sf --max-time 10 "${API_URL%/}/api/health")

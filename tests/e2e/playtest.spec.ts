@@ -7,6 +7,7 @@ const RESULTS_DIR = path.resolve(process.cwd(), 'test-results');
 test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature Previews, Custom Mode & Gameplay E2E', () => {
   test('verifies First-Load 3D Unravel Intro, Tutorial Tooltips & Scoring Guide, 4-Row Start Menu, Theme-Synced 1-Col Level Select, Daily Library, Random Studio, Custom Builder, Special Pearl Tooltips & Full Gameplay', async ({
     page,
+    context,
     request,
   }) => {
     fs.mkdirSync(RESULTS_DIR, { recursive: true });
@@ -47,6 +48,24 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     const configJson = await configRes.json();
     expect(configJson.version).toBe(1);
     expect(configJson.jiggle.intervalMs).toBeGreaterThan(0);
+    expect(configJson.leaderboard?.mode).toBe('cloudflare');
+    expect(configJson.leaderboard?.apiBaseUrl).toMatch(/^https:\/\/.+\.workers\.dev$/);
+
+    // Keep headless E2E offline & deterministic (including Service Worker precache!) so automated tests never pollute production D1!
+    await context.route('**/config.json', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...configJson,
+          leaderboard: {
+            ...configJson.leaderboard,
+            mode: 'mock',
+            apiBaseUrl: '',
+          },
+        }),
+      });
+    });
 
     const levelsRes = await request.get('/levels.json');
     expect(levelsRes.status()).toBe(200);
