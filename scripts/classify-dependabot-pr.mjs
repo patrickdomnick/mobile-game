@@ -15,6 +15,8 @@ const TABLE_ROW_RE = /\|\s*\[?([^|\]]+?)\]?(?:\([^)]+\))?\s*\|\s*`?v?(\d+)(?:\.(
 export function extractVersionBumps(title = '', body = '') {
   const bumps = [];
   const seen = new Set();
+  // Strip Dependabot collapsible release-note / commit-log blocks so upstream changelogs never false-positive as major bumps
+  const summaryBody = String(body).replace(/<details\b[\s\S]*?<\/details>/gi, '');
 
   const record = (fromMajor, fromRaw, toMajor, toRaw) => {
     const key = `${fromRaw}->${toRaw}`;
@@ -29,7 +31,7 @@ export function extractVersionBumps(title = '', body = '') {
     });
   };
 
-  for (const text of [String(title), String(body)]) {
+  for (const text of [String(title), summaryBody]) {
     FROM_TO_RE.lastIndex = 0;
     let m;
     while ((m = FROM_TO_RE.exec(text)) !== null) {
@@ -41,7 +43,7 @@ export function extractVersionBumps(title = '', body = '') {
 
   TABLE_ROW_RE.lastIndex = 0;
   let tm;
-  while ((tm = TABLE_ROW_RE.exec(String(body))) !== null) {
+  while ((tm = TABLE_ROW_RE.exec(summaryBody)) !== null) {
     const fromRaw = [tm[2], tm[3], tm[4]].filter((p) => p !== undefined).join('.');
     const toRaw = [tm[5], tm[6], tm[7]].filter((p) => p !== undefined).join('.');
     record(tm[2], fromRaw, tm[5], toRaw);

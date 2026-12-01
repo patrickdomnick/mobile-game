@@ -792,6 +792,15 @@ test('classify-dependabot-pr.mjs auto-merges minor/patch/grouped/security update
   });
   assert.equal(unknownPr.allowAutoMerge, false);
   assert.equal(unknownPr.reason, 'unrecognized_version_format');
+
+  // 7. Minor bump whose collapsible <details> release notes mention an upstream major bump -> still auto-merge!
+  const minorWithChangelogNoise = classifyDependabotPr({
+    title: 'chore(deps): bump vite from 8.3.8 to 8.4.0',
+    body: 'Bumps vite from 8.3.8 to 8.4.0.\n<details><summary>Release notes</summary>Bumps internal-tool from 1.0.0 to 2.0.0</details>',
+    labels: ['dependencies'],
+  });
+  assert.equal(minorWithChangelogNoise.allowAutoMerge, true);
+  assert.equal(minorWithChangelogNoise.reason, 'minor_or_patch');
 });
 
 
