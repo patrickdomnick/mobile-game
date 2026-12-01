@@ -232,6 +232,7 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
     '/api/auth/anon',
     '/api/auth/sync-code',
     '/api/auth/link',
+    '/api/me/sync',
     '/api/me/profile',
     '/api/me/ranks',
     '/api/boards/',
@@ -248,11 +249,65 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
   if (!workerSrc.includes('/api/health')) {
     errors.push('API contract: Worker workers/leaderboard/src/index.ts missing /api/health probe.');
   }
-  const boundRows = seedBounds.match(/^INSERT OR REPLACE INTO level_bounds /gm) ?? [];
-  if (boundRows.length !== expectedTotal) {
+  const boundMatches = [
+    ...seedBounds.matchAll(
+      /^INSERT OR REPLACE INTO level_bounds \(board_key, pearls, max_score\) VALUES \('curated:(\d+)',\s*(\d+),\s*(\d+)\);$/gm,
+    ),
+  ];
+  if (boundMatches.length !== expectedTotal) {
     errors.push(
-      `Backend bounds parity: workers/leaderboard/seed-bounds.sql has ${boundRows.length} rows != Go total (${expectedTotal}). Re-run "pnpm lb:export-sql".`,
+      `Backend bounds parity: workers/leaderboard/seed-bounds.sql has ${boundMatches.length} rows != Go total (${expectedTotal}). Re-run "pnpm lb:export-sql".`,
     );
+  } else if (Array.isArray(levelsJson.levels)) {
+    const boundsById = new Map();
+    for (const m of boundMatches) {
+      boundsById.set(Number(m[1]), { pearls: Number(m[2]), maxScore: Number(m[3]) });
+    }
+    for (const lvl of levelsJson.levels) {
+      const row = boundsById.get(lvl.id);
+      if (!row) {
+        errors.push(`Backend bounds parity: missing curated:${lvl.id} in workers/leaderboard/seed-bounds.sql.`);
+        continue;
+      }
+      const stitches = Array.isArray(lvl.stitches) ? lvl.stitches : [];
+      const expectedPearls = stitches.length;
+      if (row.pearls !== expectedPearls) {
+        errors.push(
+          `Backend bounds parity: curated:${lvl.id} has pearls=${row.pearls} in seed-bounds.sql != stitches.length (${expectedPearls}). Re-run "pnpm lb:export-sql".`,
+        );
+        break;
+      }
+      const colorSet = new Set();
+      const layerSet = new Set();
+      for (const s of stitches) {
+        if (Array.isArray(s)) {
+          if (typeof s[2] === 'number') colorSet.add(s[2]);
+          if (typeof s[3] === 'number') layerSet.add(s[3]);
+        }
+      }
+      let multSum = 0;
+      for (let i = 1; i <= expectedPearls; i++) {
+        multSum += Math.min(12, 1 + i);
+      }
+      const colors = colorSet.size > 0 ? colorSet.size : 4;
+      const layers = layerSet.size > 0 ? layerSet.size : 3;
+      const hearts = Math.max(0, Number(lvl.maxHearts ?? 0));
+      const rainbows = Math.max(0, Number(lvl.maxRainbows ?? 0));
+      const theoreticalCeiling =
+        125 * multSum + colors * 500 + layers * 750 + 2250 + hearts * 600 + rainbows * 250;
+      if (row.maxScore < theoreticalCeiling) {
+        errors.push(
+          `Backend bounds parity: curated:${lvl.id} max_score (${row.maxScore}) < sim/gameplay.go theoretical 125x ceiling (${theoreticalCeiling}). Re-run "pnpm lb:export-sql".`,
+        );
+        break;
+      }
+      if (row.maxScore > theoreticalCeiling * 2) {
+        errors.push(
+          `Backend bounds parity: curated:${lvl.id} max_score (${row.maxScore}) unexpectedly exceeds 2x theoretical ceiling (${theoreticalCeiling}).`,
+        );
+        break;
+      }
+    }
   }
 }
 

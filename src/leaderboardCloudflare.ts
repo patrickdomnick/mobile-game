@@ -10,6 +10,7 @@ import {
   type LeaderboardProvider,
   type LeaderboardQueryParams,
   type LeaderboardRankSummary,
+  type LeaderboardRejectionInfo,
   type LeaderboardSnapshot,
   type LinkAccountResult,
   type LocalScoreMergeItem,
@@ -129,6 +130,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
   private failureCount = 0;
   private circuitOpenUntil = 0;
   private lastStatus: 'online' | 'offline' | 'degraded' = 'online';
+  private lastRejection: LeaderboardRejectionInfo | null = null;
   private authPromise: Promise<StoredAuth | null> | null = null;
   private syncInFlight: Promise<FullSyncResult> | null = null;
 
@@ -166,6 +168,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       pendingOutbox: this.outbox.length,
       linkedDevices: this.auth?.linkedDevices ?? 1,
       hasDeviceToken: Boolean(this.auth?.token),
+      lastRejection: this.lastRejection,
     };
   }
 
@@ -541,6 +544,9 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     }
 
     if (res.ok && res.data) {
+      if (this.lastRejection?.boardKey === keyStr) {
+        this.lastRejection = null;
+      }
       this.saveBoardToCache(keyStr, res.data);
       const before = this.outbox.length;
       this.outbox = this.outbox.filter((x) => x.boardKey !== keyStr);
@@ -548,9 +554,29 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       return this.hydrateSnapshot(params, res.data, 'live');
     }
 
-    // Queue on network / 5xx / 429 rate-limit; drop silently on permanent 400 validation errors
+    // Queue on network / 5xx / 429 rate-limit; log & record structured diagnostics on 4xx validation rejections
     if (res.networkError || res.status === 429) {
       this.enqueueOutbox(item);
+    } else if (res.status >= 400 && res.status < 500) {
+      const errPayload = res.data as { error?: unknown; maxAllowed?: unknown } | null;
+      const reason = typeof errPayload?.error === 'string' ? errPayload.error : `http_${res.status}`;
+      const maxAllowed = typeof errPayload?.maxAllowed === 'number' ? errPayload.maxAllowed : undefined;
+      this.lastRejection = {
+        boardKey: keyStr,
+        status: res.status,
+        reason,
+        maxAllowed,
+        at: Date.now(),
+      };
+      console.warn('[leaderboard] Score rejected by server:', {
+        boardKey: keyStr,
+        status: res.status,
+        reason,
+        score: item.score,
+        maxStreak: item.maxStreak,
+        durationMs: item.durationMs,
+        ...(maxAllowed !== undefined ? { maxAllowed } : {}),
+      });
     }
     return null;
   }
@@ -643,6 +669,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
         displayName?: string;
         linkedDevices?: number;
         mergedCount?: number;
+        rejectedCount?: number;
         scores?: CloudScoreRecord[];
         summaries?: Record<string, LeaderboardRankSummary>;
       };
@@ -668,6 +695,15 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       }
 
       if (res.ok && res.data) {
+        const rejectedCount = typeof res.data.rejectedCount === 'number' ? res.data.rejectedCount : 0;
+        if (rejectedCount > 0) {
+          console.warn('[leaderboard] Some local scores skipped during cloud sync:', {
+            rejectedCount,
+            mergedCount: res.data.mergedCount ?? 0,
+          });
+        } else {
+          this.lastRejection = null;
+        }
         if (res.data.summaries) {
           this.rankCache = { ...this.rankCache, ...res.data.summaries };
           writeJsonStorage(RANK_CACHE_STORAGE_KEY, this.rankCache);
@@ -693,6 +729,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
           displayName: res.data.displayName,
           linkedDevices: res.data.linkedDevices,
           mergedCount: res.data.mergedCount ?? 0,
+          rejectedCount,
           remoteScores: Array.isArray(res.data.scores) ? res.data.scores : [],
         };
       }

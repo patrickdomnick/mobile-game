@@ -629,5 +629,113 @@ test('Cloudflare D1 SQL seed files cover all 220 curated level bounds and realis
   assert.ok(mockScoreRows.length >= 1000, 'seed-mock.sql should seed realistic scores across sample campaign levels');
 });
 
+test('CloudflareLeaderboardProvider records structured 400 rejection diagnostics and clears on clean recovery sync', async () => {
+  installMemoryStorage();
+  const { CloudflareLeaderboardProvider } = await import('../../src/leaderboardCloudflare.ts');
+
+  const warnings = [];
+  const origWarn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+
+  try {
+    const mockFetch = async (input, init = {}) => {
+      const url = String(input);
+      const method = init.method ?? 'GET';
+      if (url.endsWith('/api/auth/anon') && method === 'POST') {
+        return new Response(
+          JSON.stringify({ userId: 'u-rej', token: 'd'.repeat(64), displayName: 'Patrick', linkedDevices: 1 }),
+          { status: 201 },
+        );
+      }
+      if (url.endsWith('/api/scores') && method === 'POST') {
+        return new Response(
+          JSON.stringify({ error: 'score_out_of_bounds', maxAllowed: 33600 }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/me/sync') && method === 'POST') {
+        const body = JSON.parse(String(init.body ?? '{}'));
+        return new Response(
+          JSON.stringify({
+            displayName: 'Patrick',
+            linkedDevices: 1,
+            mergedCount: body.scores?.length ?? 0,
+            rejectedCount: 0,
+            scores: body.scores ?? [],
+            summaries: { 'curated:70': { rank: 1, totalPlayers: 1, percentile: 100, tier: 'gold' } },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 });
+    };
+
+    const provider = new CloudflareLeaderboardProvider({
+      apiBaseUrl: 'https://lb.example.test',
+      requestTimeoutMs: 1200,
+      getPlayerName: () => 'Patrick',
+      fetchImpl: mockFetch,
+    });
+
+    const params = {
+      meta: {
+        boardKey: { kind: 'curated', levelId: 70 },
+        eyebrow: 'NEON LOOM · LEVEL 16',
+        title: 'Warp Vortex',
+        subtitle: '6×6 · 28 pearls',
+        themeId: 1,
+        grid: '6×6',
+        pearls: 28,
+        colorCount: 4,
+      },
+      playerName: 'Patrick',
+      userRun: { score: 35_543, stars: 3, maxStreak: 22, cleanPct: 96 },
+    };
+
+    const res = await provider.submitRun(params, 18_000);
+    assert.equal(res, null);
+    const connAfter400 = provider.getConnectionState();
+    assert.equal(connAfter400.status, 'online', 'HTTP 400 must not mark healthy server offline');
+    assert.equal(connAfter400.lastRejection?.boardKey, 'curated:70');
+    assert.equal(connAfter400.lastRejection?.status, 400);
+    assert.equal(connAfter400.lastRejection?.reason, 'score_out_of_bounds');
+    assert.equal(connAfter400.lastRejection?.maxAllowed, 33600);
+    assert.ok(warnings.length >= 1, 'HTTP 400 score rejection must emit console.warn diagnostics');
+
+    // Once server bounds are fixed, clean reconciliation sync clears lastRejection
+    const syncRes = await provider.syncAllScores([{ boardKey: 'curated:70', score: 35_543, stars: 3, maxStreak: 22 }]);
+    assert.equal(syncRes.ok, true);
+    assert.equal(syncRes.rejectedCount, 0);
+    assert.equal(provider.getConnectionState().lastRejection, null);
+  } finally {
+    console.warn = origWarn;
+  }
+});
+
+test('inspect-leaderboard.mjs enforces strict SELECT-only SQL guard and parses .env cleanly', async () => {
+  const { assertReadOnlySql, parseEnvFile } = await import('../../scripts/inspect-leaderboard.mjs');
+
+  assert.equal(
+    assertReadOnlySql('SELECT COUNT(*) FROM scores WHERE board_key = ?1;'),
+    'SELECT COUNT(*) FROM scores WHERE board_key = ?1',
+  );
+  assert.throws(() => assertReadOnlySql('DELETE FROM scores'), /non-SELECT|mutating/i);
+  assert.throws(() => assertReadOnlySql('UPDATE users SET display_name = "x"'), /non-SELECT|mutating/i);
+  assert.throws(() => assertReadOnlySql('INSERT INTO scores VALUES (1)'), /non-SELECT|mutating/i);
+  assert.throws(() => assertReadOnlySql('DROP TABLE scores'), /non-SELECT|mutating/i);
+  assert.throws(() => assertReadOnlySql('PRAGMA table_info(scores)'), /non-SELECT|mutating/i);
+  assert.throws(() => assertReadOnlySql('SELECT 1; DELETE FROM scores'), /multi-statement/i);
+
+  const parsed = parseEnvFile(`
+    # comment
+    CLOUDFLARE_ACCOUNT_ID=acc_123
+    CLOUDFLARE_READ_TOKEN="tok_abc_456"
+    LEADERBOARD_API_URL='https://example.workers.dev'
+  `);
+  assert.equal(parsed.CLOUDFLARE_ACCOUNT_ID, 'acc_123');
+  assert.equal(parsed.CLOUDFLARE_READ_TOKEN, 'tok_abc_456');
+  assert.equal(parsed.LEADERBOARD_API_URL, 'https://example.workers.dev');
+});
+
 
 

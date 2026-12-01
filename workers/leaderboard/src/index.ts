@@ -363,19 +363,28 @@ async function execBatched(env: Env, stmts: readonly D1PreparedStatement[]): Pro
   }
 }
 
+interface RejectedBulkScore {
+  boardKey: string;
+  reason: string;
+}
+
 async function buildBulkUpsertStatements(
   env: Env,
   userId: string,
   rawItems: unknown,
   now: number,
-): Promise<D1PreparedStatement[]> {
-  if (!Array.isArray(rawItems) || rawItems.length === 0) return [];
+): Promise<{ stmts: D1PreparedStatement[]; rejected: RejectedBulkScore[] }> {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return { stmts: [], rejected: [] };
   const boundsMap = await loadAllBoundsMap(env);
   // Deduplicate incoming payload by boardKey keeping highest score/stars/streak
   const dedup = new Map<string, { score: number; stars: number; maxStreak: number; cleanPct: number }>();
+  const rejected: RejectedBulkScore[] = [];
 
   for (const raw of rawItems.slice(0, MAX_SYNC_SCORES) as IncomingScoreItem[]) {
-    if (typeof raw?.boardKey !== 'string' || !BOARD_KEY_RE.test(raw.boardKey)) continue;
+    if (typeof raw?.boardKey !== 'string' || !BOARD_KEY_RE.test(raw.boardKey)) {
+      rejected.push({ boardKey: 'invalid', reason: 'invalid_board_key' });
+      continue;
+    }
     const score = Math.floor(Number(raw.score));
     const stars = Math.floor(Number(raw.stars));
     const maxStreak = Math.floor(Number(raw.maxStreak));
@@ -383,8 +392,18 @@ async function buildBulkUpsertStatements(
     const bounds = raw.boardKey.startsWith('daily:')
       ? DAILY_BOUNDS
       : (boundsMap.get(raw.boardKey) ?? DEFAULT_FALLBACK_BOUNDS);
-    if (!Number.isFinite(score) || score <= 0 || score > bounds.maxScore) continue;
-    if (stars < 1 || stars > 3 || maxStreak < 1 || maxStreak > bounds.pearls + 6) continue;
+    if (!Number.isFinite(score) || score <= 0 || score > bounds.maxScore) {
+      rejected.push({ boardKey: raw.boardKey, reason: 'score_out_of_bounds' });
+      continue;
+    }
+    if (stars < 1 || stars > 3) {
+      rejected.push({ boardKey: raw.boardKey, reason: 'invalid_stars' });
+      continue;
+    }
+    if (maxStreak < 1 || maxStreak > bounds.pearls + 6) {
+      rejected.push({ boardKey: raw.boardKey, reason: 'invalid_streak' });
+      continue;
+    }
 
     const prev = dedup.get(raw.boardKey);
     if (!prev) {
@@ -403,7 +422,7 @@ async function buildBulkUpsertStatements(
   for (const [boardKey, s] of dedup.entries()) {
     stmts.push(buildUpsertScoreStmt(env, boardKey, userId, s.score, s.stars, s.maxStreak, s.cleanPct, now));
   }
-  return stmts;
+  return { stmts, rejected };
 }
 
 async function fetchAllUserScores(env: Env, userId: string): Promise<CloudUserScoreRow[]> {
@@ -598,7 +617,20 @@ export default {
         ]);
 
         // Merge ALL up to 320 validated local scores (Highest Score Wins + Always Add Unplayed Levels)
-        const upsertStmts = await buildBulkUpsertStatements(env, targetUser.user_id, body.localScores, now);
+        const { stmts: upsertStmts, rejected } = await buildBulkUpsertStatements(
+          env,
+          targetUser.user_id,
+          body.localScores,
+          now,
+        );
+        if (rejected.length > 0) {
+          logEvent('sync_score_rejected', {
+            endpoint: '/api/auth/link',
+            count: rejected.length,
+            sampleBoardKey: rejected[0].boardKey,
+            sampleReason: rejected[0].reason,
+          });
+        }
         if (upsertStmts.length > 0) {
           await execBatched(env, upsertStmts);
         }
@@ -614,6 +646,7 @@ export default {
           displayName: targetUser.display_name,
           linkedDevices: rankInfo.linkedDevices,
           mergedCount: upsertStmts.length,
+          rejectedCount: rejected.length,
           scores,
           summaries: rankInfo.summaries,
         });
@@ -645,7 +678,15 @@ export default {
           }
         }
 
-        const upsertStmts = await buildBulkUpsertStatements(env, user.userId, body.scores, now);
+        const { stmts: upsertStmts, rejected } = await buildBulkUpsertStatements(env, user.userId, body.scores, now);
+        if (rejected.length > 0) {
+          logEvent('sync_score_rejected', {
+            endpoint: '/api/me/sync',
+            count: rejected.length,
+            sampleBoardKey: rejected[0].boardKey,
+            sampleReason: rejected[0].reason,
+          });
+        }
         if (upsertStmts.length > 0) {
           await execBatched(env, upsertStmts);
         }
@@ -659,6 +700,7 @@ export default {
           displayName,
           linkedDevices: rankInfo.linkedDevices,
           mergedCount: upsertStmts.length,
+          rejectedCount: rejected.length,
           scores,
           summaries: rankInfo.summaries,
         });

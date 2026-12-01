@@ -76,12 +76,21 @@ export interface LeaderboardSnapshot {
   offlineNotice?: string;
 }
 
+export interface LeaderboardRejectionInfo {
+  boardKey: string;
+  status: number;
+  reason: string;
+  maxAllowed?: number;
+  at: number;
+}
+
 export interface LeaderboardConnectionState {
   mode: 'mock' | 'cloudflare';
   status: 'mock' | 'online' | 'offline' | 'degraded';
   pendingOutbox: number;
   linkedDevices: number;
   hasDeviceToken: boolean;
+  lastRejection?: LeaderboardRejectionInfo | null;
 }
 
 export interface SyncCodeResult {
@@ -103,6 +112,7 @@ export interface FullSyncResult {
   displayName?: string;
   linkedDevices?: number;
   mergedCount?: number;
+  rejectedCount?: number;
   remoteScores: CloudScoreRecord[];
 }
 

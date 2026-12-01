@@ -94,3 +94,8 @@ Update `public/config.json` and push to `main`:
   npx wrangler d1 time-travel restore pearl-loom-lb --timestamp=2026-12-01T10:00:00Z
   ```
 - **Instant App Kill-Switch**: Flip `"mode": "mock"` in `public/config.json` (fetched dynamically with `no-cache`) to immediately switch all PWAs off the live backend without rebuilding WASM.
+- **Read-Only Production Inspection CLI (`pnpm lb:inspect`)**:
+  - Copy `.env.example` → `.env.local` (gitignored) with a scoped **read-only** Cloudflare token (`Account > D1 > Read` + optional `Account > Workers Observability > Read`).
+  - Run `pnpm lb:inspect --health` (no token required), `pnpm lb:inspect --db`, `pnpm lb:inspect --board curated:70`, or `pnpm lb:inspect --logs --since 6h --json`.
+  - Enforces a strict `SELECT`-only SQL guard (`assertReadOnlySql`) so local inspection can never mutate production D1 rows.
+

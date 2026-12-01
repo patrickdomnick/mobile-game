@@ -276,23 +276,28 @@ test('Cloudflare Worker bi-directional sync (POST /api/me/sync & /api/auth/link)
   assert.equal(byKeyB.get('curated:109').score, 16_090);
   assert.equal(byKeyB.get('daily:20261201').score, 34_000);
 
-  // Device A syncs again -> pulls Device B's new levels (curated:3,4,10..109, daily) & upgraded curated:1 = 24,500!
+  // Device A syncs again with curated:70 (35,543 from Issue #1!) + 1 tampered score -> valid scores merge & rejectedCount === 1
   const syncA2 = await reqJson(env, 'POST', '/api/me/sync', {
     token: devA.data.token,
     body: {
       scores: [
         { boardKey: 'curated:0', score: 16_000, stars: 3, maxStreak: 14 },
         { boardKey: 'curated:1', score: 21_000, stars: 2, maxStreak: 11 },
+        { boardKey: 'curated:70', score: 35_543, stars: 3, maxStreak: 22 },
+        { boardKey: 'curated:0', score: 999_999, stars: 3, maxStreak: 12 }, // Tampered -> rejectedCount: 1
       ],
     },
   });
   assert.equal(syncA2.status, 200);
+  assert.equal(syncA2.data.rejectedCount, 1, 'tampered score in sync batch must be counted in rejectedCount');
   assert.equal(syncA2.data.scores.length, 106);
   const byKeyA = new Map(syncA2.data.scores.map((s) => [s.boardKey, s]));
   assert.equal(byKeyA.get('curated:1').score, 24_500);
   assert.equal(byKeyA.get('curated:4').score, 27_500);
+  assert.equal(byKeyA.get('curated:70').score, 35_543, 'Issue #1 live Warp Vortex 35,543 score must sync cleanly');
   assert.equal(byKeyA.get('daily:20261201').score, 34_000);
 
   db.close();
 });
+
 
