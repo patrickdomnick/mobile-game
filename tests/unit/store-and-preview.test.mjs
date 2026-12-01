@@ -364,12 +364,67 @@ test('CloudflareLeaderboardProvider handles dead server & offline errors with ze
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
+    if (url.endsWith('/api/me/sync') && method === 'POST') {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      const scores = Array.isArray(body.scores) ? body.scores : [];
+      const summaries = {};
+      for (const s of scores) {
+        summaries[s.boardKey] = { rank: 2, totalPlayers: 42, percentile: 5, tier: 'gold' };
+      }
+      return new Response(
+        JSON.stringify({
+          displayName: 'Patrick',
+          linkedDevices: 1,
+          mergedCount: scores.length,
+          scores,
+          summaries,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url.includes('/api/boards/') && method === 'GET') {
+      return new Response(
+        JSON.stringify({
+          boardKey: 'curated:0',
+          totalPlayers: 42,
+          podium: [
+            { rank: 1, playerName: 'Aurelia', initials: 'AU', avatarColor: '#e8245a', score: 17000, stars: 3, maxStreak: 12, cleanPct: 98, isCurrentUser: false },
+          ],
+          topEntries: [
+            { rank: 1, playerName: 'Aurelia', initials: 'AU', avatarColor: '#e8245a', score: 17000, stars: 3, maxStreak: 12, cleanPct: 98, isCurrentUser: false },
+            { rank: 2, playerName: 'Patrick', initials: 'PA', avatarColor: '#f5b82e', score: 15200, stars: 3, maxStreak: 12, cleanPct: 100, isCurrentUser: true },
+          ],
+          userEntry: { rank: 2, playerName: 'Patrick', initials: 'PA', avatarColor: '#f5b82e', score: 15200, stars: 3, maxStreak: 12, cleanPct: 100, isCurrentUser: true },
+          rivalAbove: { rank: 1, playerName: 'Aurelia', initials: 'AU', avatarColor: '#e8245a', score: 17000, stars: 3, maxStreak: 12, cleanPct: 98, isCurrentUser: false },
+          rivalBelow: null,
+          percentile: 5,
+          nextRankGap: 1800,
+          topTenScore: 15200,
+          leaderScore: 17000,
+          source: 'live',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
     if (url.endsWith('/api/auth/sync-code') && method === 'POST') {
       return new Response(JSON.stringify({ code: 'PL-7K4M-9X', expiresAt: Date.now() + 900_000 }), { status: 200 });
     }
     if (url.endsWith('/api/auth/link') && method === 'POST') {
       return new Response(
-        JSON.stringify({ userId: 'u-1', token: 'b'.repeat(64), displayName: 'Patrick', linkedDevices: 2 }),
+        JSON.stringify({
+          userId: 'u-1',
+          token: 'b'.repeat(64),
+          displayName: 'Patrick',
+          linkedDevices: 2,
+          scores: [
+            { boardKey: 'curated:0', score: 15200, stars: 3, maxStreak: 12 },
+            { boardKey: 'curated:5', score: 29400, stars: 3, maxStreak: 18 },
+          ],
+          summaries: {
+            'curated:0': { rank: 2, totalPlayers: 42, percentile: 5, tier: 'gold' },
+            'curated:5': { rank: 1, totalPlayers: 10, percentile: 10, tier: 'gold' },
+          },
+        }),
         { status: 200 },
       );
     }
@@ -399,19 +454,23 @@ test('CloudflareLeaderboardProvider handles dead server & offline errors with ze
     userRun: { score: 15200, stars: 3, maxStreak: 12, cleanPct: 100 },
   };
 
-  // 1. Dead server: submitRun & fetchBoardSnapshot must NEVER throw, must trip circuit breaker & queue to outbox!
-  const deadSubmit = await provider.submitRun(params, 14_000);
-  assert.equal(deadSubmit, null);
-  const stAfterDead = provider.getConnectionState();
-  assert.equal(stAfterDead.status, 'degraded');
-  assert.equal(stAfterDead.pendingOutbox, 1);
+  // 1. Single transient failure queues outbox WITHOUT prematurely flipping UI to degraded/Offline!
+  const deadSubmit1 = await provider.submitRun(params, 14_000);
+  assert.equal(deadSubmit1, null);
+  assert.equal(provider.getConnectionState().status, 'online', 'single transient failure must not flip UI into false Offline');
+  assert.equal(provider.getConnectionState().pendingOutbox, 1);
+
+  // 2. Second consecutive failure trips the 2-strike circuit breaker to prevent hammering a genuinely dead server
+  const deadSubmit2 = await provider.submitRun(params, 14_000);
+  assert.equal(deadSubmit2, null);
+  assert.equal(provider.getConnectionState().status, 'degraded');
 
   const callsBeforeBreaker = fetchCalls;
   const deadBoard = await provider.fetchBoardSnapshot(params);
   assert.equal(deadBoard.source, 'offline');
   assert.equal(fetchCalls, callsBeforeBreaker, 'circuit breaker must prevent hammering a dead server');
 
-  // 2. Server recovers: resetCircuitBreaker + flushOutbox syncs queued score & populates Level Select rank cache!
+  // 3. Server recovers: resetCircuitBreaker + flushOutbox syncs via single-batch /api/me/sync & populates rank cache!
   serverAlive = true;
   provider.resetCircuitBreaker();
   const flushed = await provider.flushOutbox();
@@ -422,12 +481,137 @@ test('CloudflareLeaderboardProvider handles dead server & offline errors with ze
   const cachedRank = provider.getUserRankSummary(params);
   assert.ok(cachedRank && cachedRank.rank === 2 && cachedRank.tier === 'gold');
 
-  // 3. Cross-device 8-char Sync Code generation & device linking
+  // 4. Cross-device 8-char Sync Code generation & bi-directional linking returns remoteScores!
   const codeRes = await provider.generateSyncCode();
   assert.equal(codeRes?.code, 'PL-7K4M-9X');
   const linkRes = await provider.linkWithSyncCode('PL-7K4M-9X', [{ boardKey: 'curated:0', score: 15200, stars: 3, maxStreak: 12 }]);
   assert.equal(linkRes.ok, true);
   assert.equal(linkRes.linkedDevices, 2);
+  assert.equal(linkRes.remoteScores?.length, 2);
+});
+
+test('CloudflareLeaderboardProvider.fetchBoardSnapshot self-heals pre-update local scores missing online', async () => {
+  installMemoryStorage();
+  const { CloudflareLeaderboardProvider } = await import('../../src/leaderboardCloudflare.ts');
+  let syncedScore = null;
+  const mockFetch = async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method ?? 'GET';
+    if (url.endsWith('/api/auth/anon') && method === 'POST') {
+      return new Response(
+        JSON.stringify({ userId: 'u-heal', token: 'c'.repeat(64), displayName: 'Patrick', linkedDevices: 1 }),
+        { status: 201 },
+      );
+    }
+    if (url.endsWith('/api/me/sync') && method === 'POST') {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      syncedScore = body.scores?.[0]?.score ?? null;
+      return new Response(
+        JSON.stringify({
+          displayName: 'Patrick',
+          linkedDevices: 1,
+          mergedCount: 1,
+          scores: body.scores ?? [],
+          summaries: { 'curated:8': { rank: 1, totalPlayers: 1, percentile: 100, tier: 'gold' } },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/api/boards/curated%3A8') && method === 'GET') {
+      const userEntry = syncedScore
+        ? { rank: 1, playerName: 'Patrick', initials: 'PA', avatarColor: '#f5b82e', score: syncedScore, stars: 3, maxStreak: 22, cleanPct: 95, isCurrentUser: true }
+        : null;
+      return new Response(
+        JSON.stringify({
+          boardKey: 'curated:8',
+          totalPlayers: userEntry ? 1 : 0,
+          podium: userEntry ? [userEntry] : [],
+          topEntries: userEntry ? [userEntry] : [],
+          userEntry,
+          rivalAbove: null,
+          rivalBelow: null,
+          percentile: userEntry ? 100 : null,
+          nextRankGap: null,
+          topTenScore: userEntry ? userEntry.score : 0,
+          leaderScore: userEntry ? userEntry.score : 0,
+          source: 'live',
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 });
+  };
+
+  const provider = new CloudflareLeaderboardProvider({
+    apiBaseUrl: 'https://lb.example.test',
+    requestTimeoutMs: 1200,
+    getPlayerName: () => 'Patrick',
+    fetchImpl: mockFetch,
+  });
+
+  const snap = await provider.fetchBoardSnapshot({
+    meta: {
+      boardKey: { kind: 'curated', levelId: 8 },
+      eyebrow: 'JEWEL ATELIER · LEVEL 09',
+      title: 'Amber Filigree',
+      subtitle: '6×6 · 26 pearls',
+      themeId: 0,
+      grid: '6×6',
+      pearls: 26,
+      colorCount: 4,
+    },
+    playerName: 'Patrick',
+    userRun: { score: 37_200, stars: 3, maxStreak: 22, cleanPct: 95 },
+  });
+
+  assert.equal(snap.source, 'live');
+  assert.equal(syncedScore, 37_200, 'missing pre-update local score must auto-sync via /api/me/sync');
+  assert.equal(snap.userEntry?.rank, 1);
+  assert.equal(snap.userEntry?.score, 37_200);
+});
+
+test('EmbroideryGalleryStore.mergeCloudScores implements Highest Score Wins + Always Add Unplayed Levels cleanly', () => {
+  installMemoryStorage();
+  const store = new EmbroideryGalleryStore();
+
+  // Local device beat Level 0 (16,000, 3★), Level 1 (18,000, 2★), and Daily 20261201 (22,000 with stitch preview)
+  store.recordCompletion('curated', 0, 16_000, 3, 14);
+  store.recordCompletion('curated', 1, 18_000, 2, 10);
+  store.recordCompletion('daily', 0, 22_000, 2, 12, {
+    seed: 20261201,
+    theme: 1,
+    grid: '6×6',
+    pearls: 32,
+    stitches: [[0, 0, 1]],
+  });
+
+  const stats = store.mergeCloudScores([
+    { boardKey: 'curated:0', score: 11_000, stars: 1, maxStreak: 5 }, // Lower -> ignored (Highest Score Wins!)
+    { boardKey: 'curated:1', score: 23_500, stars: 3, maxStreak: 15 }, // Higher -> upgrades Level 1!
+    { boardKey: 'curated:2', score: 25_000, stars: 3, maxStreak: 18 }, // Unplayed locally -> added!
+    { boardKey: 'daily:20261201', score: 29_000, stars: 3, maxStreak: 20 }, // Higher daily -> upgrades while keeping stitches!
+    { boardKey: 'daily:20261130', score: 27_500, stars: 3, maxStreak: 19 }, // Unplayed daily -> added!
+  ]);
+
+  assert.equal(stats.changed, true);
+  assert.equal(stats.addedCurated, 1);
+  assert.equal(stats.upgradedCurated, 1);
+  assert.equal(stats.addedDaily, 1);
+  assert.equal(stats.upgradedDaily, 1);
+
+  const snap = store.getSnapshot();
+  assert.equal(snap.completedCurated[0].bestScore, 16_000, 'lower cloud score must never overwrite higher local PB');
+  assert.equal(snap.completedCurated[1].bestScore, 23_500, 'higher cloud score must win over lower local PB');
+  assert.equal(snap.completedCurated[1].bestStars, 3);
+  assert.equal(snap.completedCurated[2].bestScore, 25_000, 'unplayed cloud level must be added locally');
+  assert.equal(store.isLevelUnlocked(3, [0, 1, 2, 3, 4]), true, 'syncing curated:2 must automatically unlock curated:3');
+
+  const d1 = snap.dailyHistory.find((d) => d.dateKey === 20261201);
+  const d0 = snap.dailyHistory.find((d) => d.dateKey === 20261130);
+  assert.equal(d1?.bestScore, 29_000);
+  assert.equal(d1?.stitches.length, 1, 'upgrading daily PB from cloud must preserve local embroidery stitches');
+  assert.equal(d0?.bestScore, 27_500);
+  assert.equal(store.exportSyncableScores().length, 5);
 });
 
 test('Cloudflare D1 SQL seed files cover all 220 curated level bounds and realistic local mock scores', () => {
@@ -437,11 +621,13 @@ test('Cloudflare D1 SQL seed files cover all 220 curated level bounds and realis
 
   const boundRows = boundsSql.match(/^INSERT OR REPLACE INTO level_bounds /gm) ?? [];
   assert.equal(boundRows.length, 220, 'seed-bounds.sql must contain exact bounds for all 220 curated levels');
+  assert.match(boundsSql, /'curated:54', 64, \d{6}/, '8x8 64-pearl curated:54 must have exact 64-pearl 6-digit ceiling');
 
   const mockUserRows = mockSql.match(/^INSERT OR REPLACE INTO users /gm) ?? [];
   const mockScoreRows = mockSql.match(/^INSERT OR REPLACE INTO scores /gm) ?? [];
   assert.ok(mockUserRows.length >= 24, 'seed-mock.sql should seed a rich roster of mock users');
   assert.ok(mockScoreRows.length >= 1000, 'seed-mock.sql should seed realistic scores across sample campaign levels');
 });
+
 
 

@@ -202,5 +202,97 @@ test('Cloudflare Worker API executes end-to-end against real SQLite D1: health, 
   assert.equal(replayLink.status, 400);
   assert.equal(replayLink.data.error, 'code_invalid_or_expired');
 
+  // 8. 8x8 Hardcore 64-pearl level (curated:54) with high 3-star score & 60x streak must be ACCEPTED by exact stitch bounds!
+  db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(authA.data.userId);
+  const hardcoreSub = await reqJson(env, 'POST', '/api/scores', {
+    token: authA.data.token,
+    body: { boardKey: 'curated:54', score: 84_500, stars: 3, maxStreak: 60, cleanPct: 98, durationMs: 32_000 },
+  });
+  assert.equal(hardcoreSub.status, 200);
+  assert.equal(hardcoreSub.data.userEntry.score, 84_500);
+
   db.close();
 });
+
+test('Cloudflare Worker bi-directional sync (POST /api/me/sync & /api/auth/link): Highest Score Wins, Always Add Unplayed Levels & >100 chunked scores', async () => {
+  const { db, d1 } = createSqliteD1();
+  const env = { DB: d1, ALLOWED_ORIGINS: 'https://patrickdomnick.github.io' };
+
+  // Device A registers & syncs Levels 0, 1, 2 (Level 1 = 21,000, 2 stars)
+  const devA = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: { displayName: 'Patrick', platform: 'ios-pwa' },
+  });
+  assert.equal(devA.status, 201);
+
+  const syncA1 = await reqJson(env, 'POST', '/api/me/sync', {
+    token: devA.data.token,
+    body: {
+      displayName: 'Patrick',
+      scores: [
+        { boardKey: 'curated:0', score: 16_000, stars: 3, maxStreak: 14 },
+        { boardKey: 'curated:1', score: 21_000, stars: 2, maxStreak: 11 },
+        { boardKey: 'curated:2', score: 22_000, stars: 3, maxStreak: 18 },
+      ],
+    },
+  });
+  assert.equal(syncA1.status, 200);
+  assert.equal(syncA1.data.mergedCount, 3);
+  assert.equal(syncA1.data.scores.length, 3);
+
+  // Device A generates Sync Code; Device B has Levels 1 (higher: 24,500!), 3, 4 + Daily + 100 more levels (>60 cap!)
+  const codeRes = await reqJson(env, 'POST', '/api/auth/sync-code', { token: devA.data.token });
+  assert.equal(codeRes.status, 200);
+
+  const devBScores = [
+    { boardKey: 'curated:0', score: 12_000, stars: 1, maxStreak: 6 }, // LOWER than Device A -> Device A's 16,000 MUST win!
+    { boardKey: 'curated:1', score: 24_500, stars: 3, maxStreak: 15 }, // HIGHER than Device A -> Device B's 24,500 MUST win!
+    { boardKey: 'curated:3', score: 26_000, stars: 3, maxStreak: 20 },
+    { boardKey: 'curated:4', score: 27_500, stars: 3, maxStreak: 21 },
+    { boardKey: 'daily:20261201', score: 34_000, stars: 3, maxStreak: 24 },
+  ];
+  for (let id = 10; id < 110; id++) {
+    devBScores.push({ boardKey: `curated:${id}`, score: 15_000 + id * 10, stars: 3, maxStreak: 10 });
+  }
+
+  const linkB = await reqJson(env, 'POST', '/api/auth/link', {
+    body: {
+      code: codeRes.data.code,
+      platform: 'desktop-pwa',
+      localScores: devBScores,
+    },
+  });
+  assert.equal(linkB.status, 200);
+  assert.equal(linkB.data.linkedDevices, 2);
+  // Total merged boards = curated:0,1,2,3,4 (5) + daily:20261201 (1) + curated:10..109 (100) = 106!
+  assert.equal(linkB.data.scores.length, 106, 'all >100 levels from both devices must merge without 60-score truncation');
+
+  const byKeyB = new Map(linkB.data.scores.map((s) => [s.boardKey, s]));
+  assert.equal(byKeyB.get('curated:0').score, 16_000, 'Highest Score Wins: Device A 16,000 beats Device B 12,000');
+  assert.equal(byKeyB.get('curated:0').stars, 3);
+  assert.equal(byKeyB.get('curated:1').score, 24_500, 'Highest Score Wins: Device B 24,500 beats Device A 21,000');
+  assert.equal(byKeyB.get('curated:1').stars, 3);
+  assert.equal(byKeyB.get('curated:2').score, 22_000, 'Device B pulled unplayed curated:2 from Device A');
+  assert.equal(byKeyB.get('curated:3').score, 26_000);
+  assert.equal(byKeyB.get('curated:109').score, 16_090);
+  assert.equal(byKeyB.get('daily:20261201').score, 34_000);
+
+  // Device A syncs again -> pulls Device B's new levels (curated:3,4,10..109, daily) & upgraded curated:1 = 24,500!
+  const syncA2 = await reqJson(env, 'POST', '/api/me/sync', {
+    token: devA.data.token,
+    body: {
+      scores: [
+        { boardKey: 'curated:0', score: 16_000, stars: 3, maxStreak: 14 },
+        { boardKey: 'curated:1', score: 21_000, stars: 2, maxStreak: 11 },
+      ],
+    },
+  });
+  assert.equal(syncA2.status, 200);
+  assert.equal(syncA2.data.scores.length, 106);
+  const byKeyA = new Map(syncA2.data.scores.map((s) => [s.boardKey, s]));
+  assert.equal(byKeyA.get('curated:1').score, 24_500);
+  assert.equal(byKeyA.get('curated:4').score, 27_500);
+  assert.equal(byKeyA.get('daily:20261201').score, 34_000);
+
+  db.close();
+});
+

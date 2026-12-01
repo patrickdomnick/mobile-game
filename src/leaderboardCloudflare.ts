@@ -3,6 +3,8 @@ import {
   MockLeaderboardProvider,
   boardKeyToString,
   extractInitials,
+  type CloudScoreRecord,
+  type FullSyncResult,
   type LeaderboardConnectionState,
   type LeaderboardEntry,
   type LeaderboardProvider,
@@ -21,8 +23,10 @@ const BOARD_CACHE_STORAGE_KEY = 'pearl-loom-lb-boards-v1';
 const OUTBOX_STORAGE_KEY = 'pearl-loom-lb-outbox-v1';
 
 const MAX_CACHED_BOARDS = 24;
-const MAX_OUTBOX_ITEMS = 40;
-const CIRCUIT_BACKOFFS_MS = [15_000, 30_000, 60_000];
+const MAX_OUTBOX_ITEMS = 60;
+const MAX_SYNC_PAYLOAD_ITEMS = 320;
+const CIRCUIT_FAILURE_THRESHOLD = 2;
+const CIRCUIT_BACKOFFS_MS = [8_000, 15_000, 30_000];
 
 interface StoredAuth {
   userId: string;
@@ -105,9 +109,9 @@ function writeJsonStorage(key: string, val: unknown): void {
  *
  * Guarantees:
  * - Zero unhandled rejections, zero console error spam, zero UI lockups when offline or server is dead.
- * - Strict AbortController timeout on every request (default 3.5s read / 4.5s write).
- * - Exponential circuit breaker (15s -> 30s -> 60s) so dead servers never drain iPhone battery.
- * - Persistent Offline Outbox that queues runs and auto-flushes when connectivity returns.
+ * - Strict AbortController timeout on every request (default 6.5s read / 8.5s write).
+ * - Two-strike exponential circuit breaker (8s -> 15s -> 30s) so single mobile blips never show false Offline.
+ * - Single-batch bi-directional CRDT sync (POST /api/me/sync) backfilling pre-update scores & pulling multi-device progress.
  * - Synchronous local rank & board cache so Level Select stays 120 FPS.
  */
 export class CloudflareLeaderboardProvider implements LeaderboardProvider {
@@ -126,12 +130,12 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
   private circuitOpenUntil = 0;
   private lastStatus: 'online' | 'offline' | 'degraded' = 'online';
   private authPromise: Promise<StoredAuth | null> | null = null;
-  private flushInFlight = false;
+  private syncInFlight: Promise<FullSyncResult> | null = null;
 
   constructor(opts: CloudflareProviderOptions) {
     this.apiBaseUrl = opts.apiBaseUrl.replace(/\/+$/, '');
-    this.readTimeoutMs = Math.max(1000, opts.requestTimeoutMs ?? 3500);
-    this.writeTimeoutMs = Math.max(this.readTimeoutMs, Math.min(9000, this.readTimeoutMs + 1000));
+    this.readTimeoutMs = Math.max(1000, opts.requestTimeoutMs ?? 6500);
+    this.writeTimeoutMs = Math.max(this.readTimeoutMs, Math.min(12_000, this.readTimeoutMs + 2000));
     this.getPlayerName = opts.getPlayerName;
     this.fetchFn = opts.fetchImpl ?? ((input, init) => fetch(input, init));
 
@@ -171,6 +175,15 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     this.lastStatus = typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online';
   }
 
+  private clearStaleAuth(): void {
+    this.auth = null;
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   private isCircuitOpen(): boolean {
     return this.circuitOpenUntil > Date.now();
   }
@@ -183,10 +196,18 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
 
   private recordNetworkFailure(): void {
     const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-    this.lastStatus = isOffline ? 'offline' : 'degraded';
-    const idx = Math.min(this.failureCount, CIRCUIT_BACKOFFS_MS.length - 1);
-    this.circuitOpenUntil = Date.now() + CIRCUIT_BACKOFFS_MS[idx];
-    this.failureCount = Math.min(this.failureCount + 1, CIRCUIT_BACKOFFS_MS.length);
+    this.failureCount = Math.min(this.failureCount + 1, CIRCUIT_BACKOFFS_MS.length + CIRCUIT_FAILURE_THRESHOLD);
+    if (isOffline) {
+      this.lastStatus = 'offline';
+      this.circuitOpenUntil = Date.now() + CIRCUIT_BACKOFFS_MS[0];
+      return;
+    }
+    // Require 2 consecutive failures before tripping the circuit breaker so a single cellular hiccup doesn't lock out the UI
+    if (this.failureCount >= CIRCUIT_FAILURE_THRESHOLD) {
+      this.lastStatus = 'degraded';
+      const idx = Math.min(this.failureCount - CIRCUIT_FAILURE_THRESHOLD, CIRCUIT_BACKOFFS_MS.length - 1);
+      this.circuitOpenUntil = Date.now() + CIRCUIT_BACKOFFS_MS[idx];
+    }
   }
 
   private async safeJsonFetch<T>(
@@ -414,14 +435,54 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
 
   async fetchBoardSnapshot(params: LeaderboardQueryParams): Promise<LeaderboardSnapshot> {
     const keyStr = boardKeyToString(params.meta.boardKey);
-    const res = await this.safeJsonFetch<WorkerBoardPayload>(`/api/boards/${encodeURIComponent(keyStr)}`, {
+    if (!this.auth?.token && params.userRun) {
+      await this.ensureAuth();
+    }
+
+    let res = await this.safeJsonFetch<WorkerBoardPayload>(`/api/boards/${encodeURIComponent(keyStr)}`, {
       method: 'GET',
       token: this.auth?.token,
     });
 
     if (res.ok && res.data) {
-      this.saveBoardToCache(keyStr, res.data);
-      return this.hydrateSnapshot(params, res.data, 'live');
+      let data = res.data;
+
+      // Self-heal: if this device has a completed local score that is missing online OR higher than the server PB,
+      // sync it immediately via /api/me/sync (no 2.5s rate-limit collision) and refresh the live board!
+      const localRun = params.userRun;
+      if (
+        localRun &&
+        localRun.score > 0 &&
+        (!data.userEntry || localRun.score > data.userEntry.score)
+      ) {
+        const auth = await this.ensureAuth(true);
+        if (auth) {
+          const healRes = await this.syncAllScores(
+            [
+              {
+                boardKey: keyStr,
+                score: Math.round(localRun.score),
+                stars: Math.max(1, Math.min(3, Math.round(localRun.stars))),
+                maxStreak: Math.max(1, Math.round(localRun.maxStreak)),
+                cleanPct: Math.max(0, Math.min(100, Math.round(localRun.cleanPct ?? 90))),
+              },
+            ],
+            { bypassCircuit: true, displayName: params.playerName },
+          );
+          if (healRes.ok) {
+            const refreshed = await this.safeJsonFetch<WorkerBoardPayload>(
+              `/api/boards/${encodeURIComponent(keyStr)}`,
+              { method: 'GET', token: this.auth?.token, bypassCircuit: true },
+            );
+            if (refreshed.ok && refreshed.data) {
+              data = refreshed.data;
+            }
+          }
+        }
+      }
+
+      this.saveBoardToCache(keyStr, data);
+      return this.hydrateSnapshot(params, data, 'live');
     }
 
     const cached = this.boardCache[keyStr];
@@ -453,21 +514,34 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       queuedAt: Date.now(),
     };
 
-    const auth = await this.ensureAuth();
+    let auth = await this.ensureAuth();
     if (!auth) {
       this.enqueueOutbox(item);
       return null;
     }
 
-    const res = await this.safeJsonFetch<WorkerBoardPayload>('/api/scores', {
+    let res = await this.safeJsonFetch<WorkerBoardPayload>('/api/scores', {
       method: 'POST',
       token: auth.token,
       body: item,
     });
 
+    // Self-recover once if a stored device token was invalidated
+    if (res.status === 401) {
+      this.clearStaleAuth();
+      auth = await this.ensureAuth(true);
+      if (auth) {
+        res = await this.safeJsonFetch<WorkerBoardPayload>('/api/scores', {
+          method: 'POST',
+          token: auth.token,
+          body: item,
+          bypassCircuit: true,
+        });
+      }
+    }
+
     if (res.ok && res.data) {
       this.saveBoardToCache(keyStr, res.data);
-      // Remove from outbox if previously queued
       const before = this.outbox.length;
       this.outbox = this.outbox.filter((x) => x.boardKey !== keyStr);
       if (this.outbox.length !== before) writeJsonStorage(OUTBOX_STORAGE_KEY, this.outbox);
@@ -483,7 +557,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
 
   async refreshMyRankSummaries(): Promise<boolean> {
     if (!this.auth?.token) return false;
-    const res = await this.safeJsonFetch<{
+    let res = await this.safeJsonFetch<{
       displayName?: string;
       linkedDevices?: number;
       summaries?: Record<string, LeaderboardRankSummary>;
@@ -491,6 +565,11 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       method: 'GET',
       token: this.auth.token,
     });
+
+    if (res.status === 401) {
+      this.clearStaleAuth();
+      return false;
+    }
 
     if (res.ok && res.data?.summaries) {
       this.rankCache = { ...this.rankCache, ...res.data.summaries };
@@ -504,14 +583,140 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     return false;
   }
 
+  /**
+   * Bi-directional single-batch cloud sync (POST /api/me/sync):
+   * - Uploads all local completions + queued outbox runs (Highest Score Wins on server).
+   * - Downloads ALL cloud scores + rank summaries so caller can merge unplayed levels & higher PBs locally.
+   */
+  async syncAllScores(
+    localScores: readonly LocalScoreMergeItem[],
+    opts: { bypassCircuit?: boolean; displayName?: string } = {},
+  ): Promise<FullSyncResult> {
+    if (this.syncInFlight) return this.syncInFlight;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.lastStatus = 'offline';
+      return { ok: false, remoteScores: [] };
+    }
+    if (!opts.bypassCircuit && this.isCircuitOpen()) {
+      return { ok: false, remoteScores: [] };
+    }
+
+    const run = (async (): Promise<FullSyncResult> => {
+      const bypass = Boolean(opts.bypassCircuit);
+      let auth = await this.ensureAuth(bypass);
+      if (!auth) return { ok: false, remoteScores: [] };
+
+      // Combine local gallery scores + queued outbox items (deduplicated by Highest Score Wins)
+      const combinedMap = new Map<string, LocalScoreMergeItem>();
+      const addItem = (s: LocalScoreMergeItem): void => {
+        if (!s?.boardKey || s.score <= 0) return;
+        const prev = combinedMap.get(s.boardKey);
+        if (!prev) {
+          combinedMap.set(s.boardKey, {
+            boardKey: s.boardKey,
+            score: Math.round(s.score),
+            stars: Math.max(1, Math.min(3, Math.round(s.stars))),
+            maxStreak: Math.max(1, Math.round(s.maxStreak)),
+            cleanPct: Math.max(0, Math.min(100, Math.round(s.cleanPct ?? 90))),
+          });
+        } else {
+          combinedMap.set(s.boardKey, {
+            boardKey: s.boardKey,
+            score: Math.max(prev.score, Math.round(s.score)),
+            stars: Math.max(prev.stars, Math.max(1, Math.min(3, Math.round(s.stars)))),
+            maxStreak: Math.max(prev.maxStreak, Math.max(1, Math.round(s.maxStreak))),
+            cleanPct: Math.max(prev.cleanPct ?? 90, Math.max(0, Math.min(100, Math.round(s.cleanPct ?? 90)))),
+          });
+        }
+      };
+      for (const s of localScores) addItem(s);
+      for (const o of this.outbox) addItem(o);
+
+      const payloadScores = Array.from(combinedMap.values()).slice(0, MAX_SYNC_PAYLOAD_ITEMS);
+      const outboxKeysSent = new Set(this.outbox.map((o) => o.boardKey));
+      const body = {
+        displayName: (opts.displayName ?? this.getPlayerName()).trim() || 'You',
+        scores: payloadScores,
+      };
+
+      type SyncResponse = {
+        displayName?: string;
+        linkedDevices?: number;
+        mergedCount?: number;
+        scores?: CloudScoreRecord[];
+        summaries?: Record<string, LeaderboardRankSummary>;
+      };
+
+      let res = await this.safeJsonFetch<SyncResponse>('/api/me/sync', {
+        method: 'POST',
+        token: auth.token,
+        body,
+        bypassCircuit: bypass,
+      });
+
+      if (res.status === 401) {
+        this.clearStaleAuth();
+        auth = await this.ensureAuth(true);
+        if (auth) {
+          res = await this.safeJsonFetch<SyncResponse>('/api/me/sync', {
+            method: 'POST',
+            token: auth.token,
+            body,
+            bypassCircuit: true,
+          });
+        }
+      }
+
+      if (res.ok && res.data) {
+        if (res.data.summaries) {
+          this.rankCache = { ...this.rankCache, ...res.data.summaries };
+          writeJsonStorage(RANK_CACHE_STORAGE_KEY, this.rankCache);
+        }
+        if (this.auth) {
+          if (typeof res.data.linkedDevices === 'number') this.auth.linkedDevices = res.data.linkedDevices;
+          if (res.data.displayName) this.auth.displayName = res.data.displayName;
+          writeJsonStorage(AUTH_STORAGE_KEY, this.auth);
+        }
+        if (outboxKeysSent.size > 0) {
+          this.outbox = this.outbox.filter((x) => !outboxKeysSent.has(x.boardKey));
+          writeJsonStorage(OUTBOX_STORAGE_KEY, this.outbox);
+        }
+        // Invalidate cached boards that were updated so next open fetches fresh live rank
+        if ((res.data.mergedCount ?? 0) > 0) {
+          for (const key of combinedMap.keys()) {
+            delete this.boardCache[key];
+          }
+          writeJsonStorage(BOARD_CACHE_STORAGE_KEY, this.boardCache);
+        }
+        return {
+          ok: true,
+          displayName: res.data.displayName,
+          linkedDevices: res.data.linkedDevices,
+          mergedCount: res.data.mergedCount ?? 0,
+          remoteScores: Array.isArray(res.data.scores) ? res.data.scores : [],
+        };
+      }
+
+      return { ok: false, remoteScores: [] };
+    })();
+
+    this.syncInFlight = run;
+    try {
+      return await run;
+    } finally {
+      this.syncInFlight = null;
+    }
+  }
+
   async syncDisplayName(name: string): Promise<boolean> {
-    const auth = await this.ensureAuth();
+    const auth = await this.ensureAuth(true);
     if (!auth) return false;
 
     const res = await this.safeJsonFetch<{ displayName: string; linkedDevices?: number }>('/api/me/profile', {
       method: 'PATCH',
       token: auth.token,
       body: { displayName: name },
+      bypassCircuit: true,
     });
 
     if (res.ok && res.data) {
@@ -530,11 +735,24 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     const auth = await this.ensureAuth(true);
     if (!auth) return null;
 
-    const res = await this.safeJsonFetch<SyncCodeResult>('/api/auth/sync-code', {
+    let res = await this.safeJsonFetch<SyncCodeResult>('/api/auth/sync-code', {
       method: 'POST',
       token: auth.token,
       bypassCircuit: true,
     });
+
+    if (res.status === 401) {
+      this.clearStaleAuth();
+      const freshAuth = await this.ensureAuth(true);
+      if (freshAuth) {
+        res = await this.safeJsonFetch<SyncCodeResult>('/api/auth/sync-code', {
+          method: 'POST',
+          token: freshAuth.token,
+          bypassCircuit: true,
+        });
+      }
+    }
+
     return res.ok && res.data?.code ? res.data : null;
   }
 
@@ -544,13 +762,15 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       token?: string;
       displayName?: string;
       linkedDevices?: number;
+      scores?: CloudScoreRecord[];
+      summaries?: Record<string, LeaderboardRankSummary>;
       error?: string;
     }>('/api/auth/link', {
       method: 'POST',
       body: {
         code,
         platform: detectPlatformTag(),
-        localScores: localScores.slice(0, 60),
+        localScores: localScores.slice(0, MAX_SYNC_PAYLOAD_ITEMS),
       },
       bypassCircuit: true,
     });
@@ -563,14 +783,25 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
         linkedDevices: res.data.linkedDevices ?? 2,
       };
       writeJsonStorage(AUTH_STORAGE_KEY, this.auth);
-      // Clear stale board cache and pull fresh unified ranks in background
+      // Clear stale board cache and hydrate unified rank summaries immediately
       this.boardCache = {};
       writeJsonStorage(BOARD_CACHE_STORAGE_KEY, this.boardCache);
-      void this.refreshMyRankSummaries();
+      if (res.data.summaries) {
+        this.rankCache = { ...res.data.summaries };
+        writeJsonStorage(RANK_CACHE_STORAGE_KEY, this.rankCache);
+      } else {
+        void this.refreshMyRankSummaries();
+      }
+      // Clear outbox items since all local scores were just merged into the linked account
+      if (this.outbox.length > 0) {
+        this.outbox = [];
+        writeJsonStorage(OUTBOX_STORAGE_KEY, this.outbox);
+      }
       return {
         ok: true,
         displayName: this.auth.displayName,
         linkedDevices: this.auth.linkedDevices,
+        remoteScores: Array.isArray(res.data.scores) ? res.data.scores : [],
       };
     }
 
@@ -597,46 +828,16 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
   }
 
   async flushOutbox(): Promise<number> {
-    if (this.flushInFlight || this.outbox.length === 0) return 0;
+    if (this.outbox.length === 0) return 0;
     if (this.isCircuitOpen()) return 0;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
 
-    this.flushInFlight = true;
-    let flushed = 0;
-    try {
-      const auth = await this.ensureAuth();
-      if (!auth) return 0;
-
-      // Flush up to 5 queued runs per wake cycle (respecting rate limit softly)
-      const remaining: OutboxItem[] = [];
-      let stopDueToNetwork = false;
-
-      for (const item of this.outbox) {
-        if (stopDueToNetwork || flushed >= 5) {
-          remaining.push(item);
-          continue;
-        }
-        const res = await this.safeJsonFetch<WorkerBoardPayload>('/api/scores', {
-          method: 'POST',
-          token: auth.token,
-          body: item,
-        });
-        if (res.ok && res.data) {
-          this.saveBoardToCache(item.boardKey, res.data);
-          flushed++;
-        } else if (res.networkError || res.status === 429) {
-          remaining.push(item);
-          stopDueToNetwork = true;
-        }
-        // Permanent 400 drops malformed item so outbox never gets wedged
-      }
-
-      this.outbox = remaining;
-      writeJsonStorage(OUTBOX_STORAGE_KEY, this.outbox);
-    } finally {
-      this.flushInFlight = false;
+    const beforeCount = this.outbox.length;
+    const syncRes = await this.syncAllScores([], { bypassCircuit: false });
+    if (syncRes.ok) {
+      return Math.max(0, beforeCount - this.outbox.length);
     }
-    return flushed;
+    return 0;
   }
 }
 

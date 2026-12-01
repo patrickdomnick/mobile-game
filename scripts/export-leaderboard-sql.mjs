@@ -40,18 +40,43 @@ function mulberry32(seed) {
   };
 }
 
-/** Exact theoretical upper bound matching sim/gameplay.go (+8% safety margin for live config tuning). */
-export function computeLevelMaxScore(lvl) {
-  const pearls = Math.max(12, Number(lvl.pearls || 25));
-  const colors = Math.max(3, Math.min(6, Array.isArray(lvl.colors) ? lvl.colors.length : 4));
-  const estLayers = pearls >= 54 ? 4 : pearls >= 24 ? 3 : 2;
+/** Extract exact pearl, color, and concentric layer counts directly from public/levels.json stitches. */
+export function extractLevelStats(lvl) {
+  const stitches = Array.isArray(lvl.stitches) ? lvl.stitches : [];
+  const cols = Math.max(4, Number(lvl.cols || 5));
+  const rows = Math.max(4, Number(lvl.rows || 5));
+  const pearls = stitches.length > 0 ? stitches.length : Math.max(12, Number(lvl.pearls || cols * rows));
+  const colorSet = new Set();
+  const layerSet = new Set();
+  for (const s of stitches) {
+    if (Array.isArray(s)) {
+      if (typeof s[2] === 'number') colorSet.add(s[2]);
+      if (typeof s[3] === 'number') layerSet.add(s[3]);
+    }
+  }
+  const colors = colorSet.size > 0 ? colorSet.size : Math.max(3, Math.min(6, Array.isArray(lvl.colors) ? lvl.colors.length : 4));
+  const layers = layerSet.size > 0 ? layerSet.size : Math.max(2, Math.ceil(Math.max(cols, rows) / 2));
   const hearts = Math.max(0, Number(lvl.maxHearts ?? 0));
   const rainbows = Math.max(0, Number(lvl.maxRainbows ?? 0));
-  const perfectStitchPts =
-    pearls <= 12 ? 100 * ((pearls * (pearls + 1)) / 2) : 100 * (78 + (pearls - 12) * 12);
-  // Generous max Heart bonus (600 each per public/config.json) + 8% tuning headroom
-  const rawMax = perfectStitchPts + colors * 500 + estLayers * 750 + 2250 + hearts * 600 + rainbows * 250;
-  return Math.ceil((rawMax * 1.08) / 100) * 100;
+  return { pearls, colors, layers, hearts, rainbows };
+}
+
+/**
+ * Exact theoretical upper bound matching sim/gameplay.go (+20% safety margin for live config tuning):
+ * - currentMultiplier() = min(12, 1 + Streak) -> first 11 pearls pay multipliers 2..12 (sum = 77), rest pay 12x
+ * - Tray cascade pearls pay 125 * multiplier (25% above direct 100 * multiplier), upper-bounded safely
+ * - Plus color clear (+500 each), layer clear (+750 each), no-tray (+1500), no-undo/hint (+750), hearts (+600), rainbows (+250)
+ */
+export function computeLevelMaxScore(lvl) {
+  const { pearls, colors, layers, hearts, rainbows } = extractLevelStats(lvl);
+  let multSum = 0;
+  for (let i = 1; i <= pearls; i++) {
+    multSum += Math.min(12, 1 + i);
+  }
+  // Upper bound allowing up to full 125-pt cascade scoring + direct-play bonuses so real runs never false-positive
+  const maxStitchPts = 125 * multSum;
+  const rawMax = maxStitchPts + colors * 500 + layers * 750 + 2250 + hearts * 600 + rainbows * 250;
+  return Math.ceil((rawMax * 1.2) / 100) * 100;
 }
 
 function sqlEsc(str) {
@@ -66,7 +91,7 @@ const boundsLines = [
 ];
 for (const lvl of levels) {
   const boardKey = `curated:${lvl.id}`;
-  const pearls = Math.max(12, Number(lvl.pearls || 25));
+  const { pearls } = extractLevelStats(lvl);
   const maxScore = computeLevelMaxScore(lvl);
   boundsLines.push(
     `INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('${boardKey}', ${pearls}, ${maxScore});`,
@@ -102,8 +127,9 @@ for (let ch = 0; ch < 4; ch++) {
     if (!lvl) continue;
 
     const rng = mulberry32(0x51a7c0de ^ Math.imul(levelId + 19, 0x85ebca6b));
+    const { pearls } = extractLevelStats(lvl);
     const maxScore = computeLevelMaxScore(lvl);
-    const ceiling = Math.round((maxScore * (lvl.noBlockers ? 0.84 : offset >= 50 ? 0.68 : 0.78)) / 10) * 10;
+    const ceiling = Math.round((maxScore * (lvl.noBlockers ? 0.78 : offset >= 50 ? 0.64 : 0.72)) / 10) * 10;
     const floor = Math.round((ceiling * 0.34) / 10) * 10;
 
     for (let u = 0; u < MOCK_HANDLES.length; u++) {
@@ -113,7 +139,7 @@ for (let ch = 0; ch < 4; ch++) {
       const score = Math.max(1800, Math.min(maxScore - 100, Math.round(raw / 10) * 10));
       const ratio = (score - floor) / Math.max(1, ceiling - floor);
       const stars = ratio >= 0.55 ? 3 : ratio >= 0.25 ? 2 : 1;
-      const maxStreak = Math.max(3, Math.min(lvl.pearls, Math.round(3 + ratio * lvl.pearls * 0.75)));
+      const maxStreak = Math.max(3, Math.min(pearls, Math.round(3 + ratio * pearls * 0.75)));
       const cleanPct = Math.max(52, Math.min(100, Math.round(58 + ratio * 42)));
       const ts = now - Math.floor(rng() * 86_400_000 * 7);
 

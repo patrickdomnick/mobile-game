@@ -132,6 +132,7 @@ async function bootstrap(): Promise<void> {
   const settingsNameForm = document.getElementById('settings-name-form') as HTMLFormElement | null;
   const settingsNameInput = document.getElementById('input-settings-player-name') as HTMLInputElement | null;
   const settingsSyncLiveControls = document.getElementById('settings-sync-live-controls');
+  const syncNowBtn = document.getElementById('btn-sync-now') as HTMLButtonElement | null;
   const syncGenCodeBtn = document.getElementById('btn-sync-gen-code') as HTMLButtonElement | null;
   const syncUnlinkBtn = document.getElementById('btn-sync-unlink') as HTMLButtonElement | null;
   const syncCodeBox = document.getElementById('sync-code-box');
@@ -313,6 +314,10 @@ async function bootstrap(): Promise<void> {
         sheets.syncGalleryTopFab();
         syncUpdateBanner();
         wakeRenderer();
+      },
+      onConnectionStateChanged: () => {
+        updateSyncUi();
+        sheets.refreshAll();
       },
     });
 
@@ -739,7 +744,10 @@ async function bootstrap(): Promise<void> {
                   lastCompleteLiveSnapshot = liveSnap;
                   refreshCompleteSpotlight();
                 } else {
-                  refreshCompleteSpotlight({ offlinePending: true });
+                  const conn = leaderboard.getConnectionState();
+                  refreshCompleteSpotlight({
+                    offlinePending: conn.status !== 'online' || conn.pendingOutbox > 0,
+                  });
                 }
                 updateSyncUi();
                 sheets.refreshAll();
@@ -1342,11 +1350,78 @@ async function bootstrap(): Promise<void> {
       setSyncFeedback(`Saved name as "${clean}".`, false);
     });
 
+    let lastFullSyncAt = 0;
+    const syncLeaderboardBackground = async (force = false): Promise<{
+      ok: boolean;
+      added: number;
+      upgraded: number;
+      totalCloud: number;
+    }> => {
+      if (leaderboard.getMode() !== 'cloudflare') {
+        return { ok: false, added: 0, upgraded: 0, totalCloud: 0 };
+      }
+      const now = Date.now();
+      if (!force && now - lastFullSyncAt < 20_000) {
+        return { ok: true, added: 0, upgraded: 0, totalCloud: 0 };
+      }
+      lastFullSyncAt = now;
+
+      const localScores: LocalScoreMergeItem[] = gallery.exportSyncableScores();
+      const res = await leaderboard.syncAllScores(localScores, {
+        bypassCircuit: force,
+        displayName: gallery.getPlayerName(),
+      });
+      if (!res.ok) {
+        updateSyncUi();
+        return { ok: false, added: 0, upgraded: 0, totalCloud: 0 };
+      }
+
+      if (res.displayName && res.displayName !== 'You' && gallery.getPlayerName() === 'You') {
+        gallery.setPlayerName(res.displayName);
+      }
+      const merged = gallery.mergeCloudScores(res.remoteScores);
+      sheets.refreshAll();
+      refreshCompleteSpotlight();
+      updateSyncUi();
+      return {
+        ok: true,
+        added: merged.addedCurated + merged.addedDaily,
+        upgraded: merged.upgradedCurated + merged.upgradedDaily,
+        totalCloud: res.remoteScores.length,
+      };
+    };
+
+    syncNowBtn?.addEventListener('click', async () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      if (syncNowBtn) syncNowBtn.disabled = true;
+      setSyncFeedback('Syncing scores across devices…', false);
+      leaderboard.resetCircuitBreaker();
+      const res = await syncLeaderboardBackground(true);
+      if (syncNowBtn) syncNowBtn.disabled = false;
+      if (res.ok) {
+        const parts: string[] = [];
+        if (res.added > 0) parts.push(`${res.added} added from cloud`);
+        if (res.upgraded > 0) parts.push(`${res.upgraded} higher score${res.upgraded === 1 ? '' : 's'} merged`);
+        const suffix = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+        setSyncFeedback(
+          `Synced! ${res.totalCloud} level${res.totalCloud === 1 ? '' : 's'} up to date${suffix}.`,
+          false,
+        );
+      } else {
+        setSyncFeedback('Offline or server unreachable — scores stay saved on this device.', true);
+      }
+      updateSyncUi();
+    });
+
     syncGenCodeBtn?.addEventListener('click', async () => {
       soundscape.unlock();
       soundscape.playUiTap(settings.hapticsEnabled);
       if (syncGenCodeBtn) syncGenCodeBtn.disabled = true;
-      setSyncFeedback('Generating 15-minute sync code…', false);
+      setSyncFeedback('Syncing your scores & generating 15-minute code…', false);
+      leaderboard.resetCircuitBreaker();
+      // Ensure this device's full progress is uploaded before the other device links!
+      await syncLeaderboardBackground(true);
       const res = await leaderboard.generateSyncCode();
       if (syncGenCodeBtn) syncGenCodeBtn.disabled = false;
       if (res && syncCodeBox && syncCodeValue) {
@@ -1381,33 +1456,26 @@ async function bootstrap(): Promise<void> {
         setSyncFeedback('Enter a sync code from your other device.', true);
         return;
       }
-      setSyncFeedback('Linking device and merging best scores…', false);
-      const prog = gallery.getSnapshot();
-      const localScores: LocalScoreMergeItem[] = [];
-      for (const [idStr, rec] of Object.entries(prog.completedCurated)) {
-        localScores.push({
-          boardKey: `curated:${idStr}`,
-          score: rec.bestScore,
-          stars: rec.bestStars,
-          maxStreak: rec.bestMaxStreak,
-        });
-      }
-      for (const d of prog.dailyHistory.slice(0, 15)) {
-        localScores.push({
-          boardKey: `daily:${d.dateKey}`,
-          score: d.bestScore,
-          stars: d.bestStars,
-          maxStreak: d.bestMaxStreak,
-        });
-      }
+      setSyncFeedback('Linking device & merging highest scores + levels…', false);
+      const localScores: LocalScoreMergeItem[] = gallery.exportSyncableScores();
       const res = await leaderboard.linkWithSyncCode(rawCode, localScores);
       if (res.ok) {
         if (res.displayName) {
           gallery.setPlayerName(res.displayName);
         }
+        const merged = gallery.mergeCloudScores(res.remoteScores ?? []);
         if (syncCodeInput) syncCodeInput.value = '';
         syncCodeBox?.classList.add('hidden');
-        setSyncFeedback(`Linked! Playing as ${res.displayName ?? gallery.getPlayerName()} across ${res.linkedDevices ?? 2} devices.`, false);
+        const added = merged.addedCurated + merged.addedDaily;
+        const upgraded = merged.upgradedCurated + merged.upgradedDaily;
+        const extras: string[] = [];
+        if (added > 0) extras.push(`+${added} level${added === 1 ? '' : 's'} added`);
+        if (upgraded > 0) extras.push(`${upgraded} higher score${upgraded === 1 ? '' : 's'}`);
+        const detail = extras.length > 0 ? ` (${extras.join(', ')})` : '';
+        setSyncFeedback(
+          `Linked! Playing as ${res.displayName ?? gallery.getPlayerName()} across ${res.linkedDevices ?? 2} devices${detail}.`,
+          false,
+        );
         sheets.refreshAll();
         refreshCompleteSpotlight();
       } else {
@@ -1440,21 +1508,9 @@ async function bootstrap(): Promise<void> {
       }
     });
 
-    const syncLeaderboardBackground = (): void => {
-      if (leaderboard.getMode() !== 'cloudflare') return;
-      void leaderboard.flushOutbox().then((flushed) => {
-        void leaderboard.refreshMyRankSummaries().then((refreshed) => {
-          if (flushed > 0 || refreshed) {
-            sheets.refreshAll();
-            updateSyncUi();
-          }
-        });
-      });
-    };
-
     window.addEventListener('online', () => {
       leaderboard.resetCircuitBreaker();
-      syncLeaderboardBackground();
+      void syncLeaderboardBackground(true);
       updateSyncUi();
     });
     window.addEventListener('offline', () => {
@@ -1479,7 +1535,7 @@ async function bootstrap(): Promise<void> {
       soundscape.setVisibilityHidden(hidden);
       if (!hidden) {
         handleViewportResize();
-        syncLeaderboardBackground();
+        void syncLeaderboardBackground(false);
         if (screenMode === 'menu' || lastKnownPhase === 'complete') {
           void updateMgr.checkForUpdate();
         }
@@ -1488,7 +1544,7 @@ async function bootstrap(): Promise<void> {
     window.addEventListener('pageshow', () => {
       soundscape.handleForegroundResume();
       handleViewportResize();
-      syncLeaderboardBackground();
+      void syncLeaderboardBackground(false);
       if (screenMode === 'menu' || lastKnownPhase === 'complete') {
         void updateMgr.checkForUpdate();
       }
@@ -1613,8 +1669,8 @@ async function bootstrap(): Promise<void> {
     await renderer.flush();
     isReady = true;
     resolveReady();
-    // Kick off non-blocking background outbox flush & batch rank summary sync once live
-    syncLeaderboardBackground();
+    // Kick off non-blocking bi-directional sync on boot (backfills pre-update scores + pulls multi-device progress)
+    void syncLeaderboardBackground(true);
 
     // True 0-FPS Event-Driven Battery-Saving Frame Loop
     let lastTs = performance.now();

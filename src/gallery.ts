@@ -515,6 +515,150 @@ export class EmbroideryGalleryStore {
     };
   }
 
+  /** Exports all completed Curated (up to 220) and Daily (up to 90) scores for bi-directional cloud sync. */
+  exportSyncableScores(): Array<{
+    boardKey: string;
+    score: number;
+    stars: number;
+    maxStreak: number;
+  }> {
+    const out: Array<{ boardKey: string; score: number; stars: number; maxStreak: number }> = [];
+    for (const [idStr, rec] of Object.entries(this.data.completedCurated)) {
+      const id = Number(idStr);
+      if (!Number.isInteger(id) || id < 0 || id >= 220 || !rec || rec.bestScore <= 0) continue;
+      out.push({
+        boardKey: `curated:${id}`,
+        score: Math.round(rec.bestScore),
+        stars: Math.max(1, Math.min(3, Math.round(rec.bestStars || 1))),
+        maxStreak: Math.max(1, Math.round(rec.bestMaxStreak || 1)),
+      });
+    }
+    for (const d of this.data.dailyHistory.slice(0, 90)) {
+      if (!d || !Number.isInteger(d.dateKey) || d.bestScore <= 0) continue;
+      out.push({
+        boardKey: `daily:${d.dateKey}`,
+        score: Math.round(d.bestScore),
+        stars: Math.max(1, Math.min(3, Math.round(d.bestStars || 1))),
+        maxStreak: Math.max(1, Math.round(d.bestMaxStreak || 1)),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Commutative CRDT merge of remote cloud scores into local progress:
+   * - Highest Score Wins (monotonic MAX on bestScore, bestStars, bestMaxStreak).
+   * - Always Add Unplayed Levels (adds any Curated or Daily completion from another device, unlocking next campaign levels).
+   */
+  mergeCloudScores(
+    remoteScores: readonly {
+      boardKey: string;
+      score: number;
+      stars: number;
+      maxStreak: number;
+      updatedAt?: number;
+    }[],
+  ): {
+    addedCurated: number;
+    upgradedCurated: number;
+    addedDaily: number;
+    upgradedDaily: number;
+    changed: boolean;
+  } {
+    let addedCurated = 0;
+    let upgradedCurated = 0;
+    let addedDaily = 0;
+    let upgradedDaily = 0;
+    const todayLabel = getTodayDateKey().label;
+
+    for (const item of remoteScores) {
+      if (!item || typeof item.boardKey !== 'string') continue;
+      const score = Math.floor(Number(item.score));
+      const stars = Math.max(1, Math.min(3, Math.floor(Number(item.stars || 1))));
+      const maxStreak = Math.max(1, Math.floor(Number(item.maxStreak || 1)));
+      if (!Number.isFinite(score) || score <= 0) continue;
+
+      if (item.boardKey.startsWith('curated:')) {
+        const id = Number(item.boardKey.slice('curated:'.length));
+        if (!Number.isInteger(id) || id < 0 || id >= 220) continue;
+        const prev = this.data.completedCurated[id];
+        if (!prev) {
+          this.data.completedCurated[id] = {
+            bestScore: score,
+            bestStars: stars,
+            bestMaxStreak: maxStreak,
+            completedAt: item.updatedAt ? new Date(item.updatedAt).toISOString().slice(0, 10) : todayLabel,
+          };
+          this.data.onboardingCompleted = true;
+          addedCurated++;
+        } else {
+          const nextScore = Math.max(prev.bestScore, score);
+          const nextStars = Math.max(prev.bestStars, stars);
+          const nextStreak = Math.max(prev.bestMaxStreak, maxStreak);
+          if (nextScore !== prev.bestScore || nextStars !== prev.bestStars || nextStreak !== prev.bestMaxStreak) {
+            this.data.completedCurated[id] = {
+              ...prev,
+              bestScore: nextScore,
+              bestStars: nextStars,
+              bestMaxStreak: nextStreak,
+            };
+            upgradedCurated++;
+          }
+        }
+      } else if (item.boardKey.startsWith('daily:')) {
+        const dateKey = Number(item.boardKey.slice('daily:'.length));
+        if (!Number.isInteger(dateKey) || dateKey < 20200101 || dateKey > 20991231) continue;
+        const dateLabel = formatDateKeyLabel(dateKey);
+        if (!this.data.completedDailyDates.includes(dateLabel)) {
+          this.data.completedDailyDates.push(dateLabel);
+        }
+        const existingIdx = this.data.dailyHistory.findIndex((r) => r.dateKey === dateKey);
+        if (existingIdx < 0) {
+          const themeIdx = ((Math.floor(dateKey / 10000) * 31 + Math.floor((dateKey % 10000) / 100) * 13 + (dateKey % 100)) >>> 0) % 4;
+          this.data.dailyHistory.push({
+            dateKey,
+            dateLabel,
+            theme: themeIdx,
+            bestScore: score,
+            bestStars: stars,
+            bestMaxStreak: maxStreak,
+            grid: '6×6',
+            pearls: 30,
+            stitches: [],
+          });
+          addedDaily++;
+        } else {
+          const prev = this.data.dailyHistory[existingIdx];
+          const nextScore = Math.max(prev.bestScore, score);
+          const nextStars = Math.max(prev.bestStars, stars);
+          const nextStreak = Math.max(prev.bestMaxStreak, maxStreak);
+          if (nextScore !== prev.bestScore || nextStars !== prev.bestStars || nextStreak !== prev.bestMaxStreak) {
+            this.data.dailyHistory[existingIdx] = {
+              ...prev,
+              bestScore: nextScore,
+              bestStars: nextStars,
+              bestMaxStreak: nextStreak,
+            };
+            upgradedDaily++;
+          }
+        }
+      }
+    }
+
+    if (addedDaily > 0) {
+      this.data.dailyHistory.sort((a, b) => b.dateKey - a.dateKey);
+      if (this.data.dailyHistory.length > 90) {
+        this.data.dailyHistory.length = 90;
+      }
+    }
+
+    const changed = addedCurated > 0 || upgradedCurated > 0 || addedDaily > 0 || upgradedDaily > 0;
+    if (changed) {
+      this.save();
+    }
+    return { addedCurated, upgradedCurated, addedDaily, upgradedDaily, changed };
+  }
+
   getDailyHistory(): readonly DailyCompletionRecord[] {
     return this.data.dailyHistory;
   }

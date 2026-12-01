@@ -283,10 +283,31 @@ async function buildBoardPayload(env: Env, boardKey: string, currentUserId: stri
   };
 }
 
+const DAILY_BOUNDS = { pearls: 36, maxScore: 68_000 };
+const DEFAULT_FALLBACK_BOUNDS = { pearls: 64, maxScore: 125_000 };
+const MAX_SYNC_SCORES = 320;
+const D1_BATCH_CHUNK = 40;
+
+interface IncomingScoreItem {
+  boardKey?: unknown;
+  score?: unknown;
+  stars?: unknown;
+  maxStreak?: unknown;
+  cleanPct?: unknown;
+}
+
+interface CloudUserScoreRow {
+  boardKey: string;
+  score: number;
+  stars: number;
+  maxStreak: number;
+  cleanPct: number;
+  updatedAt: number;
+}
+
 async function getBoardBounds(env: Env, boardKey: string): Promise<{ pearls: number; maxScore: number }> {
   if (boardKey.startsWith('daily:')) {
-    // Daily stitches are 6x6 (<= 36 pearls, 5 colors, 3 layers, 2 hearts, 1 rainbow -> theoretical max ~47,000 + margin)
-    return { pearls: 36, maxScore: 52_000 };
+    return DAILY_BOUNDS;
   }
   const bound = await env.DB.prepare(`SELECT pearls, max_score FROM level_bounds WHERE board_key = ?1`)
     .bind(boardKey)
@@ -294,8 +315,164 @@ async function getBoardBounds(env: Env, boardKey: string): Promise<{ pearls: num
   if (bound) {
     return { pearls: bound.pearls, maxScore: bound.max_score };
   }
-  // Safe fallback if seed-bounds.sql hasn't been applied yet (8x8 theoretical upper bound)
-  return { pearls: 64, maxScore: 86_000 };
+  return DEFAULT_FALLBACK_BOUNDS;
+}
+
+async function loadAllBoundsMap(env: Env): Promise<Map<string, { pearls: number; maxScore: number }>> {
+  const res = await env.DB.prepare(`SELECT board_key, pearls, max_score FROM level_bounds`).all<{
+    board_key: string;
+    pearls: number;
+    max_score: number;
+  }>();
+  const map = new Map<string, { pearls: number; maxScore: number }>();
+  for (const r of res.results ?? []) {
+    map.set(r.board_key, { pearls: Number(r.pearls), maxScore: Number(r.max_score) });
+  }
+  return map;
+}
+
+function buildUpsertScoreStmt(
+  env: Env,
+  boardKey: string,
+  userId: string,
+  score: number,
+  stars: number,
+  maxStreak: number,
+  cleanPct: number,
+  now: number,
+): D1PreparedStatement {
+  // Pure monotonic CRDT merge (Highest Score Wins + preserves best stars/streak/cleanPct regardless of sync order)
+  return env.DB.prepare(
+    `INSERT INTO scores (board_key, user_id, score, stars, max_streak, clean_pct, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+     ON CONFLICT (board_key, user_id) DO UPDATE SET
+       score = MAX(scores.score, excluded.score),
+       stars = MAX(scores.stars, excluded.stars),
+       max_streak = MAX(scores.max_streak, excluded.max_streak),
+       clean_pct = MAX(scores.clean_pct, excluded.clean_pct),
+       updated_at = CASE WHEN excluded.score > scores.score THEN excluded.updated_at ELSE scores.updated_at END`,
+  ).bind(boardKey, userId, score, stars, maxStreak, cleanPct, now);
+}
+
+async function execBatched(env: Env, stmts: readonly D1PreparedStatement[]): Promise<void> {
+  for (let i = 0; i < stmts.length; i += D1_BATCH_CHUNK) {
+    const slice = stmts.slice(i, i + D1_BATCH_CHUNK);
+    if (slice.length > 0) {
+      await env.DB.batch(slice);
+    }
+  }
+}
+
+async function buildBulkUpsertStatements(
+  env: Env,
+  userId: string,
+  rawItems: unknown,
+  now: number,
+): Promise<D1PreparedStatement[]> {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return [];
+  const boundsMap = await loadAllBoundsMap(env);
+  // Deduplicate incoming payload by boardKey keeping highest score/stars/streak
+  const dedup = new Map<string, { score: number; stars: number; maxStreak: number; cleanPct: number }>();
+
+  for (const raw of rawItems.slice(0, MAX_SYNC_SCORES) as IncomingScoreItem[]) {
+    if (typeof raw?.boardKey !== 'string' || !BOARD_KEY_RE.test(raw.boardKey)) continue;
+    const score = Math.floor(Number(raw.score));
+    const stars = Math.floor(Number(raw.stars));
+    const maxStreak = Math.floor(Number(raw.maxStreak));
+    const cleanPct = Math.max(0, Math.min(100, Math.floor(Number(raw.cleanPct ?? 90))));
+    const bounds = raw.boardKey.startsWith('daily:')
+      ? DAILY_BOUNDS
+      : (boundsMap.get(raw.boardKey) ?? DEFAULT_FALLBACK_BOUNDS);
+    if (!Number.isFinite(score) || score <= 0 || score > bounds.maxScore) continue;
+    if (stars < 1 || stars > 3 || maxStreak < 1 || maxStreak > bounds.pearls + 6) continue;
+
+    const prev = dedup.get(raw.boardKey);
+    if (!prev) {
+      dedup.set(raw.boardKey, { score, stars, maxStreak, cleanPct });
+    } else {
+      dedup.set(raw.boardKey, {
+        score: Math.max(prev.score, score),
+        stars: Math.max(prev.stars, stars),
+        maxStreak: Math.max(prev.maxStreak, maxStreak),
+        cleanPct: Math.max(prev.cleanPct, cleanPct),
+      });
+    }
+  }
+
+  const stmts: D1PreparedStatement[] = [];
+  for (const [boardKey, s] of dedup.entries()) {
+    stmts.push(buildUpsertScoreStmt(env, boardKey, userId, s.score, s.stars, s.maxStreak, s.cleanPct, now));
+  }
+  return stmts;
+}
+
+async function fetchAllUserScores(env: Env, userId: string): Promise<CloudUserScoreRow[]> {
+  const res = await env.DB.prepare(
+    `SELECT board_key, score, stars, max_streak, clean_pct, updated_at
+     FROM scores
+     WHERE user_id = ?1`,
+  )
+    .bind(userId)
+    .all<{
+      board_key: string;
+      score: number;
+      stars: number;
+      max_streak: number;
+      clean_pct: number;
+      updated_at: number;
+    }>();
+
+  return (res.results ?? []).map((r) => ({
+    boardKey: r.board_key,
+    score: Number(r.score),
+    stars: Number(r.stars),
+    maxStreak: Number(r.max_streak),
+    cleanPct: Number(r.clean_pct),
+    updatedAt: Number(r.updated_at),
+  }));
+}
+
+async function fetchUserRankSummaries(
+  env: Env,
+  userId: string,
+): Promise<{
+  linkedDevices: number;
+  summaries: Record<string, { rank: number; totalPlayers: number; percentile: number; tier: 'gold' | 'top' | 'ranked' }>;
+}> {
+  const rows = await env.DB.prepare(
+    `SELECT
+       my.board_key,
+       my.score,
+       (SELECT COUNT(*) FROM scores all_s WHERE all_s.board_key = my.board_key) AS total_players,
+       (SELECT COUNT(*) FROM scores ahead
+         WHERE ahead.board_key = my.board_key
+           AND (
+             ahead.score > my.score
+             OR (ahead.score = my.score AND ahead.stars > my.stars)
+             OR (ahead.score = my.score AND ahead.stars = my.stars AND ahead.max_streak > my.max_streak)
+             OR (ahead.score = my.score AND ahead.stars = my.stars AND ahead.max_streak = my.max_streak AND ahead.updated_at < my.updated_at)
+           )
+       ) + 1 AS rank
+     FROM scores my
+     WHERE my.user_id = ?1`,
+  )
+    .bind(userId)
+    .all<{ board_key: string; score: number; total_players: number; rank: number }>();
+
+  const devCountRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM device_tokens WHERE user_id = ?1`)
+    .bind(userId)
+    .first<{ cnt: number }>();
+
+  const summaries: Record<string, { rank: number; totalPlayers: number; percentile: number; tier: 'gold' | 'top' | 'ranked' }> = {};
+  for (const r of rows.results ?? []) {
+    const total = Math.max(1, Number(r.total_players));
+    const rank = Math.max(1, Number(r.rank));
+    const percentile = Math.max(1, Math.min(99, Math.ceil((rank / total) * 100)));
+    const tier = rank <= 3 ? 'gold' : percentile <= 15 ? 'top' : 'ranked';
+    summaries[r.board_key] = { rank, totalPlayers: total, percentile, tier };
+  }
+
+  return { linkedDevices: Number(devCountRow?.cnt ?? 1), summaries };
 }
 
 export default {
@@ -381,18 +558,12 @@ export default {
         return json(request, env, { code, expiresAt });
       }
 
-      // 4. Link another device using a Sync Code + merge higher local PBs monotonically
+      // 4. Link another device using a Sync Code + full bi-directional Highest-Score-Wins merge
       if (request.method === 'POST' && path === '/api/auth/link') {
         const body = (await request.json().catch(() => ({}))) as {
           code?: unknown;
           platform?: unknown;
-          localScores?: Array<{
-            boardKey?: unknown;
-            score?: unknown;
-            stars?: unknown;
-            maxStreak?: unknown;
-            cleanPct?: unknown;
-          }>;
+          localScores?: IncomingScoreItem[];
         };
         const normalized = normalizeSyncCode(body.code);
         if (!normalized) return json(request, env, { error: 'invalid_code_format' }, 400);
@@ -418,55 +589,82 @@ export default {
         const tokenHash = await sha256Hex(token);
         const platform = typeof body.platform === 'string' ? body.platform.slice(0, 24) : 'web';
 
-        const stmts: D1PreparedStatement[] = [
+        await env.DB.batch([
           env.DB.prepare(`UPDATE link_codes SET used_at = ?1 WHERE code_hash = ?2`).bind(now, codeHash),
           env.DB.prepare(
             `INSERT INTO device_tokens (token_hash, user_id, platform, created_at, last_seen_at)
              VALUES (?1, ?2, ?3, ?4, ?4)`,
           ).bind(tokenHash, targetUser.user_id, platform, now),
-        ];
+        ]);
 
-        // Optionally merge up to 60 validated local scores monotonically into the linked account
-        if (Array.isArray(body.localScores)) {
-          for (const item of body.localScores.slice(0, 60)) {
-            if (typeof item?.boardKey !== 'string' || !BOARD_KEY_RE.test(item.boardKey)) continue;
-            const score = Math.floor(Number(item.score));
-            const stars = Math.floor(Number(item.stars));
-            const maxStreak = Math.floor(Number(item.maxStreak));
-            const cleanPct = Math.max(0, Math.min(100, Math.floor(Number(item.cleanPct ?? 90))));
-            const bounds = await getBoardBounds(env, item.boardKey);
-            if (!Number.isFinite(score) || score <= 0 || score > bounds.maxScore) continue;
-            if (stars < 1 || stars > 3 || maxStreak < 1 || maxStreak > bounds.pearls + 4) continue;
-            stmts.push(
-              env.DB.prepare(
-                `INSERT INTO scores (board_key, user_id, score, stars, max_streak, clean_pct, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (board_key, user_id) DO UPDATE SET
-                   score = MAX(scores.score, excluded.score),
-                   stars = CASE WHEN excluded.score >= scores.score THEN MAX(scores.stars, excluded.stars) ELSE scores.stars END,
-                   max_streak = CASE WHEN excluded.score >= scores.score THEN MAX(scores.max_streak, excluded.max_streak) ELSE scores.max_streak END,
-                   clean_pct = CASE WHEN excluded.score >= scores.score THEN MAX(scores.clean_pct, excluded.clean_pct) ELSE scores.clean_pct END,
-                   updated_at = CASE WHEN excluded.score > scores.score THEN excluded.updated_at ELSE scores.updated_at END`,
-              ).bind(item.boardKey, targetUser.user_id, score, stars, maxStreak, cleanPct, now),
-            );
-          }
+        // Merge ALL up to 320 validated local scores (Highest Score Wins + Always Add Unplayed Levels)
+        const upsertStmts = await buildBulkUpsertStatements(env, targetUser.user_id, body.localScores, now);
+        if (upsertStmts.length > 0) {
+          await execBatched(env, upsertStmts);
         }
 
-        await env.DB.batch(stmts);
-
-        const devCountRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM device_tokens WHERE user_id = ?1`)
-          .bind(targetUser.user_id)
-          .first<{ cnt: number }>();
+        const [scores, rankInfo] = await Promise.all([
+          fetchAllUserScores(env, targetUser.user_id),
+          fetchUserRankSummaries(env, targetUser.user_id),
+        ]);
 
         return json(request, env, {
           userId: targetUser.user_id,
           token,
           displayName: targetUser.display_name,
-          linkedDevices: Number(devCountRow?.cnt ?? 1),
+          linkedDevices: rankInfo.linkedDevices,
+          mergedCount: upsertStmts.length,
+          scores,
+          summaries: rankInfo.summaries,
         });
       }
 
-      // 5. Update Display Name (instantly reflected across all 220+ boards via join)
+      // 5. Bi-Directional Cloud Sync (backfills pre-update scores + pulls levels & higher PBs from other devices)
+      if (request.method === 'POST' && path === '/api/me/sync') {
+        const user = await authenticate(request, env);
+        if (!user) return json(request, env, { error: 'unauthorized' }, 401);
+
+        const body = (await request.json().catch(() => ({}))) as {
+          displayName?: unknown;
+          avatarColor?: unknown;
+          scores?: IncomingScoreItem[];
+        };
+        const now = Date.now();
+
+        let displayName = user.displayName;
+        if (typeof body.displayName === 'string') {
+          const candidate = sanitizeDisplayName(body.displayName);
+          if (displayName === 'You' && candidate !== 'You') {
+            displayName = candidate;
+            const avatarColor = body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor;
+            await env.DB.prepare(
+              `UPDATE users SET display_name = ?1, avatar_color = ?2, updated_at = ?3 WHERE user_id = ?4`,
+            )
+              .bind(displayName, avatarColor, now, user.userId)
+              .run();
+          }
+        }
+
+        const upsertStmts = await buildBulkUpsertStatements(env, user.userId, body.scores, now);
+        if (upsertStmts.length > 0) {
+          await execBatched(env, upsertStmts);
+        }
+
+        const [scores, rankInfo] = await Promise.all([
+          fetchAllUserScores(env, user.userId),
+          fetchUserRankSummaries(env, user.userId),
+        ]);
+
+        return json(request, env, {
+          displayName,
+          linkedDevices: rankInfo.linkedDevices,
+          mergedCount: upsertStmts.length,
+          scores,
+          summaries: rankInfo.summaries,
+        });
+      }
+
+      // 6. Update Display Name (instantly reflected across all 220+ boards via join)
       if (request.method === 'PATCH' && path === '/api/me/profile') {
         const user = await authenticate(request, env);
         if (!user) return json(request, env, { error: 'unauthorized' }, 401);
@@ -493,52 +691,20 @@ export default {
         });
       }
 
-      // 6. Batch Rank Summaries for Level Select (1 single request instead of 55 N+1 queries!)
+      // 7. Batch Rank Summaries for Level Select (1 single request instead of 55 N+1 queries!)
       if (request.method === 'GET' && path === '/api/me/ranks') {
         const user = await authenticate(request, env);
         if (!user) return json(request, env, { error: 'unauthorized' }, 401);
 
-        const rows = await env.DB.prepare(
-          `SELECT
-             my.board_key,
-             my.score,
-             (SELECT COUNT(*) FROM scores all_s WHERE all_s.board_key = my.board_key) AS total_players,
-             (SELECT COUNT(*) FROM scores ahead
-               WHERE ahead.board_key = my.board_key
-                 AND (
-                   ahead.score > my.score
-                   OR (ahead.score = my.score AND ahead.stars > my.stars)
-                   OR (ahead.score = my.score AND ahead.stars = my.stars AND ahead.max_streak > my.max_streak)
-                   OR (ahead.score = my.score AND ahead.stars = my.stars AND ahead.max_streak = my.max_streak AND ahead.updated_at < my.updated_at)
-                 )
-             ) + 1 AS rank
-           FROM scores my
-           WHERE my.user_id = ?1`,
-        )
-          .bind(user.userId)
-          .all<{ board_key: string; score: number; total_players: number; rank: number }>();
-
-        const devCountRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM device_tokens WHERE user_id = ?1`)
-          .bind(user.userId)
-          .first<{ cnt: number }>();
-
-        const summaries: Record<string, { rank: number; totalPlayers: number; percentile: number; tier: 'gold' | 'top' | 'ranked' }> = {};
-        for (const r of rows.results ?? []) {
-          const total = Math.max(1, Number(r.total_players));
-          const rank = Math.max(1, Number(r.rank));
-          const percentile = Math.max(1, Math.min(99, Math.ceil((rank / total) * 100)));
-          const tier = rank <= 3 ? 'gold' : percentile <= 15 ? 'top' : 'ranked';
-          summaries[r.board_key] = { rank, totalPlayers: total, percentile, tier };
-        }
-
+        const rankInfo = await fetchUserRankSummaries(env, user.userId);
         return json(request, env, {
           displayName: user.displayName,
-          linkedDevices: Number(devCountRow?.cnt ?? 1),
-          summaries,
+          linkedDevices: rankInfo.linkedDevices,
+          summaries: rankInfo.summaries,
         });
       }
 
-      // 7. Fetch Top-50 Leaderboard + Podium + Neighbor Rivals for a single level/daily
+      // 8. Fetch Top-50 Leaderboard + Podium + Neighbor Rivals for a single level/daily
       if (request.method === 'GET' && path.startsWith('/api/boards/')) {
         const boardKey = decodeURIComponent(path.slice('/api/boards/'.length));
         if (!BOARD_KEY_RE.test(boardKey)) {
@@ -549,7 +715,7 @@ export default {
         return json(request, env, payload);
       }
 
-      // 8. Submit Score (Tier 1 Pragmatic Security Guard + Monotonic PB Upsert)
+      // 9. Submit Score (Tier 1 Pragmatic Security Guard + Monotonic PB Upsert)
       if (request.method === 'POST' && path === '/api/scores') {
         const user = await authenticate(request, env);
         if (!user) return json(request, env, { error: 'unauthorized' }, 401);
@@ -593,7 +759,7 @@ export default {
           logEvent('score_rejected', { reason: 'invalid_stars', boardKey, stars });
           return json(request, env, { error: 'invalid_stars' }, 400);
         }
-        if (maxStreak < 1 || maxStreak > bounds.pearls + 4) {
+        if (maxStreak < 1 || maxStreak > bounds.pearls + 6) {
           logEvent('score_rejected', { reason: 'invalid_streak', boardKey, maxStreak });
           return json(request, env, { error: 'invalid_streak' }, 400);
         }
@@ -601,7 +767,7 @@ export default {
           logEvent('score_rejected', { reason: 'invalid_clean_pct', boardKey, cleanPct });
           return json(request, env, { error: 'invalid_clean_pct' }, 400);
         }
-        const minDurationMs = Math.max(1_500, bounds.pearls * 140);
+        const minDurationMs = Math.max(1_000, bounds.pearls * 65);
         if (!Number.isFinite(durationMs) || durationMs < minDurationMs) {
           logEvent('score_rejected', { reason: 'implausible_duration', boardKey, durationMs, minDurationMs });
           return json(request, env, { error: 'implausible_duration' }, 400);
@@ -636,16 +802,7 @@ export default {
           env.DB.prepare(
             `UPDATE users SET display_name = ?1, avatar_color = ?2, last_submit_ms = ?3, updated_at = ?3 WHERE user_id = ?4`,
           ).bind(displayName, avatarColor, now, user.userId),
-          env.DB.prepare(
-            `INSERT INTO scores (board_key, user_id, score, stars, max_streak, clean_pct, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT (board_key, user_id) DO UPDATE SET
-               score = MAX(scores.score, excluded.score),
-               stars = CASE WHEN excluded.score >= scores.score THEN MAX(scores.stars, excluded.stars) ELSE scores.stars END,
-               max_streak = CASE WHEN excluded.score >= scores.score THEN MAX(scores.max_streak, excluded.max_streak) ELSE scores.max_streak END,
-               clean_pct = CASE WHEN excluded.score >= scores.score THEN MAX(scores.clean_pct, excluded.clean_pct) ELSE scores.clean_pct END,
-               updated_at = CASE WHEN excluded.score > scores.score THEN excluded.updated_at ELSE scores.updated_at END`,
-          ).bind(boardKey, user.userId, score, stars, maxStreak, cleanPct, now),
+          buildUpsertScoreStmt(env, boardKey, user.userId, score, stars, maxStreak, cleanPct, now),
         ]);
 
         const payload = await buildBoardPayload(env, boardKey, user.userId);

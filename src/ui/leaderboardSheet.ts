@@ -209,6 +209,7 @@ export interface LeaderboardSheetHostCallbacks {
   getHapticsEnabled(): boolean;
   onPlayerNameChanged(): void;
   onVisibilityChanged(): void;
+  onConnectionStateChanged?(): void;
 }
 
 /**
@@ -359,6 +360,7 @@ export class LeaderboardSheetController {
     void this.provider
       .fetchBoardSnapshot({ meta: req.meta, playerName, userRun: req.userRun })
       .then((fresh) => {
+        this.host.onConnectionStateChanged?.();
         if (gen !== this.fetchGen || !this.isOpen()) return;
         this.applySnapshotToDom(fresh, req.onPlayLevel, false);
       });
@@ -412,7 +414,7 @@ export class LeaderboardSheetController {
       this.retryBtn?.classList.add('hidden');
       return;
     }
-    if (snap.source === 'offline' || snap.source === 'cache') {
+    if (snap.source === 'offline' || Boolean(snap.offlineNotice)) {
       this.statusBarEl.className = 'lb-status-bar is-offline';
       this.statusTextEl.textContent =
         snap.offlineNotice ?? 'Offline · Showing saved rankings';
@@ -427,7 +429,7 @@ export class LeaderboardSheetController {
     const conn = this.provider.getConnectionState();
     if (snap.source === 'mock') {
       this.footerNoteEl.textContent = '✦ Preview Rankings · Local Mock Data (Ready for Cloudflare D1)';
-    } else if (snap.source === 'live') {
+    } else if (snap.source === 'live' || (snap.source === 'cache' && !snap.offlineNotice && conn.status === 'online')) {
       const pending = conn.pendingOutbox > 0 ? ` · ${conn.pendingOutbox} queued` : '';
       this.footerNoteEl.textContent = `● Live Global Rankings · Cloudflare Edge${pending}`;
     } else {

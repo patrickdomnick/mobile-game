@@ -25,6 +25,6 @@
   "leaderboard": {
     "mode": "cloudflare",
     "apiBaseUrl": "https://pearl-loom-leaderboard.patrick-386.workers.dev",
-    "requestTimeoutMs": 3500
+    "requestTimeoutMs": 6500
   }
 }

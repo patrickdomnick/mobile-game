@@ -89,10 +89,28 @@ export interface SyncCodeResult {
   expiresAt: number;
 }
 
+export interface CloudScoreRecord {
+  boardKey: string;
+  score: number;
+  stars: number;
+  maxStreak: number;
+  cleanPct?: number;
+  updatedAt?: number;
+}
+
+export interface FullSyncResult {
+  ok: boolean;
+  displayName?: string;
+  linkedDevices?: number;
+  mergedCount?: number;
+  remoteScores: CloudScoreRecord[];
+}
+
 export interface LinkAccountResult {
   ok: boolean;
   displayName?: string;
   linkedDevices?: number;
+  remoteScores?: CloudScoreRecord[];
   error?: string;
 }
 
@@ -122,6 +140,10 @@ export interface LeaderboardProvider {
   fetchBoardSnapshot(params: LeaderboardQueryParams): Promise<LeaderboardSnapshot>;
   submitRun(params: LeaderboardQueryParams, durationMs: number): Promise<LeaderboardSnapshot | null>;
   refreshMyRankSummaries(): Promise<boolean>;
+  syncAllScores(
+    localScores: readonly LocalScoreMergeItem[],
+    opts?: { bypassCircuit?: boolean; displayName?: string },
+  ): Promise<FullSyncResult>;
   syncDisplayName(name: string): Promise<boolean>;
   generateSyncCode(): Promise<SyncCodeResult | null>;
   linkWithSyncCode(code: string, localScores: readonly LocalScoreMergeItem[]): Promise<LinkAccountResult>;
@@ -563,6 +585,13 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
 
   async refreshMyRankSummaries(): Promise<boolean> {
     return false;
+  }
+
+  async syncAllScores(
+    _localScores: readonly LocalScoreMergeItem[],
+    _opts?: { bypassCircuit?: boolean; displayName?: string },
+  ): Promise<FullSyncResult> {
+    return { ok: true, remoteScores: [] };
   }
 
   async syncDisplayName(_name: string): Promise<boolean> {
