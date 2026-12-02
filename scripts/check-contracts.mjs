@@ -445,6 +445,39 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
       }
     }
   }
+
+  // Validate 1-to-1 Cosmetic Catalog ID & Price Parity (src/cosmetics.ts <-> workers/leaderboard/src/index.ts)
+  const tsCosmetics = readText('src/cosmetics.ts');
+  const clientCosmeticEntries = [
+    ...tsCosmetics.matchAll(/id:\s*'([^']+)'[\s\S]*?price:\s*(\d+)/g),
+  ];
+  const workerPricesBlockMatch = workerSrc.match(/const COSMETIC_PRICES:\s*Record<string,\s*number>\s*=\s*\{([\s\S]*?)\};/);
+  if (!workerPricesBlockMatch || clientCosmeticEntries.length === 0) {
+    errors.push('Cosmetic parity guard failed: could not parse catalog entries from src/cosmetics.ts or worker COSMETIC_PRICES.');
+  } else {
+    const workerPrices = new Map();
+    for (const m of workerPricesBlockMatch[1].matchAll(/'([^']+)'\s*:\s*(\d+)/g)) {
+      workerPrices.set(m[1], Number(m[2]));
+    }
+    const clientPrices = new Map();
+    for (const m of clientCosmeticEntries) {
+      clientPrices.set(m[1], Number(m[2]));
+    }
+    if (clientPrices.size !== workerPrices.size) {
+      errors.push(
+        `Cosmetic parity: src/cosmetics.ts has ${clientPrices.size} items, worker COSMETIC_PRICES has ${workerPrices.size}.`,
+      );
+    }
+    for (const [id, price] of clientPrices.entries()) {
+      if (!workerPrices.has(id)) {
+        errors.push(`Cosmetic parity: Worker COSMETIC_PRICES missing "${id}".`);
+      } else if (workerPrices.get(id) !== price) {
+        errors.push(
+          `Cosmetic parity: "${id}" price is ${price} in src/cosmetics.ts vs ${workerPrices.get(id)} in Worker.`,
+        );
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

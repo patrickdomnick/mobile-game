@@ -512,6 +512,24 @@ export class ProceduralSoundscape {
     this.playTone(midiToHz(rootMidi + 12), 0.12, 0.06, 'sine', 0, 0.005);
   }
 
+  playEquipChime(hapticsEnabled: boolean): void {
+    vibratePattern(hapticsEnabled, 10, this.rumbleScale);
+    if (!this.ctx || this.muted) return;
+    const { rootMidi } = this.computeSolarParams(this.timeOfDayHours);
+    this.playTone(midiToHz(rootMidi + 12), 0.16, 0.065, 'triangle', 0, 0.005);
+    this.playTone(midiToHz(rootMidi + 19), 0.22, 0.055, 'sine', 0.045, 0.006);
+  }
+
+  playPurchaseChime(hapticsEnabled: boolean): void {
+    vibratePattern(hapticsEnabled, [12, 24, 18], this.rumbleScale);
+    if (!this.ctx || this.muted) return;
+    const { rootMidi } = this.computeSolarParams(this.timeOfDayHours);
+    const notes = [12, 16, 19, 24];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone(midiToHz(rootMidi + notes[i]), 0.34, 0.068, i % 2 === 0 ? 'triangle' : 'sine', i * 0.055, 0.006);
+    }
+  }
+
   private scheduleNextAmbientDroplet(): void {
     if (this.ambientTimer !== null) {
       window.clearTimeout(this.ambientTimer);

@@ -38,6 +38,17 @@ export interface GameTestState extends SimSnapshot {
   onboardingCompleted: boolean;
   seenSpecials: SeenSpecialKind[];
   playerName: string;
+  starWallet: {
+    earned: number;
+    spent: number;
+    available: number;
+  };
+  avatar: {
+    skin: string;
+    frame: string;
+    emblem: string;
+    ownedCount: number;
+  };
   leaderboardStatus: LeaderboardConnectionState;
   timeMode: 'auto' | 'manual';
   hapticsEnabled: boolean;
@@ -159,6 +170,7 @@ export interface GameTestBridgeDeps {
   startFirstLoadIntro: () => void;
   finishIntroIntoTutorial: (immediateSkip?: boolean) => void;
   openSettings: () => void;
+  openBoutique: () => void;
   openLevelLeaderboard: (levelId?: number) => void;
   setPlayerName: (name: string) => string;
   getLeaderboardStatus: () => LeaderboardConnectionState;
@@ -205,6 +217,7 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
     startFirstLoadIntro,
     finishIntroIntoTutorial,
     openSettings,
+    openBoutique,
     openLevelLeaderboard,
     setPlayerName,
     getLeaderboardStatus,
@@ -215,6 +228,7 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
     ready: () => readyPromise,
     getState: () => {
       const prog = gallery.getSnapshot();
+      const wallet = gallery.getStarWallet();
       const settings = getSettings();
       const today = getTodayDateKey().label;
       const ev = sheets.getPrimarySeasonalEvent();
@@ -231,6 +245,17 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
         onboardingCompleted: prog.onboardingCompleted,
         seenSpecials: [...prog.seenSpecials],
         playerName: prog.playerName,
+        starWallet: {
+          earned: wallet.earned,
+          spent: wallet.spent,
+          available: wallet.available,
+        },
+        avatar: {
+          skin: prog.avatar.skin,
+          frame: prog.avatar.frame,
+          emblem: prog.avatar.emblem,
+          ownedCount: prog.ownedCosmetics.length,
+        },
         leaderboardStatus: getLeaderboardStatus(),
         timeMode: settings.timeMode,
         hapticsEnabled: settings.hapticsEnabled,
@@ -439,6 +464,8 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
         sheets.installModal?.classList.remove('hidden');
       } else if (name === 'leaderboard') {
         openLevelLeaderboard();
+      } else if (name === 'boutique') {
+        openBoutique();
       }
       syncUpdateBanner();
       wakeRenderer();

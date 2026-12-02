@@ -2,6 +2,7 @@ import './style.css';
 import { ProceduralSoundscape } from './audio/soundscape';
 import { unprojectScreenToPlane } from './camera';
 import { loadGameConfig, type GameConfig } from './config';
+import { getCheapestLockedPrice } from './cosmetics';
 import {
   getEventEditionYear,
   getSeasonalEventTierLabel,
@@ -41,6 +42,7 @@ import {
 } from './pwa';
 import { WebGPURaytracer } from './renderer/webgpu';
 import { installGameTestBridge, type GameTestBridge, type GameTestState, type ScreenMode } from './testBridge';
+import { BoutiqueSheetController } from './ui/boutiqueSheet';
 import { CoachTooltipController } from './ui/coach';
 import { FxCalloutController } from './ui/fx';
 import { LeaderboardSheetController, renderCompleteRankSpotlight } from './ui/leaderboardSheet';
@@ -106,6 +108,7 @@ async function bootstrap(): Promise<void> {
   const dismissUpdateBtn = document.getElementById('btn-dismiss-update');
 
   const startMenuEl = document.getElementById('overlay-start-menu');
+  const menuProfileBtn = document.getElementById('btn-menu-profile');
   const menuSettingsIconBtn = document.getElementById('btn-menu-settings');
   const menuGalleryBtn = document.getElementById('btn-menu-gallery');
   const modeSeasonalBtn = document.getElementById('btn-mode-seasonal');
@@ -193,6 +196,7 @@ async function bootstrap(): Promise<void> {
   const completeModal = document.getElementById('overlay-complete');
   const completeEyebrowEl = document.getElementById('complete-eyebrow');
   const completeStarsEl = document.getElementById('complete-stars');
+  const completeStarsEarnedEl = document.getElementById('complete-stars-earned');
   const completeStarGapEl = document.getElementById('complete-star-gap');
   const completeTitleEl = document.getElementById('complete-title');
   const completeScoreEl = document.getElementById('complete-score');
@@ -329,9 +333,28 @@ async function bootstrap(): Promise<void> {
       syncSeasonalAudioMode();
     };
 
-    const leaderboard = createLeaderboardProvider(gameConfig.leaderboard, () => gallery.getPlayerName());
+    const getAvatarProfile = () => {
+      const loadout = gallery.getAvatarLoadout();
+      return {
+        avatarColor: gallery.getAvatarColor(),
+        avatarSkin: loadout.skin,
+        avatarFrame: loadout.frame,
+        avatarEmblem: loadout.emblem,
+        ownedCosmetics: gallery.getOwnedCosmetics(),
+      };
+    };
+    const leaderboard = createLeaderboardProvider(
+      gameConfig.leaderboard,
+      () => gallery.getPlayerName(),
+      getAvatarProfile,
+    );
     let lastCompleteLeaderboardReq: { meta: LeaderboardBoardMeta; userRun: LeaderboardUserRun } | null = null;
-    let lastCompleteOutcome: { runScore: number; previousBestScore: number | null; isNewBest: boolean } | null = null;
+    let lastCompleteOutcome: {
+      runScore: number;
+      previousBestScore: number | null;
+      isNewBest: boolean;
+      starsDelta: number;
+    } | null = null;
     let lastCompleteLiveSnapshot: LeaderboardSnapshot | null = null;
     let lastCompleteSubmitGen = 0;
     let lastRenderedCompleteRankKey = '';
@@ -367,12 +390,45 @@ async function bootstrap(): Promise<void> {
       renderCompleteRankSpotlight(lbSnap, completeRankEls, { replayKeptBest: keptBest });
     };
 
+    const syncProfileToCloud = (): void => {
+      const loadout = gallery.getAvatarLoadout();
+      void leaderboard.syncProfile({
+        displayName: gallery.getPlayerName(),
+        avatarColor: gallery.getAvatarColor(),
+        avatarSkin: loadout.skin,
+        avatarFrame: loadout.frame,
+        avatarEmblem: loadout.emblem,
+        ownedCosmetics: gallery.getOwnedCosmetics(),
+      });
+    };
+
+    const boutiqueSheet = new BoutiqueSheetController(gallery, soundscape, {
+      getHapticsEnabled: () => settings.hapticsEnabled,
+      onProfileChanged: () => {
+        syncProfileToCloud();
+        refreshCompleteSpotlight();
+        leaderboardSheet.rerender();
+        updateSyncUi();
+        sheets.refreshAll();
+      },
+      onVisibilityChanged: () => {
+        sheets.syncGalleryTopFab();
+        syncSeasonalAudioMode();
+        syncUpdateBanner();
+        wakeRenderer();
+      },
+    });
+
     const leaderboardSheet = new LeaderboardSheetController(leaderboard, gallery, soundscape, {
       getHapticsEnabled: () => settings.hapticsEnabled,
       onPlayerNameChanged: () => {
         refreshCompleteSpotlight();
+        boutiqueSheet.refresh();
         updateSyncUi();
         sheets.refreshAll();
+      },
+      onOpenBoutique: () => {
+        boutiqueSheet.open();
       },
       onVisibilityChanged: () => {
         sheets.syncGalleryTopFab();
@@ -801,7 +857,7 @@ async function bootstrap(): Promise<void> {
                     snap.stars,
                     snap.maxStreak,
                   )
-                : { previousBestScore: null, isNewBest: false }
+                : { previousBestScore: null, isNewBest: false, starsDelta: 0 }
               : gallery.recordCompletion(snap.mode, snap.levelIndex, snap.score, snap.stars, snap.maxStreak, {
                   seed: snap.seed,
                   theme: snap.themeIndex,
@@ -881,6 +937,7 @@ async function bootstrap(): Promise<void> {
             runScore: snap.score,
             previousBestScore: completionRes.previousBestScore,
             isNewBest: completionRes.isNewBest,
+            starsDelta: completionRes.starsDelta,
           };
           lastCompleteLiveSnapshot = null;
           lastRenderedCompleteRankKey = '';
@@ -1031,6 +1088,20 @@ async function bootstrap(): Promise<void> {
           const starsCount = Math.max(1, Math.min(3, snap.stars));
           if (completeStarsEl) {
             completeStarsEl.textContent = '★'.repeat(starsCount) + '☆'.repeat(3 - starsCount);
+          }
+          if (completeStarsEarnedEl) {
+            const delta = lastCompleteOutcome?.starsDelta ?? 0;
+            if (delta > 0) {
+              const wallet = gallery.getStarWallet();
+              const cheapest = getCheapestLockedPrice(gallery.getOwnedCosmetics());
+              const canBuySomething = cheapest !== null && wallet.available >= cheapest;
+              completeStarsEarnedEl.textContent = canBuySomething
+                ? t('complete.starsEarnedBoutique', { count: delta })
+                : t('complete.starsEarned', { count: delta });
+              completeStarsEarnedEl.classList.remove('hidden');
+            } else {
+              completeStarsEarnedEl.classList.add('hidden');
+            }
           }
           if (completeStarGapEl) {
             if (starsCount < 3) {
@@ -1471,6 +1542,16 @@ async function bootstrap(): Promise<void> {
       launchCustomFromPrefs();
     });
 
+    menuProfileBtn?.addEventListener('click', () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      boutiqueSheet.open();
+    });
+    completeStarsEarnedEl?.addEventListener('click', () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      boutiqueSheet.open();
+    });
     menuSettingsIconBtn?.addEventListener('click', openSettings);
     settingsBtn?.addEventListener('click', openSettings);
 
@@ -1493,6 +1574,7 @@ async function bootstrap(): Promise<void> {
       completeNameCard?.classList.add('hidden');
       void leaderboard.syncDisplayName(confirmed);
       updateSyncUi();
+      boutiqueSheet.refresh();
       leaderboardSheet.rerender();
       refreshCompleteSpotlight();
       sheets.refreshAll();
@@ -1539,6 +1621,7 @@ async function bootstrap(): Promise<void> {
         updateInstallUi();
         updateSyncUi();
         sheets.refreshAll();
+        boutiqueSheet.refresh();
         leaderboardSheet.rerender();
         refreshCompleteSpotlight();
         updateHud(sim.readState(getAspect()));
@@ -1696,6 +1779,7 @@ async function bootstrap(): Promise<void> {
       const clean = gallery.setPlayerName(settingsNameInput?.value ?? '');
       void leaderboard.syncDisplayName(clean);
       updateSyncUi();
+      boutiqueSheet.refresh();
       leaderboardSheet.rerender();
       refreshCompleteSpotlight();
       sheets.refreshAll();
@@ -1738,6 +1822,13 @@ async function bootstrap(): Promise<void> {
         gallery.confirmPlayerName(res.displayName);
       }
       const merged = gallery.mergeCloudScores(res.remoteScores);
+      gallery.mergeCloudCosmetics({
+        ownedCosmetics: res.ownedCosmetics,
+        avatarSkin: res.avatarSkin,
+        avatarFrame: res.avatarFrame,
+        avatarEmblem: res.avatarEmblem,
+      });
+      boutiqueSheet.refresh();
       sheets.refreshAll();
       refreshCompleteSpotlight();
       updateSyncUi();
@@ -1830,6 +1921,16 @@ async function bootstrap(): Promise<void> {
           gallery.confirmPlayerName(res.displayName);
         }
         const merged = gallery.mergeCloudScores(res.remoteScores ?? []);
+        gallery.mergeCloudCosmetics(
+          {
+            ownedCosmetics: res.ownedCosmetics,
+            avatarSkin: res.avatarSkin,
+            avatarFrame: res.avatarFrame,
+            avatarEmblem: res.avatarEmblem,
+          },
+          { preferRemoteAvatar: true },
+        );
+        boutiqueSheet.refresh();
         if (syncCodeInput) syncCodeInput.value = '';
         syncCodeBox?.classList.add('hidden');
         const added = merged.addedCurated + merged.addedDaily + merged.addedEvent;
@@ -1966,6 +2067,10 @@ async function bootstrap(): Promise<void> {
     // Cross-platform Desktop / iPad keyboard shortcut: Escape closes the topmost open sheet cleanly!
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+      if (boutiqueSheet.isOpen()) {
+        boutiqueSheet.close();
+        return;
+      }
       if (leaderboardSheet.isOpen()) {
         leaderboardSheet.close();
         return;
@@ -2086,6 +2191,7 @@ async function bootstrap(): Promise<void> {
       startFirstLoadIntro,
       finishIntroIntoTutorial,
       openSettings,
+      openBoutique: () => boutiqueSheet.open(),
       openLevelLeaderboard: (levelId?: number) => {
         if (typeof levelId === 'number') {
           const lvl = sheets.findCatalogLevel(levelId);
@@ -2131,6 +2237,7 @@ async function bootstrap(): Promise<void> {
         const clean = gallery.setPlayerName(name);
         void leaderboard.syncDisplayName(clean);
         updateSyncUi();
+        boutiqueSheet.refresh();
         leaderboardSheet.rerender();
         refreshCompleteSpotlight();
         sheets.refreshAll();

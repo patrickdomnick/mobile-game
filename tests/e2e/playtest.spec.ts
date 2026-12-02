@@ -1100,4 +1100,114 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     expect(pageErrors, `Page errors: ${pageErrors.join('\n')}`).toEqual([]);
     expect(failedResponses, `Failed HTTP responses: ${failedResponses.join('\n')}`).toEqual([]);
   });
+
+  test('verifies Issue #11 Pearl Boutique: Start Menu Profile Pill, +3★ level award, Try-On preview, Star purchase, and custom Leaderboard avatar', async ({
+    page,
+    context,
+    request,
+  }) => {
+    fs.mkdirSync(RESULTS_DIR, { recursive: true });
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedResponses: string[] = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
+    });
+
+    const configRes = await request.get('/config.json');
+    const configJson = await configRes.json();
+    await context.route('**/config.json', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...configJson,
+          leaderboard: { ...configJson.leaderboard, mode: 'mock' },
+        }),
+      });
+    });
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => Boolean(window.__GAME_TEST__), undefined, { timeout: 25_000 });
+    await page.evaluate(async () => {
+      await window.__GAME_TEST__!.ready();
+      window.__GAME_TEST__!.skipIntro();
+      window.__GAME_TEST__!.openStartMenu();
+    });
+
+    // 1. Start Menu Profile Pill fits cleanly on iPhone 16 (393x852) with ★ 0
+    await expect(page.locator('#btn-menu-profile')).toBeVisible();
+    await expect(page.locator('#menu-profile-stars')).toHaveText('★ 0');
+    const pillBox = await page.locator('#btn-menu-profile').boundingBox();
+    expect(pillBox).toBeTruthy();
+    expect(pillBox!.x).toBeGreaterThanOrEqual(0);
+    expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(340);
+
+    // 2. Complete Level 1 cleanly (0 hints, 0 tray) -> verify +3★ badge & Boutique shortcut on Complete modal
+    await page.locator('#btn-mode-journey').click();
+    await page.evaluate(async () => {
+      for (let i = 0; i < 40; i++) {
+        const cur = window.__GAME_TEST__!.getState();
+        if (cur.phase === 'complete') break;
+        const t =
+          cur.tiles.find((x) => x.alive && x.unblocked && cur.activeColors.includes(x.color)) ??
+          cur.tiles.find((x) => x.alive && x.unblocked);
+        if (!t) break;
+        window.__GAME_TEST__!.tapTile(t.index);
+        await window.__GAME_TEST__!.stepTicks(24, true);
+      }
+      await window.__GAME_TEST__!.stepTicks(28, false);
+    });
+    await expect(page.locator('#overlay-complete')).toBeVisible();
+    await expect(page.locator('#complete-stars-earned')).toBeVisible();
+    await expect(page.locator('#complete-stars-earned')).toContainText('+3 ★');
+
+    const postWinState = await page.evaluate(() => window.__GAME_TEST__!.getState());
+    expect(postWinState.starWallet.available).toBe(3);
+
+    // 3. Open Pearl Boutique from Start Menu Profile Pill
+    await page.locator('#btn-complete-menu').click();
+    await expect(page.locator('#menu-profile-stars')).toHaveText('★ 3');
+    await page.locator('#btn-menu-profile').click();
+    await expect(page.locator('#overlay-boutique')).toBeVisible();
+    await expect(page.locator('#boutique-wallet-pill')).toHaveText('★ 3');
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'boutique-sheet.png') });
+
+    // 4. Switch to Emblems tab, Try-On locked Heart emblem (3★) without spending stars, then Buy
+    await page.locator('[data-boutique-tab="emblem"]').click();
+    await page.locator('.boutique-card[data-cosmetic-id="emblem-heart"]').click();
+    await expect(page.locator('#boutique-wallet-pill')).toHaveText('★ 3');
+    await expect(page.locator('#boutique-stage-avatar .emblem-emblem-heart')).toBeVisible();
+    await expect(page.locator('#btn-boutique-buy')).toBeEnabled();
+    await page.locator('#btn-boutique-buy').click();
+
+    await expect(page.locator('#boutique-wallet-pill')).toHaveText('★ 0');
+    const afterBuyState = await page.evaluate(() => window.__GAME_TEST__!.getState());
+    expect(afterBuyState.starWallet.earned).toBe(3);
+    expect(afterBuyState.starWallet.spent).toBe(3);
+    expect(afterBuyState.starWallet.available).toBe(0);
+    expect(afterBuyState.avatar.emblem).toBe('emblem-heart');
+
+    // 5. Close Boutique -> Start Menu pill & Leaderboard both show custom Heart emblem!
+    await page.locator('#btn-close-boutique').click();
+    await expect(page.locator('#overlay-boutique')).toBeHidden();
+    await expect(page.locator('#menu-profile-stars')).toHaveText('★ 0');
+    await expect(page.locator('#menu-profile-avatar .emblem-emblem-heart')).toBeVisible();
+
+    await page.evaluate(() => window.__GAME_TEST__!.openLeaderboard(0));
+    await expect(page.locator('#overlay-leaderboard')).toBeVisible();
+    await expect(page.locator('#lb-identity-avatar .emblem-emblem-heart')).toBeVisible();
+    await expect(page.locator('#btn-lb-open-boutique')).toBeVisible();
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'leaderboard-custom-avatar.png') });
+
+    expect(consoleErrors, `Console errors: ${consoleErrors.join('\n')}`).toEqual([]);
+    expect(pageErrors, `Page errors: ${pageErrors.join('\n')}`).toEqual([]);
+    expect(failedResponses, `Failed HTTP responses: ${failedResponses.join('\n')}`).toEqual([]);
+  });
 });

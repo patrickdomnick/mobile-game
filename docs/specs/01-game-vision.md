@@ -408,7 +408,34 @@ Populating all **220 Campaign levels** (`curated:0..219`) and **24 Winter Advent
 
 ---
 
-## 20. Iteration Log
+## 20. Pearl Loom v3.10 Design Delta — Pearl Boutique & Star Meta Progression (`Status: Locked`)
+
+Resolving [Issue #11](https://github.com/patrickdomnick/pearl-loom/issues/11) by replacing world-overwritten leaderboard pearl colors with a persistent, player-owned, composable **Pearl Avatar** purchased using stars earned across ranked play:
+
+1. **Spendable Star Wallet (`src/gallery.ts`)**:
+   - **Wallet Balance**: `availableStars = totalEarnedStars - spentStars` (clamped at `>= 0`).
+   - **Ranked Earning Sources**: Campaign levels (`660★`), Seasonal Events (`72★` per edition), and Daily Stitch (`3★/day`, tracked losslessly in `dailyStarsByDate` so stars never disappear past the 90-entry `dailyHistory` UI cap). Random Studio and Custom Sandbox modes grant `0★` so stars remain fair and D1-verifiable.
+   - **100% Retroactive & Upgrade-Safe**: Existing completions grant all previously earned stars on load; upgrading a `2★` clear to `3★` awards `+1★`.
+2. **Composable 3-Slot Pearl Avatar & Pure Star Shop (`src/cosmetics.ts`, `src/ui/avatar.ts`)**:
+   - **Slot 1 — Pearl Skin** (*material/finish*): 6 free classic jewel starters (deterministic hash of player name replaces random world color) + 14 unlockable finishes (`5★–55★`, totaling `315★`).
+   - **Slot 2 — Decoration Frame** (*vector ring/halo/wreath/crest*): `frame-none` free + 12 unlockable SVG frames (`4★–45★`, totaling `205★`).
+   - **Slot 3 — Center Emblem** (*optional initials override*): `emblem-initials` free + 10 unlockable crisp vector emblems (`3★–25★`, totaling `100★`).
+   - **Catalog Balance**: 36 unlockables totaling **`620★`** (affordable from Level 1 at `3★` up to completionist mastery across the 4 Campaigns' `660★`), with reduced-motion-safe CSS shimmer/orbit animations on prestige tiers and **zero WebGPU shader / WASM ABI changes** (0-FPS battery idle preserved).
+3. **Profile Pill, Pearl Boutique Hub & Level Complete Feedback (`src/ui/boutiqueSheet.ts`)**:
+   - **Start Menu Top-Left Profile Pill**: Shows live mini Pearl Avatar + player name + `★` available balance (plus a subtle golden pip when an affordable locked cosmetic is available) opposite `⚙`.
+   - **Pearl Boutique (`#overlay-boutique`)**: Live Studio preview + mini Leaderboard Row preview, inline Player Name editor (`🎲` reroll + Save), Try-On preview for locked items before explicit **`Buy for N ★`** confirmation, and full **English + German** localization (`src/i18n.ts`).
+   - **Leaderboard & Completion**: Leaderboard header shows live user avatar + **`Customize`** button; Level Complete displays a compact **`+N ★`** earned pill whenever new stars are awarded.
+4. **Cloudflare Workers + D1 Sync & AI Player Contrast (`workers/leaderboard/`)**:
+   - Migration `0003_cosmetics.sql` adds `avatar_skin`, `avatar_frame`, `avatar_emblem`, and `owned_cosmetics` to `users`.
+   - `POST /api/scores` preserves the player's equipped avatar rather than overwriting `avatar_color` with the world swatch; `PATCH /api/me/profile`, `POST /api/me/sync`, and `POST /api/auth/link` validate & CRDT union-merge `owned_cosmetics` against synced `earnedStars`.
+   - All 10 AI players (`ai-player-01..10`) remain on classic plain colored pearls so human unlocks stand out naturally.
+5. **Acceptance Checks**:
+   - Zero Go/TS/WGSL ABI changes; `pnpm check:contracts` verifies 1-to-1 cosmetic catalog ID/price parity between `src/cosmetics.ts` and `workers/leaderboard/src/index.ts`.
+   - `pnpm --dir workers/leaderboard run typecheck` and `pnpm verify` (Go tests, Node unit + Worker SQLite integration tests, TinyGo WASM, TypeScript, Vite build, Playwright iPhone 16 WebGPU E2E + screenshot inspection) pass cleanly.
+
+---
+
+## 21. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
@@ -438,4 +465,5 @@ Populating all **220 Campaign levels** (`curated:0..219`) and **24 Winter Advent
 | 2026-12-02 | **Pearl Loom v3.7.1–v3.7.3 — 10 Calibrated AI Leaderboard Players & Security Hardening** | **Shipped & Verified** | 10 distinct AI players (`Clara V.` through `MiloStitch`, 2,440 `sim.Engine` runs across all 220 Campaign + 24 Winter Advent boards) calibrated against exact `DirectPerfectScore` with strict per-board star-tier score monotonicity (`0` inversions), seeded into live Cloudflare D1 (`pearl-loom-lb`) & CI; Worker upgraded to TypeScript 7.0.2 + `@cloudflare/workers-types` v5; all GitHub Actions upgraded to Node 24 & pinned to commit SHAs, CodeQL (`Go` + `JS/TS`) + solo-friendly `main` ruleset (`pearl-loom-v31`). |
 | 2026-12-02 | **Pearl Loom v3.8.0 — In-Game Feedback (D1 → Daily GitHub Issues) & Seasonal `HH:MM` Countdown** | **Shipped & Verified** | Replaced technical `"Cloudflare Time"` seasonal badge copy with a friendly `Next stage in HH:MM` countdown until the next Advent door opens; added in-game **Settings → Feedback & Bug Report** (`Bug` / `Feedback` / `Idea` + optional version/viewport diagnostics) backed by `POST /api/feedback` in Cloudflare D1 (`0002_feedback.sql`) with hashed IP/user rate limiting and automated daily sync to GitHub Issues via `.github/workflows/sync-feedback-issues.yml` (`pearl-loom-v33`). |
 | 2026-12-02 | **Pearl Loom v3.9.0 — Random 2-Word Names, Post-Level-1 Confirmation, Replay Score Delta, 3-Star Gap & German (`de`) i18n** | **Shipped & Verified** | Replaced anonymous `"You"` with a generated 2-word PascalCase name (`AmberLoom`, `VelvetPearl`, etc.) and added a one-time post-Level-1 inline name card (edit / `🎲` reroll / Apply); replays now display a concise score delta pill vs previous best and only submit scores when beating your best; added a compact 3-star gap pill under `<3★` results (Option A tray/Undo/Hint reasons; per-level score thresholds tracked in Issue #10); added auto-detected German (`de`) + English (`en`) UI localization with a live `Auto · English · Deutsch` Settings override (`pearl-loom-v34`). |
+| 2026-12-02 | **Pearl Loom v3.10.0 — Pearl Boutique & Star Meta Progression (Issue #11)** | **Shipped & Verified** | Replaced world-overwritten leaderboard pearl colors with a persistent, composable 3-slot **Pearl Avatar** (Pearl Skin + SVG Decoration Frame + Optional Center Emblem) purchased in the **Pearl Boutique** (`#overlay-boutique`) using spendable stars from Campaign, Seasonal Events, and Daily Stitch (`dailyStarsByDate`), with 36 unlockables totaling `620★` + 8 free starters, Start Menu top-left Profile Pill, Level Complete `+N★` badge, full EN+DE localization, and Cloudflare D1 `0003_cosmetics.sql` CRDT cloud sync while keeping AI players on classic plain pearls (`pearl-loom-v35`). |
 

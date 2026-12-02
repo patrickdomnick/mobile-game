@@ -1019,6 +1019,88 @@ test('v3.9 playerName generator, legacy migration confirmation, and EN/DE i18n p
   }
 });
 
+test('Pearl Boutique cosmetics catalog, Star Wallet math, purchases, equips, and cloud CRDT merge', async () => {
+  const cosmetics = await import('../../src/cosmetics.ts');
+
+  // Catalog math: 36 unlockables totaling 620★ + 8 free defaults
+  assert.equal(cosmetics.COSMETIC_CATALOG_STATS.unlockableCount, 36);
+  assert.equal(cosmetics.COSMETIC_CATALOG_STATS.totalCatalogCost, 620);
+  assert.equal(cosmetics.STARTER_PEARL_SKINS.length, 6);
+  assert.equal(
+    cosmetics.pickDeterministicStarterSkin('AmberLoom'),
+    cosmetics.pickDeterministicStarterSkin('AmberLoom'),
+  );
+
+  installMemoryStorage();
+  const store = new EmbroideryGalleryStore();
+  assert.equal(store.getStarWallet().available, 0);
+
+  // Ranked modes award spendable stars; upgrading 2★ -> 3★ grants strictly +1★
+  const r1 = store.recordCompletion('curated', 0, 12000, 2, 5);
+  assert.equal(r1.starsDelta, 2);
+  assert.equal(store.getStarWallet().available, 2);
+
+  const r1Upgrade = store.recordCompletion('curated', 0, 14000, 3, 8);
+  assert.equal(r1Upgrade.starsDelta, 1);
+  assert.equal(store.getStarWallet().available, 3);
+
+  // Random & Custom modes NEVER grant spendable stars
+  const rRand = store.recordCompletion('mandala', 1, 9000, 3, 4, { seed: 4242, theme: 0 });
+  assert.equal(rRand.starsDelta, 0);
+  const rCust = store.recordCompletion('custom', 1, 9000, 3, 4, { seed: 123, theme: 1, cols: 5, rows: 5, colorCount: 3 });
+  assert.equal(rCust.starsDelta, 0);
+  assert.equal(store.getStarWallet().available, 3);
+
+  // Seasonal Event + Daily Stitch award stars, and Daily survives past 90-entry UI cap
+  const rEv = store.recordEventCompletion('christmas', 2026, 1, 11000, 3, 6);
+  assert.equal(rEv.starsDelta, 3);
+  const rDaily = store.recordCompletion('daily', 20261202, 13000, 2, 7, { seed: 20261202, theme: 0 });
+  assert.equal(rDaily.starsDelta, 2);
+  assert.equal(store.getStarWallet().earned, 8);
+
+  // Cannot buy item above balance (14★ Opal with 8★ fails)
+  const failOpal = store.purchaseCosmetic('skin-opal');
+  assert.equal(failOpal.ok, false);
+  assert.equal(failOpal.reason, 'insufficient_stars');
+
+  // Buy Heart emblem (3★) and Rose Quartz skin (5★) -> 8 - 8 = 0★ left and auto-equipped!
+  const buyHeart = store.purchaseCosmetic('emblem-heart');
+  assert.equal(buyHeart.ok, true);
+  assert.equal(buyHeart.availableStars, 5);
+  assert.equal(store.getAvatarLoadout().emblem, 'emblem-heart');
+
+  const buyRose = store.purchaseCosmetic('skin-rose-quartz');
+  assert.equal(buyRose.ok, true);
+  assert.equal(buyRose.availableStars, 0);
+  assert.equal(store.getAvatarLoadout().skin, 'skin-rose-quartz');
+  assert.equal(store.getAvatarColor(), '#f47ba8');
+
+  // Cannot equip unowned item, can equip owned/free item
+  assert.equal(store.equipCosmetic('frame-sovereign'), false);
+  assert.equal(store.equipCosmetic('skin-ruby'), true);
+  assert.equal(store.getAvatarLoadout().skin, 'skin-ruby');
+
+  // Lossless dailyStarsByDate backfill + persistence past 90-entry dailyHistory
+  const oldKey = '20250101';
+  store.mergeCloudScores([{ boardKey: `daily:${oldKey}`, score: 10000, stars: 3, maxStreak: 6 }]);
+  assert.equal(store.getStarWallet().breakdown.daily, 5);
+
+  // CRDT cloud cosmetics union-merge
+  const changed = store.mergeCloudCosmetics(
+    {
+      ownedCosmetics: ['frame-stitch', 'emblem-heart'],
+      avatarSkin: 'skin-rose-quartz',
+      avatarFrame: 'frame-stitch',
+      avatarEmblem: 'emblem-heart',
+    },
+    { preferRemoteAvatar: true },
+  );
+  assert.equal(changed, true);
+  assert.ok(store.ownsCosmetic('frame-stitch'));
+  assert.equal(store.getAvatarLoadout().frame, 'frame-stitch');
+  assert.equal(store.getAvatarLoadout().skin, 'skin-rose-quartz');
+});
+
 
 
 

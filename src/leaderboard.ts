@@ -12,11 +12,22 @@ export interface LeaderboardEntry {
   playerName: string;
   initials: string;
   avatarColor: string;
+  avatarSkin?: string;
+  avatarFrame?: string;
+  avatarEmblem?: string;
   score: number;
   stars: number;
   maxStreak: number;
   cleanPct: number;
   isCurrentUser: boolean;
+}
+
+export interface UserAvatarProfile {
+  avatarColor: string;
+  avatarSkin: string;
+  avatarFrame: string;
+  avatarEmblem: string;
+  ownedCosmetics: string[];
 }
 
 export interface LeaderboardUserRun {
@@ -112,6 +123,11 @@ export interface CloudScoreRecord {
 export interface FullSyncResult {
   ok: boolean;
   displayName?: string;
+  avatarColor?: string;
+  avatarSkin?: string;
+  avatarFrame?: string;
+  avatarEmblem?: string;
+  ownedCosmetics?: string[];
   linkedDevices?: number;
   mergedCount?: number;
   rejectedCount?: number;
@@ -121,6 +137,11 @@ export interface FullSyncResult {
 export interface LinkAccountResult {
   ok: boolean;
   displayName?: string;
+  avatarColor?: string;
+  avatarSkin?: string;
+  avatarFrame?: string;
+  avatarEmblem?: string;
+  ownedCosmetics?: string[];
   linkedDevices?: number;
   remoteScores?: CloudScoreRecord[];
   error?: string;
@@ -178,6 +199,14 @@ export interface LeaderboardProvider {
     opts?: { bypassCircuit?: boolean; displayName?: string },
   ): Promise<FullSyncResult>;
   syncDisplayName(name: string): Promise<boolean>;
+  syncProfile(profile: {
+    displayName?: string;
+    avatarColor?: string;
+    avatarSkin?: string;
+    avatarFrame?: string;
+    avatarEmblem?: string;
+    ownedCosmetics?: string[];
+  }): Promise<boolean>;
   generateSyncCode(): Promise<SyncCodeResult | null>;
   linkWithSyncCode(code: string, localScores: readonly LocalScoreMergeItem[]): Promise<LinkAccountResult>;
   unlinkDevice(): void;
@@ -378,6 +407,11 @@ export function buildEventBoardMeta(
  */
 export class MockLeaderboardProvider implements LeaderboardProvider {
   private readonly cache = new Map<string, CachedMockField>();
+  private readonly getAvatarProfile?: () => UserAvatarProfile;
+
+  constructor(getAvatarProfile?: () => UserAvatarProfile) {
+    this.getAvatarProfile = getAvatarProfile;
+  }
 
   private cacheId(key: LeaderboardBoardKey): string {
     if (key.kind === 'curated') return `c:${key.levelId}`;
@@ -496,7 +530,8 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
   getBoardSnapshot(params: LeaderboardQueryParams): LeaderboardSnapshot {
     const field = this.getOrBuildField(params.meta);
     const palette = getThemePalette(params.meta.themeId);
-    const userAvatar = palette[0]?.hex ?? '#f5b82e';
+    const avatarProfile = this.getAvatarProfile?.();
+    const userAvatar = avatarProfile?.avatarColor || palette[0]?.hex || '#f5b82e';
     const cleanName = params.playerName.trim() || 'You';
 
     const merged: LeaderboardEntry[] = [];
@@ -521,6 +556,9 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
         playerName: cleanName,
         initials: extractInitials(cleanName),
         avatarColor: userAvatar,
+        avatarSkin: avatarProfile?.avatarSkin,
+        avatarFrame: avatarProfile?.avatarFrame,
+        avatarEmblem: avatarProfile?.avatarEmblem,
         score: params.userRun.score,
         stars: Math.max(1, Math.min(3, params.userRun.stars)),
         maxStreak: Math.max(1, params.userRun.maxStreak),
@@ -666,6 +704,17 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
   }
 
   async syncDisplayName(_name: string): Promise<boolean> {
+    return true;
+  }
+
+  async syncProfile(_profile: {
+    displayName?: string;
+    avatarColor?: string;
+    avatarSkin?: string;
+    avatarFrame?: string;
+    avatarEmblem?: string;
+    ownedCosmetics?: string[];
+  }): Promise<boolean> {
     return true;
   }
 

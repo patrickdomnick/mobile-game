@@ -16,6 +16,10 @@ const MIGRATION_0002 = fs.readFileSync(
   path.join(ROOT, 'workers/leaderboard/migrations/0002_feedback.sql'),
   'utf8',
 );
+const MIGRATION_0003 = fs.readFileSync(
+  path.join(ROOT, 'workers/leaderboard/migrations/0003_cosmetics.sql'),
+  'utf8',
+);
 const SEED_BOUNDS = fs.readFileSync(path.join(ROOT, 'workers/leaderboard/seed-bounds.sql'), 'utf8');
 
 /** Minimal Cloudflare D1 adapter backed by Node 22 built-in SQLite for real SQL integration testing. */
@@ -24,6 +28,7 @@ function createSqliteD1() {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(MIGRATION_0001);
   db.exec(MIGRATION_0002);
+  db.exec(MIGRATION_0003);
   db.exec(SEED_BOUNDS);
 
   const makeStmt = (sql, params = []) => ({
@@ -506,6 +511,111 @@ test('POST /api/feedback validates messages, hashes client identity, enforces 60
   assert.equal(storedAuthed.user_id, auth.data.userId);
   assert.equal(storedAuthed.display_name, 'Craptik');
   assert.equal(storedAuthed.category, 'idea');
+
+  db.close();
+});
+
+test('Cloudflare Worker API persists cosmetics, enforces earned-star bounds, preserves avatar on score submit & keeps AI plain', async () => {
+  const { db, d1 } = createSqliteD1();
+  const env = {
+    DB: d1,
+    ALLOWED_ORIGINS: 'https://pearl-loom.neuenfeldt.dev',
+  };
+
+  // Seed a classic AI player using 0003 defaults
+  db.prepare(
+    `INSERT INTO users (user_id, display_name, avatar_color, last_submit_ms, created_at, updated_at)
+     VALUES ('ai-player-01', 'Clara V.', '#e8245a', 0, 1000, 1000)`,
+  ).run();
+  db.prepare(
+    `INSERT INTO scores (board_key, user_id, score, stars, max_streak, clean_pct, updated_at)
+     VALUES ('curated:0', 'ai-player-01', 12500, 3, 10, 92, 1000)`,
+  ).run();
+
+  // Register player with deterministic starter skin
+  const auth = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: {
+      displayName: 'VelvetPearl',
+      avatarColor: '#14b56a',
+      avatarSkin: 'skin-emerald',
+      avatarFrame: 'frame-none',
+      avatarEmblem: 'emblem-initials',
+      platform: 'ios-pwa',
+    },
+  });
+  assert.equal(auth.status, 201);
+  assert.equal(auth.data.avatarSkin, 'skin-emerald');
+
+  // Submit 3★ on curated:0 and curated:1 (earnedStars = 6★) via /api/me/sync along with offline purchases!
+  const syncRes = await reqJson(env, 'POST', '/api/me/sync', {
+    token: auth.data.token,
+    body: {
+      displayName: 'VelvetPearl',
+      avatarSkin: 'skin-emerald',
+      avatarFrame: 'frame-none',
+      avatarEmblem: 'emblem-heart',
+      // emblem-heart (3★) fits in 6★; skin-diamond (55★) must be rejected by server star-cap!
+      ownedCosmetics: ['emblem-heart', 'skin-diamond'],
+      scores: [
+        { boardKey: 'curated:0', score: 13200, stars: 3, maxStreak: 10, cleanPct: 95 },
+        { boardKey: 'curated:1', score: 13500, stars: 3, maxStreak: 10, cleanPct: 95 },
+      ],
+    },
+  });
+  assert.equal(syncRes.status, 200);
+  assert.deepEqual(syncRes.data.ownedCosmetics, ['emblem-heart']);
+  assert.equal(syncRes.data.avatarEmblem, 'emblem-heart');
+  assert.equal(syncRes.data.avatarSkin, 'skin-emerald');
+
+  // Attempt to equip unowned frame via PATCH /api/me/profile -> falls back to owned frame-none
+  const patchBad = await reqJson(env, 'PATCH', '/api/me/profile', {
+    token: auth.data.token,
+    body: {
+      avatarSkin: 'skin-ruby',
+      avatarFrame: 'frame-sovereign',
+      avatarEmblem: 'emblem-heart',
+      ownedCosmetics: ['emblem-heart'],
+    },
+  });
+  assert.equal(patchBad.status, 200);
+  assert.equal(patchBad.data.avatarSkin, 'skin-ruby');
+  assert.equal(patchBad.data.avatarColor, '#e8245a');
+  assert.equal(patchBad.data.avatarFrame, 'frame-none');
+  assert.equal(patchBad.data.avatarEmblem, 'emblem-heart');
+
+  // Submitting a score without cosmetic fields NEVER overwrites the player's equipped avatar!
+  const scoreRes = await reqJson(env, 'POST', '/api/scores', {
+    token: auth.data.token,
+    body: {
+      boardKey: 'curated:0',
+      score: 13900,
+      stars: 3,
+      maxStreak: 11,
+      cleanPct: 98,
+      durationMs: 16_000,
+    },
+  });
+  assert.equal(scoreRes.status, 200);
+  assert.equal(scoreRes.data.userEntry.avatarSkin, 'skin-ruby');
+  assert.equal(scoreRes.data.userEntry.avatarEmblem, 'emblem-heart');
+
+  // AI player stays on classic plain pearl
+  const aiEntry = scoreRes.data.topEntries.find((e) => e.playerName === 'Clara V.');
+  assert.ok(aiEntry);
+  assert.equal(aiEntry.avatarSkin, '');
+  assert.equal(aiEntry.avatarFrame, 'frame-none');
+  assert.equal(aiEntry.avatarEmblem, 'emblem-initials');
+
+  // Sync code link merges cosmetics onto new device
+  const codeRes = await reqJson(env, 'POST', '/api/auth/sync-code', { token: auth.data.token });
+  assert.equal(codeRes.status, 200);
+  const linkRes = await reqJson(env, 'POST', '/api/auth/link', {
+    body: { code: codeRes.data.code, platform: 'desktop-pwa', localScores: [] },
+  });
+  assert.equal(linkRes.status, 200);
+  assert.deepEqual(linkRes.data.ownedCosmetics, ['emblem-heart']);
+  assert.equal(linkRes.data.avatarSkin, 'skin-ruby');
+  assert.equal(linkRes.data.avatarEmblem, 'emblem-heart');
 
   db.close();
 });

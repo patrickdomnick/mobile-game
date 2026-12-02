@@ -1,3 +1,15 @@
+import {
+  DEFAULT_EMBLEM_ID,
+  DEFAULT_FRAME_ID,
+  computeSpentStars,
+  getAvatarColorForSkin,
+  getCosmeticById,
+  isCosmeticOwned,
+  pickDeterministicStarterSkin,
+  sanitizeAvatarLoadout,
+  sanitizeOwnedCosmetics,
+  type AvatarLoadout,
+} from './cosmetics';
 import { formatEventBoardKey, formatEventStorageKey, parseEventBoardKey } from './events';
 import type { LanguagePref } from './i18n';
 import { generateRandomPlayerName, isLegacyPlaceholderName } from './playerName';
@@ -79,6 +91,7 @@ export interface GalleryProgress {
   completedCurated: Record<number, CuratedCompletionRecord>;
   completedEvents: Record<string, CuratedCompletionRecord>;
   completedDailyDates: string[];
+  dailyStarsByDate: Record<string, number>;
   dailyHistory: DailyCompletionRecord[];
   randomHistory: RandomCompletionRecord[];
   customHistory: CustomCompletionRecord[];
@@ -92,12 +105,32 @@ export interface GalleryProgress {
   seenSpecials: SeenSpecialKind[];
   playerName: string;
   nameConfirmed: boolean;
+  ownedCosmetics: string[];
+  avatar: AvatarLoadout;
   settings: UserSettings;
+}
+
+export interface StarWallet {
+  earned: number;
+  spent: number;
+  available: number;
+  breakdown: {
+    campaign: number;
+    events: number;
+    daily: number;
+  };
+}
+
+export interface PurchaseCosmeticResult {
+  ok: boolean;
+  reason?: 'unknown' | 'already_owned' | 'insufficient_stars';
+  availableStars: number;
 }
 
 export interface CompletionRecordResult {
   previousBestScore: number | null;
   isNewBest: boolean;
+  starsDelta: number;
 }
 
 export function sanitizePlayerName(raw: string, fallback?: string): string {
@@ -134,11 +167,13 @@ function defaultCustomPrefs(): CustomModePrefs {
 }
 
 function emptyProgress(): GalleryProgress {
+  const playerName = generateRandomPlayerName();
   return {
     catalogVersion: CURRENT_CATALOG_VERSION,
     completedCurated: {},
     completedEvents: {},
     completedDailyDates: [],
+    dailyStarsByDate: {},
     dailyHistory: [],
     randomHistory: [],
     customHistory: [],
@@ -150,8 +185,14 @@ function emptyProgress(): GalleryProgress {
     customPrefs: defaultCustomPrefs(),
     onboardingCompleted: false,
     seenSpecials: [],
-    playerName: generateRandomPlayerName(),
+    playerName,
     nameConfirmed: false,
+    ownedCosmetics: [],
+    avatar: {
+      skin: pickDeterministicStarterSkin(playerName),
+      frame: DEFAULT_FRAME_ID,
+      emblem: DEFAULT_EMBLEM_ID,
+    },
     settings: defaultSettings(),
   };
 }
@@ -287,11 +328,37 @@ export class EmbroideryGalleryStore {
       const langPref: LanguagePref =
         s.language === 'de' || s.language === 'en' ? s.language : 'auto';
 
+      // Lossless daily stars map (backfilled from dailyHistory for existing players)
+      const dailyStarsByDate: Record<string, number> = {};
+      if (parsed.dailyStarsByDate && typeof parsed.dailyStarsByDate === 'object') {
+        for (const [k, v] of Object.entries(parsed.dailyStarsByDate)) {
+          if (/^\d{8}$/.test(k) && typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+            dailyStarsByDate[k] = Math.max(1, Math.min(3, Math.floor(v)));
+          }
+        }
+      }
+      let backfilledDailyStars = false;
+      for (const rec of dailyHistory) {
+        if (rec && Number.isInteger(rec.dateKey) && rec.dateKey > 10000000) {
+          const dk = String(rec.dateKey);
+          const starsVal = Math.max(1, Math.min(3, Math.floor(rec.bestStars || 1)));
+          if (!dailyStarsByDate[dk] || starsVal > dailyStarsByDate[dk]) {
+            dailyStarsByDate[dk] = starsVal;
+            backfilledDailyStars = true;
+          }
+        }
+      }
+
+      const ownedCosmetics = sanitizeOwnedCosmetics(parsed.ownedCosmetics);
+      const avatar = sanitizeAvatarLoadout(parsed.avatar, ownedCosmetics, resolvedPlayerName);
+      const hadMissingAvatar = !parsed.avatar || !parsed.avatar.skin;
+
       const loaded: GalleryProgress = {
         catalogVersion: CURRENT_CATALOG_VERSION,
         completedCurated,
         completedEvents,
         completedDailyDates: Array.isArray(parsed.completedDailyDates) ? parsed.completedDailyDates : [],
+        dailyStarsByDate,
         dailyHistory,
         randomHistory,
         customHistory,
@@ -305,6 +372,8 @@ export class EmbroideryGalleryStore {
         seenSpecials,
         playerName: resolvedPlayerName,
         nameConfirmed,
+        ownedCosmetics,
+        avatar,
         settings: {
           hapticsEnabled: typeof s.hapticsEnabled === 'boolean' ? s.hapticsEnabled : true,
           timeMode: s.timeMode === 'manual' ? 'manual' : 'auto',
@@ -312,7 +381,7 @@ export class EmbroideryGalleryStore {
           language: langPref,
         },
       };
-      if (needsCatalogReset || needsV4ToV5Remap || !hasCustomName) {
+      if (needsCatalogReset || needsV4ToV5Remap || !hasCustomName || backfilledDailyStars || hadMissingAvatar) {
         try {
           localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify(loaded));
         } catch {
@@ -458,13 +527,17 @@ export class EmbroideryGalleryStore {
     },
   ): CompletionRecordResult {
     const today = getTodayDateKey();
+    const clampedStars = Math.max(1, Math.min(3, Math.floor(stars || 1)));
     let previousBestScore: number | null = null;
+    let starsDelta = 0;
     if (mode === 'curated') {
       const prev = this.data.completedCurated[levelIndex];
+      const prevStars = prev ? Math.max(1, Math.min(3, prev.bestStars)) : 0;
       previousBestScore = prev ? prev.bestScore : null;
+      starsDelta = Math.max(0, clampedStars - prevStars);
       this.data.completedCurated[levelIndex] = {
         bestScore: prev ? Math.max(prev.bestScore, score) : score,
-        bestStars: prev ? Math.max(prev.bestStars, stars) : stars,
+        bestStars: Math.max(prevStars, clampedStars),
         bestMaxStreak: prev ? Math.max(prev.bestMaxStreak, maxStreak) : maxStreak,
         completedAt: today.label,
       };
@@ -479,13 +552,17 @@ export class EmbroideryGalleryStore {
       }
       const existingIdx = this.data.dailyHistory.findIndex((r) => r.dateKey === dateKey);
       const prev = existingIdx >= 0 ? this.data.dailyHistory[existingIdx] : null;
+      const dk = String(dateKey);
+      const prevStars = this.data.dailyStarsByDate[dk] ?? (prev ? Math.max(1, Math.min(3, prev.bestStars)) : 0);
+      starsDelta = Math.max(0, clampedStars - prevStars);
+      this.data.dailyStarsByDate[dk] = Math.max(prevStars, clampedStars);
       previousBestScore = prev ? prev.bestScore : null;
       const rec: DailyCompletionRecord = {
         dateKey,
         dateLabel,
         theme: meta?.theme ?? prev?.theme ?? 0,
         bestScore: prev ? Math.max(prev.bestScore, score) : score,
-        bestStars: prev ? Math.max(prev.bestStars, stars) : stars,
+        bestStars: Math.max(prevStars, clampedStars),
         bestMaxStreak: prev ? Math.max(prev.bestMaxStreak, maxStreak) : maxStreak,
         grid: meta?.grid ?? prev?.grid ?? '6×6',
         pearls: meta?.pearls ?? prev?.pearls ?? 30,
@@ -515,7 +592,7 @@ export class EmbroideryGalleryStore {
         difficulty,
         theme,
         bestScore: prev ? Math.max(prev.bestScore, score) : score,
-        bestStars: prev ? Math.max(prev.bestStars, stars) : stars,
+        bestStars: prev ? Math.max(prev.bestStars, clampedStars) : clampedStars,
         bestMaxStreak: prev ? Math.max(prev.bestMaxStreak, maxStreak) : maxStreak,
         grid: meta?.grid ?? prev?.grid ?? '6×6',
         pearls: meta?.pearls ?? prev?.pearls ?? 30,
@@ -555,7 +632,7 @@ export class EmbroideryGalleryStore {
         colorCount,
         specialMask,
         bestScore: prev ? Math.max(prev.bestScore, score) : score,
-        bestStars: prev ? Math.max(prev.bestStars, stars) : stars,
+        bestStars: prev ? Math.max(prev.bestStars, clampedStars) : clampedStars,
         bestMaxStreak: prev ? Math.max(prev.bestMaxStreak, maxStreak) : maxStreak,
         grid: meta?.grid ?? `${cols}×${rows}`,
         pearls: meta?.pearls ?? prev?.pearls ?? 30,
@@ -574,6 +651,7 @@ export class EmbroideryGalleryStore {
     return {
       previousBestScore,
       isNewBest: previousBestScore === null || score > previousBestScore,
+      starsDelta,
     };
   }
 
@@ -587,16 +665,19 @@ export class EmbroideryGalleryStore {
   ): CompletionRecordResult {
     const key = formatEventStorageKey(eventId, editionYear, day);
     const prev = this.data.completedEvents[key];
+    const clampedStars = Math.max(1, Math.min(3, Math.floor(stars || 1)));
+    const prevStars = prev ? Math.max(1, Math.min(3, prev.bestStars)) : 0;
+    const starsDelta = Math.max(0, clampedStars - prevStars);
     const previousBestScore = prev ? prev.bestScore : null;
     const isNewBest = !prev || score > prev.bestScore;
     this.data.completedEvents[key] = {
       bestScore: Math.max(prev?.bestScore ?? 0, score),
-      bestStars: Math.max(prev?.bestStars ?? 0, stars),
+      bestStars: Math.max(prevStars, clampedStars),
       bestMaxStreak: Math.max(prev?.bestMaxStreak ?? 0, maxStreak),
       completedAt: getTodayDateKey().label,
     };
     this.save();
-    return { previousBestScore, isNewBest };
+    return { previousBestScore, isNewBest, starsDelta };
   }
 
   getEventCompletion(eventId: string, editionYear: number, day: number): CuratedCompletionRecord | null {
@@ -689,6 +770,7 @@ export class EmbroideryGalleryStore {
     let upgradedDaily = 0;
     let addedEvent = 0;
     let upgradedEvent = 0;
+    let dailyStarsChanged = false;
     const todayLabel = getTodayDateKey().label;
 
     for (const item of remoteScores) {
@@ -759,6 +841,12 @@ export class EmbroideryGalleryStore {
         if (!this.data.completedDailyDates.includes(dateLabel)) {
           this.data.completedDailyDates.push(dateLabel);
         }
+        const dk = String(dateKey);
+        const prevDailyStars = this.data.dailyStarsByDate[dk] ?? 0;
+        if (stars > prevDailyStars) {
+          this.data.dailyStarsByDate[dk] = stars;
+          dailyStarsChanged = true;
+        }
         const existingIdx = this.data.dailyHistory.findIndex((r) => r.dateKey === dateKey);
         if (existingIdx < 0) {
           const themeIdx = ((Math.floor(dateKey / 10000) * 31 + Math.floor((dateKey % 10000) / 100) * 13 + (dateKey % 100)) >>> 0) % 4;
@@ -805,7 +893,8 @@ export class EmbroideryGalleryStore {
       addedDaily > 0 ||
       upgradedDaily > 0 ||
       addedEvent > 0 ||
-      upgradedEvent > 0;
+      upgradedEvent > 0 ||
+      dailyStarsChanged;
     if (changed) {
       this.save();
     }
@@ -906,12 +995,155 @@ export class EmbroideryGalleryStore {
     return this.data.lastMandalaSeed;
   }
 
+  getStarWallet(): StarWallet {
+    let campaign = 0;
+    for (const rec of Object.values(this.data.completedCurated)) {
+      if (rec && typeof rec.bestStars === 'number') {
+        campaign += Math.max(1, Math.min(3, Math.floor(rec.bestStars)));
+      }
+    }
+    let events = 0;
+    for (const rec of Object.values(this.data.completedEvents)) {
+      if (rec && typeof rec.bestStars === 'number') {
+        events += Math.max(1, Math.min(3, Math.floor(rec.bestStars)));
+      }
+    }
+    let daily = 0;
+    for (const starsVal of Object.values(this.data.dailyStarsByDate)) {
+      if (typeof starsVal === 'number' && Number.isFinite(starsVal) && starsVal >= 1) {
+        daily += Math.max(1, Math.min(3, Math.floor(starsVal)));
+      }
+    }
+    const earned = campaign + events + daily;
+    const spent = computeSpentStars(this.data.ownedCosmetics);
+    const available = Math.max(0, earned - spent);
+    return {
+      earned,
+      spent,
+      available,
+      breakdown: { campaign, events, daily },
+    };
+  }
+
+  getAvatarLoadout(): AvatarLoadout {
+    return { ...this.data.avatar };
+  }
+
+  getAvatarColor(): string {
+    return getAvatarColorForSkin(this.data.avatar.skin);
+  }
+
+  getOwnedCosmetics(): string[] {
+    return [...this.data.ownedCosmetics];
+  }
+
+  ownsCosmetic(id: string): boolean {
+    return isCosmeticOwned(id, this.data.ownedCosmetics);
+  }
+
+  equipCosmetic(id: string): boolean {
+    const item = getCosmeticById(id);
+    if (!item || !this.ownsCosmetic(id)) return false;
+    if (item.slot === 'skin') {
+      this.data.avatar = { ...this.data.avatar, skin: item.id };
+    } else if (item.slot === 'frame') {
+      this.data.avatar = { ...this.data.avatar, frame: item.id };
+    } else {
+      this.data.avatar = { ...this.data.avatar, emblem: item.id };
+    }
+    this.save();
+    return true;
+  }
+
+  purchaseCosmetic(id: string): PurchaseCosmeticResult {
+    const item = getCosmeticById(id);
+    const wallet = this.getStarWallet();
+    if (!item) {
+      return { ok: false, reason: 'unknown', availableStars: wallet.available };
+    }
+    if (item.price === 0 || this.data.ownedCosmetics.includes(item.id)) {
+      this.equipCosmetic(item.id);
+      return { ok: false, reason: 'already_owned', availableStars: wallet.available };
+    }
+    if (wallet.available < item.price) {
+      return { ok: false, reason: 'insufficient_stars', availableStars: wallet.available };
+    }
+    this.data.ownedCosmetics = [...this.data.ownedCosmetics, item.id];
+    if (item.slot === 'skin') {
+      this.data.avatar = { ...this.data.avatar, skin: item.id };
+    } else if (item.slot === 'frame') {
+      this.data.avatar = { ...this.data.avatar, frame: item.id };
+    } else {
+      this.data.avatar = { ...this.data.avatar, emblem: item.id };
+    }
+    this.save();
+    return { ok: true, availableStars: this.getStarWallet().available };
+  }
+
+  mergeCloudCosmetics(
+    remote: {
+      ownedCosmetics?: readonly string[];
+      avatarSkin?: string;
+      avatarFrame?: string;
+      avatarEmblem?: string;
+    },
+    opts?: { preferRemoteAvatar?: boolean },
+  ): boolean {
+    const cleanRemoteOwned = sanitizeOwnedCosmetics(remote.ownedCosmetics ?? []);
+    const mergedOwnedSet = new Set(this.data.ownedCosmetics);
+    let ownedChanged = false;
+    for (const id of cleanRemoteOwned) {
+      if (!mergedOwnedSet.has(id)) {
+        mergedOwnedSet.add(id);
+        ownedChanged = true;
+      }
+    }
+    const mergedOwned = Array.from(mergedOwnedSet);
+
+    const starterSkin = pickDeterministicStarterSkin(this.data.playerName);
+    const isLocalDefault =
+      this.data.avatar.frame === DEFAULT_FRAME_ID &&
+      this.data.avatar.emblem === DEFAULT_EMBLEM_ID &&
+      this.data.avatar.skin === starterSkin;
+
+    let avatarChanged = false;
+    if (opts?.preferRemoteAvatar || isLocalDefault) {
+      const candidate = sanitizeAvatarLoadout(
+        {
+          skin: remote.avatarSkin || this.data.avatar.skin,
+          frame: remote.avatarFrame || this.data.avatar.frame,
+          emblem: remote.avatarEmblem || this.data.avatar.emblem,
+        },
+        mergedOwned,
+        this.data.playerName,
+      );
+      if (
+        candidate.skin !== this.data.avatar.skin ||
+        candidate.frame !== this.data.avatar.frame ||
+        candidate.emblem !== this.data.avatar.emblem
+      ) {
+        this.data.avatar = candidate;
+        avatarChanged = true;
+      }
+    }
+
+    if (ownedChanged) {
+      this.data.ownedCosmetics = mergedOwned;
+    }
+    if (ownedChanged || avatarChanged) {
+      this.save();
+      return true;
+    }
+    return false;
+  }
+
   getSnapshot(): GalleryProgress {
     return {
       catalogVersion: this.data.catalogVersion,
       completedCurated: { ...this.data.completedCurated },
       completedEvents: { ...this.data.completedEvents },
       completedDailyDates: [...this.data.completedDailyDates],
+      dailyStarsByDate: { ...this.data.dailyStarsByDate },
       dailyHistory: this.data.dailyHistory.map((d) => ({ ...d, stitches: [...d.stitches] })),
       randomHistory: this.data.randomHistory.map((r) => ({ ...r, stitches: [...r.stitches] })),
       customHistory: this.data.customHistory.map((c) => ({ ...c, stitches: [...c.stitches] })),
@@ -925,6 +1157,8 @@ export class EmbroideryGalleryStore {
       seenSpecials: [...this.data.seenSpecials],
       playerName: this.data.playerName,
       nameConfirmed: this.data.nameConfirmed,
+      ownedCosmetics: [...this.data.ownedCosmetics],
+      avatar: { ...this.data.avatar },
       settings: { ...this.data.settings },
     };
   }

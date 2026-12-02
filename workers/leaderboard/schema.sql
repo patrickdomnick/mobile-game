@@ -6,6 +6,10 @@ CREATE TABLE IF NOT EXISTS users (
   user_id TEXT PRIMARY KEY,
   display_name TEXT NOT NULL DEFAULT 'You',
   avatar_color TEXT NOT NULL DEFAULT '#f5b82e',
+  avatar_skin TEXT NOT NULL DEFAULT '',
+  avatar_frame TEXT NOT NULL DEFAULT 'frame-none',
+  avatar_emblem TEXT NOT NULL DEFAULT 'emblem-initials',
+  owned_cosmetics TEXT NOT NULL DEFAULT '[]',
   last_submit_ms INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL

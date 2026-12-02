@@ -1,13 +1,15 @@
 import type { ProceduralSoundscape } from '../audio/soundscape';
 import type { EmbroideryGalleryStore } from '../gallery';
 import { formatNumber, t } from '../i18n';
-import type {
-  LeaderboardBoardMeta,
-  LeaderboardEntry,
-  LeaderboardProvider,
-  LeaderboardSnapshot,
-  LeaderboardUserRun,
+import {
+  extractInitials,
+  type LeaderboardBoardMeta,
+  type LeaderboardEntry,
+  type LeaderboardProvider,
+  type LeaderboardSnapshot,
+  type LeaderboardUserRun,
 } from '../leaderboard';
+import { createPearlAvatar } from './avatar';
 
 export interface LeaderboardOpenRequest {
   meta: LeaderboardBoardMeta;
@@ -29,15 +31,6 @@ export interface CompleteSpotlightRenderOpts {
   syncing?: boolean;
   offlinePending?: boolean;
   replayKeptBest?: number | null;
-}
-
-function createPearlAvatar(initials: string, colorHex: string, size: 'sm' | 'md' | 'lg' = 'md'): HTMLSpanElement {
-  const orb = document.createElement('span');
-  orb.className = `lb-avatar lb-avatar-${size}`;
-  orb.style.setProperty('--orb-color', colorHex);
-  orb.setAttribute('aria-hidden', 'true');
-  orb.textContent = initials;
-  return orb;
 }
 
 /**
@@ -190,7 +183,14 @@ export function renderCompleteRankSpotlight(
       rankEl.className = 'complete-ladder-rank';
       rankEl.textContent = `#${item.entry.rank}`;
 
-      const avatar = createPearlAvatar(item.entry.initials, item.entry.avatarColor, 'sm');
+      const avatar = createPearlAvatar({
+        initials: item.entry.initials,
+        avatarColor: item.entry.avatarColor,
+        avatarSkin: item.entry.avatarSkin,
+        avatarFrame: item.entry.avatarFrame,
+        avatarEmblem: item.entry.avatarEmblem,
+        size: 'sm',
+      });
 
       const nameWrap = document.createElement('span');
       nameWrap.className = 'complete-ladder-name';
@@ -218,6 +218,7 @@ export interface LeaderboardSheetHostCallbacks {
   onPlayerNameChanged(): void;
   onVisibilityChanged(): void;
   onConnectionStateChanged?(): void;
+  onOpenBoutique?(): void;
 }
 
 /**
@@ -232,6 +233,8 @@ export class LeaderboardSheetController {
   private readonly titleEl = document.getElementById('lb-title');
   private readonly subtitleEl = document.getElementById('lb-subtitle');
   private readonly nameBtn = document.getElementById('btn-lb-edit-name');
+  private readonly identityAvatarEl = document.getElementById('lb-identity-avatar');
+  private readonly customizeBtn = document.getElementById('btn-lb-open-boutique');
   private readonly nameLabelEl = document.getElementById('lb-player-name-label');
   private readonly nameForm = document.getElementById('lb-name-form') as HTMLFormElement | null;
   private readonly nameInput = document.getElementById('input-lb-player-name') as HTMLInputElement | null;
@@ -264,6 +267,12 @@ export class LeaderboardSheetController {
       this.soundscape.unlock();
       this.soundscape.playUiTap(this.host.getHapticsEnabled());
       this.toggleNameEditor(true);
+    });
+
+    this.customizeBtn?.addEventListener('click', () => {
+      this.soundscape.unlock();
+      this.soundscape.playUiTap(this.host.getHapticsEnabled());
+      this.host.onOpenBoutique?.();
     });
 
     this.nameCancelBtn?.addEventListener('click', () => {
@@ -406,6 +415,20 @@ export class LeaderboardSheetController {
           : `${snap.subtitle} · ${formatNumber(snap.totalPlayers)} ${snap.totalPlayers === 1 ? t('common.playerSingular') : t('common.playerPlural')}`;
     }
     if (this.nameLabelEl) this.nameLabelEl.textContent = playerName;
+    if (this.identityAvatarEl) {
+      const loadout = this.gallery.getAvatarLoadout();
+      this.identityAvatarEl.innerHTML = '';
+      this.identityAvatarEl.append(
+        createPearlAvatar({
+          initials: extractInitials(playerName),
+          avatarColor: this.gallery.getAvatarColor(),
+          avatarSkin: loadout.skin,
+          avatarFrame: loadout.frame,
+          avatarEmblem: loadout.emblem,
+          size: 'xs',
+        }),
+      );
+    }
 
     this.renderStatusBar(snap, isLoadingLive);
     this.renderPodium(snap);
@@ -471,8 +494,12 @@ export class LeaderboardSheetController {
         crest.setAttribute('aria-hidden', 'true');
         crest.textContent = slot.crest;
 
-        const orb = createPearlAvatar('?', '#6c7a96', slot.place === 1 ? 'lg' : 'md');
-        orb.classList.add('is-open-orb');
+        const orb = createPearlAvatar({
+          initials: '?',
+          avatarColor: '#6c7a96',
+          size: slot.place === 1 ? 'lg' : 'md',
+          isOpenSpot: true,
+        });
 
         const nameEl = document.createElement('strong');
         nameEl.className = 'lb-pedestal-name';
@@ -498,7 +525,14 @@ export class LeaderboardSheetController {
       crest.setAttribute('aria-hidden', 'true');
       crest.textContent = slot.crest;
 
-      const avatar = createPearlAvatar(entry.initials, entry.avatarColor, slot.place === 1 ? 'lg' : 'md');
+      const avatar = createPearlAvatar({
+        initials: entry.initials,
+        avatarColor: entry.avatarColor,
+        avatarSkin: entry.avatarSkin,
+        avatarFrame: entry.avatarFrame,
+        avatarEmblem: entry.avatarEmblem,
+        size: slot.place === 1 ? 'lg' : 'md',
+      });
 
       const nameEl = document.createElement('strong');
       nameEl.className = 'lb-pedestal-name';
@@ -653,7 +687,14 @@ export class LeaderboardSheetController {
     rankEl.className = 'lb-row-rank';
     rankEl.textContent = `#${entry.rank}`;
 
-    const avatar = createPearlAvatar(entry.initials, entry.avatarColor, 'sm');
+    const avatar = createPearlAvatar({
+      initials: entry.initials,
+      avatarColor: entry.avatarColor,
+      avatarSkin: entry.avatarSkin,
+      avatarFrame: entry.avatarFrame,
+      avatarEmblem: entry.avatarEmblem,
+      size: 'sm',
+    });
 
     const info = document.createElement('div');
     info.className = 'lb-row-info';

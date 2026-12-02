@@ -101,7 +101,13 @@
       <!-- REFINED 4-ROW START MENU (Floating over live 3D pearl board)    -->
       <!-- =============================================================== -->
       <section id="overlay-start-menu" class="start-menu" role="dialog" aria-label="Pearl Loom Start Menu">
-        <div class="start-top-bar start-top-bar-end">
+        <div class="start-top-bar">
+          <button id="btn-menu-profile" class="menu-profile-pill" type="button" aria-label="Open Pearl Boutique">
+            <span id="menu-profile-avatar" class="menu-profile-avatar" aria-hidden="true"></span>
+            <span id="menu-profile-name" class="menu-profile-name">PearlLoom</span>
+            <span id="menu-profile-stars" class="menu-profile-stars">★ 0</span>
+            <span id="menu-profile-dot" class="menu-profile-dot hidden" aria-hidden="true"></span>
+          </button>
           <button id="btn-menu-settings" class="tactile-icon-btn" type="button" aria-label="Open Settings">
             <span aria-hidden="true">⚙</span>
           </button>
@@ -782,6 +788,7 @@
       <section id="overlay-complete" class="modal-card modal-complete hidden" role="dialog" aria-label="Pattern Complete">
         <p id="complete-eyebrow" class="modal-eyebrow">PATTERN COMPLETE</p>
         <div id="complete-stars" class="complete-stars" aria-label="Stars">★★★</div>
+        <button id="complete-stars-earned" class="complete-stars-earned hidden" type="button">+3 ★</button>
         <p id="complete-star-gap" class="complete-star-gap hidden"></p>
         <h2 id="complete-title" class="modal-title">Sunbeam Brooch</h2>
         <div class="complete-metrics">
@@ -881,11 +888,16 @@
 
         <!-- Inline Editable Player Identity Chip -->
         <div class="lb-identity-bar">
-          <span class="lb-identity-label" data-i18n="lb.playingAs">PLAYING AS</span>
-          <button id="btn-lb-edit-name" class="lb-name-chip" type="button" aria-label="Edit player name">
-            <span class="lb-name-sparkle" aria-hidden="true">✦</span>
-            <span id="lb-player-name-label">Player</span>
-            <span class="lb-name-edit-icon" aria-hidden="true">✎</span>
+          <div class="lb-identity-left">
+            <span class="lb-identity-label" data-i18n="lb.playingAs">PLAYING AS</span>
+            <button id="btn-lb-edit-name" class="lb-name-chip" type="button" aria-label="Edit player name">
+              <span id="lb-identity-avatar" class="lb-identity-avatar" aria-hidden="true"></span>
+              <span id="lb-player-name-label">Player</span>
+              <span class="lb-name-edit-icon" aria-hidden="true">✎</span>
+            </button>
+          </div>
+          <button id="btn-lb-open-boutique" class="lb-customize-btn" type="button" data-i18n="lb.customizeBtn">
+            ✦ Customize
           </button>
         </div>
         <form id="lb-name-form" class="lb-name-editor hidden" aria-label="Edit Player Name">
@@ -924,6 +936,84 @@
         <div id="lb-list" class="lb-list" aria-label="Top 50 Leaderboard"></div>
 
         <p id="lb-preview-note" class="lb-preview-note">✦ Preview Rankings · Local Mock Data (Ready for Cloudflare D1)</p>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- PEARL BOUTIQUE & PROFILE CUSTOMIZER                             -->
+      <!-- =============================================================== -->
+      <section
+        id="overlay-boutique"
+        class="sheet-panel sheet-boutique hidden"
+        role="dialog"
+        aria-label="Pearl Boutique"
+      >
+        <div class="sheet-header">
+          <div>
+            <p class="modal-eyebrow" data-i18n="boutique.eyebrow">STAR COLLECTION</p>
+            <h2 class="sheet-title" data-i18n="boutique.title">Pearl Boutique</h2>
+          </div>
+          <div class="boutique-head-right">
+            <span id="boutique-wallet-pill" class="boutique-wallet-pill" aria-live="polite">★ 0</span>
+            <button id="btn-close-boutique" class="pill pill-btn icon-pill" type="button" aria-label="Close Pearl Boutique">
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div class="boutique-studio-card">
+          <div class="boutique-stage-top">
+            <div id="boutique-stage-avatar" class="boutique-stage-avatar"></div>
+            <div class="boutique-identity-col">
+              <div class="boutique-name-row">
+                <strong id="boutique-name-display" class="boutique-name-display">PearlLoom</strong>
+                <button id="btn-boutique-edit-name" class="boutique-edit-btn" type="button" aria-label="Edit player name">✎</button>
+              </div>
+              <p id="boutique-wallet-meta" class="boutique-wallet-meta">0 ★ earned · 0/36 collected</p>
+              <p id="boutique-wallet-breakdown" class="boutique-wallet-breakdown">Campaign 0★ · Events 0★ · Daily 0★</p>
+            </div>
+          </div>
+
+          <form id="boutique-name-form" class="boutique-name-form hidden" aria-label="Edit Player Name">
+            <input
+              id="input-boutique-player-name"
+              class="seed-input sync-text-input"
+              type="text"
+              maxlength="16"
+              autocomplete="nickname"
+              spellcheck="false"
+              placeholder="Enter your name…"
+              data-i18n-placeholder="complete.namePlaceholder"
+              aria-label="Player Name"
+            />
+            <button id="btn-boutique-name-reroll" class="toggle-chip complete-reroll-btn" type="button" aria-label="Random Name">🎲</button>
+            <button id="btn-boutique-name-save" class="seed-play-btn sync-small-btn" type="submit" data-i18n="common.save">Save</button>
+          </form>
+
+          <div class="boutique-lb-preview">
+            <span class="boutique-lb-preview-label" data-i18n="boutique.lbPreviewLabel">LEADERBOARD PREVIEW</span>
+            <div id="boutique-row-preview" class="boutique-row-preview"></div>
+          </div>
+
+          <div id="boutique-action-bar" class="boutique-action-bar">
+            <div class="boutique-action-copy">
+              <strong id="boutique-action-title" class="boutique-action-title">Ruby Enamel</strong>
+              <span id="boutique-action-desc" class="boutique-action-desc">Classic scarlet jewel pearl.</span>
+            </div>
+            <div class="boutique-action-btns">
+              <button id="btn-boutique-reset-preview" class="boutique-reset-btn hidden" type="button" data-i18n="boutique.resetPreview">Reset</button>
+              <button id="btn-boutique-buy" class="boutique-buy-btn hidden" type="button">Buy for 5 ★</button>
+              <span id="boutique-status-pill" class="boutique-status-pill" data-i18n="boutique.equipped">Active</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="boutique-tabs" class="boutique-tabs" role="tablist" aria-label="Cosmetic Categories">
+          <button class="boutique-tab is-active" type="button" role="tab" aria-selected="true" data-boutique-tab="skin">Pearls (6/20)</button>
+          <button class="boutique-tab" type="button" role="tab" aria-selected="false" data-boutique-tab="frame">Frames (1/13)</button>
+          <button class="boutique-tab" type="button" role="tab" aria-selected="false" data-boutique-tab="emblem">Emblems (1/11)</button>
+        </div>
+
+        <div id="boutique-grid" class="boutique-grid" aria-label="Cosmetic Items"></div>
       </section>
 
       <!-- =============================================================== -->

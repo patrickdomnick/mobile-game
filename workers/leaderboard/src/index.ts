@@ -7,6 +7,10 @@ interface AuthedUser {
   userId: string;
   displayName: string;
   avatarColor: string;
+  avatarSkin: string;
+  avatarFrame: string;
+  avatarEmblem: string;
+  ownedCosmetics: string[];
   lastSubmitMs: number;
 }
 
@@ -14,6 +18,9 @@ interface ScoreRow {
   user_id: string;
   display_name: string;
   avatar_color: string;
+  avatar_skin?: string;
+  avatar_frame?: string;
+  avatar_emblem?: string;
   score: number;
   stars: number;
   max_streak: number;
@@ -29,6 +36,144 @@ const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const SYNC_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Excludes ambiguous 0/O/1/I
 const SYNC_CODE_TTL_MS = 15 * 60 * 1000;
 const RATE_LIMIT_MS = 2_500;
+
+const SKIN_HEX_MAP: Record<string, string> = {
+  'skin-ruby': '#e8245a',
+  'skin-sapphire': '#2264e8',
+  'skin-emerald': '#14b56a',
+  'skin-amber': '#f5b82e',
+  'skin-amethyst': '#9b4df0',
+  'skin-turquoise': '#12c5d4',
+  'skin-rose-quartz': '#f47ba8',
+  'skin-ivory': '#f5eedc',
+  'skin-obsidian': '#232736',
+  'skin-coral': '#ff6e54',
+  'skin-opal': '#b8e8f5',
+  'skin-cyber': '#0fe0ff',
+  'skin-pop': '#ffd026',
+  'skin-prism': '#6c4ef6',
+  'skin-frost': '#7fd8ff',
+  'skin-velvet': '#8e1440',
+  'skin-gold': '#f6c438',
+  'skin-nebula': '#4b268f',
+  'skin-rainbow': '#ff5ca8',
+  'skin-diamond': '#dff6ff',
+};
+
+const COSMETIC_PRICES: Record<string, number> = {
+  // Skins (6 starters + 14 unlockables = 315 stars)
+  'skin-ruby': 0,
+  'skin-sapphire': 0,
+  'skin-emerald': 0,
+  'skin-amber': 0,
+  'skin-amethyst': 0,
+  'skin-turquoise': 0,
+  'skin-rose-quartz': 5,
+  'skin-ivory': 6,
+  'skin-obsidian': 8,
+  'skin-coral': 10,
+  'skin-opal': 14,
+  'skin-cyber': 16,
+  'skin-pop': 16,
+  'skin-prism': 20,
+  'skin-frost': 22,
+  'skin-velvet': 26,
+  'skin-gold': 32,
+  'skin-nebula': 38,
+  'skin-rainbow': 47,
+  'skin-diamond': 55,
+  // Frames (1 free + 12 unlockables = 205 stars)
+  'frame-none': 0,
+  'frame-stitch': 4,
+  'frame-bezel': 6,
+  'frame-sparkles': 8,
+  'frame-blossom': 11,
+  'frame-circuit': 13,
+  'frame-pop': 13,
+  'frame-filigree': 16,
+  'frame-holly': 18,
+  'frame-laurel': 22,
+  'frame-orbit': 24,
+  'frame-diamond': 25,
+  'frame-sovereign': 45,
+  // Emblems (1 free + 10 unlockables = 100 stars)
+  'emblem-initials': 0,
+  'emblem-heart': 3,
+  'emblem-star': 4,
+  'emblem-blossom': 5,
+  'emblem-diamond': 6,
+  'emblem-moon': 8,
+  'emblem-snowflake': 9,
+  'emblem-bolt': 11,
+  'emblem-clover': 13,
+  'emblem-sun': 16,
+  'emblem-crown': 25,
+};
+
+function parseOwnedCosmeticsJson(raw: unknown): string[] {
+  let list: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of list) {
+    if (typeof id !== 'string' || seen.has(id)) continue;
+    const price = COSMETIC_PRICES[id];
+    if (typeof price === 'number' && price > 0) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function mergeOwnedCosmetics(existing: readonly string[], incoming: unknown, earnedStars: number): string[] {
+  const merged = new Set<string>();
+  let totalSpent = 0;
+  for (const id of existing) {
+    const price = COSMETIC_PRICES[id];
+    if (typeof price === 'number' && price > 0 && !merged.has(id)) {
+      merged.add(id);
+      totalSpent += price;
+    }
+  }
+  const incomingIds = parseOwnedCosmeticsJson(incoming);
+  for (const id of incomingIds) {
+    if (merged.has(id)) continue;
+    const price = COSMETIC_PRICES[id];
+    if (typeof price === 'number' && price > 0 && totalSpent + price <= earnedStars) {
+      merged.add(id);
+      totalSpent += price;
+    }
+  }
+  return Array.from(merged);
+}
+
+function resolveCosmeticSlot(
+  raw: unknown,
+  prefix: 'skin-' | 'frame-' | 'emblem-',
+  ownedSet: ReadonlySet<string>,
+  fallback: string,
+): string {
+  if (typeof raw !== 'string' || !raw.startsWith(prefix)) return fallback;
+  const price = COSMETIC_PRICES[raw];
+  if (typeof price !== 'number') return fallback;
+  if (price === 0 || ownedSet.has(raw)) return raw;
+  return fallback;
+}
+
+async function fetchUserEarnedStars(env: Env, userId: string): Promise<number> {
+  const row = await env.DB.prepare(`SELECT COALESCE(SUM(stars), 0) AS total FROM scores WHERE user_id = ?1`)
+    .bind(userId)
+    .first<{ total: number }>();
+  return Math.max(0, Number(row?.total ?? 0));
+}
 
 /** Resolves a yearly seasonal board key (e.g. `event:christmas-2026:1`) to its template bounds key (`event:christmas:1`). */
 function resolveTemplateBoardKey(boardKey: string): string | null {
@@ -144,13 +289,22 @@ async function authenticate(request: Request, env: Env): Promise<AuthedUser | nu
 
   const tokenHash = await sha256Hex(token);
   const row = await env.DB.prepare(
-    `SELECT u.user_id, u.display_name, u.avatar_color, u.last_submit_ms
+    `SELECT u.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, u.owned_cosmetics, u.last_submit_ms
      FROM device_tokens dt
      JOIN users u ON u.user_id = dt.user_id
      WHERE dt.token_hash = ?1`,
   )
     .bind(tokenHash)
-    .first<{ user_id: string; display_name: string; avatar_color: string; last_submit_ms: number }>();
+    .first<{
+      user_id: string;
+      display_name: string;
+      avatar_color: string;
+      avatar_skin: string;
+      avatar_frame: string;
+      avatar_emblem: string;
+      owned_cosmetics: string;
+      last_submit_ms: number;
+    }>();
 
   if (!row) return null;
 
@@ -163,6 +317,10 @@ async function authenticate(request: Request, env: Env): Promise<AuthedUser | nu
     userId: row.user_id,
     displayName: row.display_name,
     avatarColor: row.avatar_color,
+    avatarSkin: row.avatar_skin || '',
+    avatarFrame: row.avatar_frame || 'frame-none',
+    avatarEmblem: row.avatar_emblem || 'emblem-initials',
+    ownedCosmetics: parseOwnedCosmeticsJson(row.owned_cosmetics),
     lastSubmitMs: row.last_submit_ms,
   };
 }
@@ -173,6 +331,9 @@ function toEntry(row: ScoreRow, rank: number, currentUserId: string | null) {
     playerName: row.display_name,
     initials: extractInitials(row.display_name),
     avatarColor: row.avatar_color,
+    avatarSkin: row.avatar_skin ?? '',
+    avatarFrame: row.avatar_frame || 'frame-none',
+    avatarEmblem: row.avatar_emblem || 'emblem-initials',
     score: row.score,
     stars: row.stars,
     maxStreak: row.max_streak,
@@ -188,7 +349,7 @@ async function buildBoardPayload(env: Env, boardKey: string, currentUserId: stri
   const totalPlayers = Number(countRow?.total ?? 0);
 
   const topRes = await env.DB.prepare(
-    `SELECT s.user_id, u.display_name, u.avatar_color, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+    `SELECT s.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
      FROM scores s
      JOIN users u ON u.user_id = s.user_id
      WHERE s.board_key = ?1
@@ -207,7 +368,7 @@ async function buildBoardPayload(env: Env, boardKey: string, currentUserId: stri
 
   if (currentUserId && !userEntry) {
     const myRow = await env.DB.prepare(
-      `SELECT s.user_id, u.display_name, u.avatar_color, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+      `SELECT s.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
        FROM scores s
        JOIN users u ON u.user_id = s.user_id
        WHERE s.board_key = ?1 AND s.user_id = ?2`,
@@ -235,7 +396,7 @@ async function buildBoardPayload(env: Env, boardKey: string, currentUserId: stri
 
       // Fetch immediate neighbor directly above & below for out-of-top-50 players
       const aboveDb = await env.DB.prepare(
-        `SELECT s.user_id, u.display_name, u.avatar_color, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+        `SELECT s.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
          FROM scores s
          JOIN users u ON u.user_id = s.user_id
          WHERE s.board_key = ?1
@@ -253,7 +414,7 @@ async function buildBoardPayload(env: Env, boardKey: string, currentUserId: stri
       if (aboveDb) rivalAbove = toEntry(aboveDb, myRank - 1, currentUserId);
 
       const belowDb = await env.DB.prepare(
-        `SELECT s.user_id, u.display_name, u.avatar_color, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+        `SELECT s.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
          FROM scores s
          JOIN users u ON u.user_id = s.user_id
          WHERE s.board_key = ?1
@@ -564,6 +725,9 @@ export default {
         const body = (await request.json().catch(() => ({}))) as {
           displayName?: unknown;
           avatarColor?: unknown;
+          avatarSkin?: unknown;
+          avatarFrame?: unknown;
+          avatarEmblem?: unknown;
           platform?: unknown;
         };
         const now = Date.now();
@@ -571,21 +735,41 @@ export default {
         const token = randomTokenHex(32);
         const tokenHash = await sha256Hex(token);
         const displayName = sanitizeDisplayName(body.displayName);
-        const avatarColor = sanitizeAvatarColor(body.avatarColor);
+        const emptyOwned = new Set<string>();
+        const avatarSkin = resolveCosmeticSlot(body.avatarSkin, 'skin-', emptyOwned, 'skin-amber');
+        const avatarFrame = resolveCosmeticSlot(body.avatarFrame, 'frame-', emptyOwned, 'frame-none');
+        const avatarEmblem = resolveCosmeticSlot(body.avatarEmblem, 'emblem-', emptyOwned, 'emblem-initials');
+        const avatarColor =
+          SKIN_HEX_MAP[avatarSkin] ?? sanitizeAvatarColor(body.avatarColor);
         const platform = typeof body.platform === 'string' ? body.platform.slice(0, 24) : 'web';
 
         await env.DB.batch([
           env.DB.prepare(
-            `INSERT INTO users (user_id, display_name, avatar_color, last_submit_ms, created_at, updated_at)
-             VALUES (?1, ?2, ?3, 0, ?4, ?4)`,
-          ).bind(userId, displayName, avatarColor, now),
+            `INSERT INTO users (user_id, display_name, avatar_color, avatar_skin, avatar_frame, avatar_emblem, owned_cosmetics, last_submit_ms, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', 0, ?7, ?7)`,
+          ).bind(userId, displayName, avatarColor, avatarSkin, avatarFrame, avatarEmblem, now),
           env.DB.prepare(
             `INSERT INTO device_tokens (token_hash, user_id, platform, created_at, last_seen_at)
              VALUES (?1, ?2, ?3, ?4, ?4)`,
           ).bind(tokenHash, userId, platform, now),
         ]);
 
-        return json(request, env, { userId, token, displayName, linkedDevices: 1 }, 201);
+        return json(
+          request,
+          env,
+          {
+            userId,
+            token,
+            displayName,
+            avatarColor,
+            avatarSkin,
+            avatarFrame,
+            avatarEmblem,
+            ownedCosmetics: [],
+            linkedDevices: 1,
+          },
+          201,
+        );
       }
 
       // 3. Generate single-use 15-minute 8-char Sync Code (Safari-native cross-device linking)
@@ -615,6 +799,11 @@ export default {
           code?: unknown;
           platform?: unknown;
           localScores?: IncomingScoreItem[];
+          ownedCosmetics?: unknown;
+          avatarSkin?: unknown;
+          avatarFrame?: unknown;
+          avatarEmblem?: unknown;
+          avatarColor?: unknown;
         };
         const normalized = normalizeSyncCode(body.code);
         if (!normalized) return json(request, env, { error: 'invalid_code_format' }, 400);
@@ -631,9 +820,20 @@ export default {
           return json(request, env, { error: 'code_invalid_or_expired' }, 400);
         }
 
-        const targetUser = await env.DB.prepare(`SELECT user_id, display_name FROM users WHERE user_id = ?1`)
+        const targetUser = await env.DB.prepare(
+          `SELECT user_id, display_name, avatar_color, avatar_skin, avatar_frame, avatar_emblem, owned_cosmetics
+           FROM users WHERE user_id = ?1`,
+        )
           .bind(codeRow.user_id)
-          .first<{ user_id: string; display_name: string }>();
+          .first<{
+            user_id: string;
+            display_name: string;
+            avatar_color: string;
+            avatar_skin: string;
+            avatar_frame: string;
+            avatar_emblem: string;
+            owned_cosmetics: string;
+          }>();
         if (!targetUser) return json(request, env, { error: 'account_not_found' }, 404);
 
         const token = randomTokenHex(32);
@@ -667,6 +867,45 @@ export default {
           await execBatched(env, upsertStmts);
         }
 
+        const earnedStars = await fetchUserEarnedStars(env, targetUser.user_id);
+        const existingOwned = parseOwnedCosmeticsJson(targetUser.owned_cosmetics);
+        const mergedOwned = mergeOwnedCosmetics(existingOwned, body.ownedCosmetics, earnedStars);
+        const ownedSet = new Set(mergedOwned);
+
+        const avatarSkin = resolveCosmeticSlot(
+          targetUser.avatar_skin || body.avatarSkin,
+          'skin-',
+          ownedSet,
+          'skin-amber',
+        );
+        const avatarFrame = resolveCosmeticSlot(
+          targetUser.avatar_frame || body.avatarFrame,
+          'frame-',
+          ownedSet,
+          'frame-none',
+        );
+        const avatarEmblem = resolveCosmeticSlot(
+          targetUser.avatar_emblem || body.avatarEmblem,
+          'emblem-',
+          ownedSet,
+          'emblem-initials',
+        );
+        const avatarColor = SKIN_HEX_MAP[avatarSkin] ?? targetUser.avatar_color;
+
+        await env.DB.prepare(
+          `UPDATE users SET avatar_color = ?1, avatar_skin = ?2, avatar_frame = ?3, avatar_emblem = ?4, owned_cosmetics = ?5, updated_at = ?6 WHERE user_id = ?7`,
+        )
+          .bind(
+            avatarColor,
+            avatarSkin,
+            avatarFrame,
+            avatarEmblem,
+            JSON.stringify(mergedOwned),
+            now,
+            targetUser.user_id,
+          )
+          .run();
+
         const [scores, rankInfo] = await Promise.all([
           fetchAllUserScores(env, targetUser.user_id),
           fetchUserRankSummaries(env, targetUser.user_id),
@@ -676,6 +915,11 @@ export default {
           userId: targetUser.user_id,
           token,
           displayName: targetUser.display_name,
+          avatarColor,
+          avatarSkin,
+          avatarFrame,
+          avatarEmblem,
+          ownedCosmetics: mergedOwned,
           linkedDevices: rankInfo.linkedDevices,
           mergedCount: upsertStmts.length,
           rejectedCount: rejected.length,
@@ -684,7 +928,7 @@ export default {
         });
       }
 
-      // 5. Bi-Directional Cloud Sync (backfills pre-update scores + pulls levels & higher PBs from other devices)
+      // 5. Bi-Directional Cloud Sync (backfills pre-update scores + pulls levels, higher PBs & cosmetics)
       if (request.method === 'POST' && path === '/api/me/sync') {
         const user = await authenticate(request, env);
         if (!user) return json(request, env, { error: 'unauthorized' }, 401);
@@ -692,6 +936,10 @@ export default {
         const body = (await request.json().catch(() => ({}))) as {
           displayName?: unknown;
           avatarColor?: unknown;
+          avatarSkin?: unknown;
+          avatarFrame?: unknown;
+          avatarEmblem?: unknown;
+          ownedCosmetics?: unknown;
           scores?: IncomingScoreItem[];
         };
         const now = Date.now();
@@ -701,12 +949,6 @@ export default {
           const candidate = sanitizeDisplayName(body.displayName);
           if (displayName === 'You' && candidate !== 'You') {
             displayName = candidate;
-            const avatarColor = body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor;
-            await env.DB.prepare(
-              `UPDATE users SET display_name = ?1, avatar_color = ?2, updated_at = ?3 WHERE user_id = ?4`,
-            )
-              .bind(displayName, avatarColor, now, user.userId)
-              .run();
           }
         }
 
@@ -723,6 +965,41 @@ export default {
           await execBatched(env, upsertStmts);
         }
 
+        const earnedStars = await fetchUserEarnedStars(env, user.userId);
+        const mergedOwned = mergeOwnedCosmetics(user.ownedCosmetics, body.ownedCosmetics, earnedStars);
+        const ownedSet = new Set(mergedOwned);
+
+        const avatarSkin =
+          typeof body.avatarSkin === 'string' && body.avatarSkin.length > 0
+            ? resolveCosmeticSlot(body.avatarSkin, 'skin-', ownedSet, user.avatarSkin || '')
+            : user.avatarSkin;
+        const avatarFrame =
+          typeof body.avatarFrame === 'string' && body.avatarFrame.length > 0
+            ? resolveCosmeticSlot(body.avatarFrame, 'frame-', ownedSet, user.avatarFrame)
+            : user.avatarFrame;
+        const avatarEmblem =
+          typeof body.avatarEmblem === 'string' && body.avatarEmblem.length > 0
+            ? resolveCosmeticSlot(body.avatarEmblem, 'emblem-', ownedSet, user.avatarEmblem)
+            : user.avatarEmblem;
+        const avatarColor =
+          SKIN_HEX_MAP[avatarSkin] ??
+          (body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor);
+
+        await env.DB.prepare(
+          `UPDATE users SET display_name = ?1, avatar_color = ?2, avatar_skin = ?3, avatar_frame = ?4, avatar_emblem = ?5, owned_cosmetics = ?6, updated_at = ?7 WHERE user_id = ?8`,
+        )
+          .bind(
+            displayName,
+            avatarColor,
+            avatarSkin,
+            avatarFrame,
+            avatarEmblem,
+            JSON.stringify(mergedOwned),
+            now,
+            user.userId,
+          )
+          .run();
+
         const [scores, rankInfo] = await Promise.all([
           fetchAllUserScores(env, user.userId),
           fetchUserRankSummaries(env, user.userId),
@@ -730,6 +1007,11 @@ export default {
 
         return json(request, env, {
           displayName,
+          avatarColor,
+          avatarSkin,
+          avatarFrame,
+          avatarEmblem,
+          ownedCosmetics: mergedOwned,
           linkedDevices: rankInfo.linkedDevices,
           mergedCount: upsertStmts.length,
           rejectedCount: rejected.length,
@@ -738,20 +1020,58 @@ export default {
         });
       }
 
-      // 6. Update Display Name (instantly reflected across all 220+ boards via join)
+      // 6. Update Display Name & Cosmetics Profile (instantly reflected across all 220+ boards via join)
       if (request.method === 'PATCH' && path === '/api/me/profile') {
         const user = await authenticate(request, env);
         if (!user) return json(request, env, { error: 'unauthorized' }, 401);
 
-        const body = (await request.json().catch(() => ({}))) as { displayName?: unknown; avatarColor?: unknown };
-        const displayName = sanitizeDisplayName(body.displayName);
-        const avatarColor = body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor;
+        const body = (await request.json().catch(() => ({}))) as {
+          displayName?: unknown;
+          avatarColor?: unknown;
+          avatarSkin?: unknown;
+          avatarFrame?: unknown;
+          avatarEmblem?: unknown;
+          ownedCosmetics?: unknown;
+        };
+        const displayName =
+          typeof body.displayName === 'string' && body.displayName.trim().length > 0
+            ? sanitizeDisplayName(body.displayName)
+            : user.displayName;
         const now = Date.now();
 
+        const earnedStars = await fetchUserEarnedStars(env, user.userId);
+        const mergedOwned = mergeOwnedCosmetics(user.ownedCosmetics, body.ownedCosmetics, earnedStars);
+        const ownedSet = new Set(mergedOwned);
+
+        const avatarSkin =
+          typeof body.avatarSkin === 'string'
+            ? resolveCosmeticSlot(body.avatarSkin, 'skin-', ownedSet, user.avatarSkin || '')
+            : user.avatarSkin;
+        const avatarFrame =
+          typeof body.avatarFrame === 'string'
+            ? resolveCosmeticSlot(body.avatarFrame, 'frame-', ownedSet, user.avatarFrame)
+            : user.avatarFrame;
+        const avatarEmblem =
+          typeof body.avatarEmblem === 'string'
+            ? resolveCosmeticSlot(body.avatarEmblem, 'emblem-', ownedSet, user.avatarEmblem)
+            : user.avatarEmblem;
+        const avatarColor =
+          SKIN_HEX_MAP[avatarSkin] ??
+          (body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor);
+
         await env.DB.prepare(
-          `UPDATE users SET display_name = ?1, avatar_color = ?2, updated_at = ?3 WHERE user_id = ?4`,
+          `UPDATE users SET display_name = ?1, avatar_color = ?2, avatar_skin = ?3, avatar_frame = ?4, avatar_emblem = ?5, owned_cosmetics = ?6, updated_at = ?7 WHERE user_id = ?8`,
         )
-          .bind(displayName, avatarColor, now, user.userId)
+          .bind(
+            displayName,
+            avatarColor,
+            avatarSkin,
+            avatarFrame,
+            avatarEmblem,
+            JSON.stringify(mergedOwned),
+            now,
+            user.userId,
+          )
           .run();
 
         const devCountRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM device_tokens WHERE user_id = ?1`)
@@ -761,6 +1081,10 @@ export default {
         return json(request, env, {
           displayName,
           avatarColor,
+          avatarSkin,
+          avatarFrame,
+          avatarEmblem,
+          ownedCosmetics: mergedOwned,
           linkedDevices: Number(devCountRow?.cnt ?? 1),
         });
       }
@@ -809,6 +1133,9 @@ export default {
           durationMs?: unknown;
           displayName?: unknown;
           avatarColor?: unknown;
+          avatarSkin?: unknown;
+          avatarFrame?: unknown;
+          avatarEmblem?: unknown;
         };
 
         const boardKey = typeof body.boardKey === 'string' ? body.boardKey : '';
@@ -870,12 +1197,27 @@ export default {
         }
 
         const displayName = body.displayName ? sanitizeDisplayName(body.displayName) : user.displayName;
-        const avatarColor = body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor;
+        const ownedSet = new Set(user.ownedCosmetics);
+        const avatarSkin =
+          typeof body.avatarSkin === 'string' && body.avatarSkin.length > 0
+            ? resolveCosmeticSlot(body.avatarSkin, 'skin-', ownedSet, user.avatarSkin || '')
+            : user.avatarSkin;
+        const avatarFrame =
+          typeof body.avatarFrame === 'string' && body.avatarFrame.length > 0
+            ? resolveCosmeticSlot(body.avatarFrame, 'frame-', ownedSet, user.avatarFrame)
+            : user.avatarFrame;
+        const avatarEmblem =
+          typeof body.avatarEmblem === 'string' && body.avatarEmblem.length > 0
+            ? resolveCosmeticSlot(body.avatarEmblem, 'emblem-', ownedSet, user.avatarEmblem)
+            : user.avatarEmblem;
+        const avatarColor =
+          SKIN_HEX_MAP[avatarSkin] ??
+          (user.avatarSkin ? user.avatarColor : body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor);
 
         await env.DB.batch([
           env.DB.prepare(
-            `UPDATE users SET display_name = ?1, avatar_color = ?2, last_submit_ms = ?3, updated_at = ?3 WHERE user_id = ?4`,
-          ).bind(displayName, avatarColor, now, user.userId),
+            `UPDATE users SET display_name = ?1, avatar_color = ?2, avatar_skin = ?3, avatar_frame = ?4, avatar_emblem = ?5, last_submit_ms = ?6, updated_at = ?6 WHERE user_id = ?7`,
+          ).bind(displayName, avatarColor, avatarSkin, avatarFrame, avatarEmblem, now, user.userId),
           buildUpsertScoreStmt(env, boardKey, user.userId, score, stars, maxStreak, cleanPct, now),
         ]);
 

@@ -18,8 +18,8 @@ import {
   type LinkAccountResult,
   type LocalScoreMergeItem,
   type SyncCodeResult,
+  type UserAvatarProfile,
 } from './leaderboard';
-import { getThemePalette } from './wasmBridge';
 
 const AUTH_STORAGE_KEY = 'pearl-loom-cf-auth-v1';
 const RANK_CACHE_STORAGE_KEY = 'pearl-loom-lb-ranks-v1';
@@ -48,6 +48,9 @@ interface OutboxItem {
   durationMs: number;
   displayName: string;
   avatarColor: string;
+  avatarSkin?: string;
+  avatarFrame?: string;
+  avatarEmblem?: string;
   queuedAt: number;
 }
 
@@ -77,6 +80,7 @@ export interface CloudflareProviderOptions {
   apiBaseUrl: string;
   requestTimeoutMs?: number;
   getPlayerName: () => string;
+  getAvatarProfile?: () => UserAvatarProfile;
   fetchImpl?: typeof fetch;
 }
 
@@ -123,6 +127,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
   private readonly readTimeoutMs: number;
   private readonly writeTimeoutMs: number;
   private readonly getPlayerName: () => string;
+  private readonly getAvatarProfile: () => UserAvatarProfile;
   private readonly fetchFn: typeof fetch;
 
   private auth: StoredAuth | null;
@@ -142,6 +147,15 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     this.readTimeoutMs = Math.max(1000, opts.requestTimeoutMs ?? 6500);
     this.writeTimeoutMs = Math.max(this.readTimeoutMs, Math.min(12_000, this.readTimeoutMs + 2000));
     this.getPlayerName = opts.getPlayerName;
+    this.getAvatarProfile =
+      opts.getAvatarProfile ??
+      (() => ({
+        avatarColor: '#f5b82e',
+        avatarSkin: 'skin-amber',
+        avatarFrame: 'frame-none',
+        avatarEmblem: 'emblem-initials',
+        ownedCosmetics: [],
+      }));
     this.fetchFn = opts.fetchImpl ?? ((input, init) => fetch(input, init));
 
     this.auth = readJsonStorage<StoredAuth | null>(AUTH_STORAGE_KEY, null);
@@ -289,6 +303,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     if (this.authPromise) return this.authPromise;
 
     this.authPromise = (async () => {
+      const profile = this.getAvatarProfile();
       const res = await this.safeJsonFetch<{
         userId: string;
         token: string;
@@ -298,7 +313,10 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
         method: 'POST',
         body: {
           displayName: this.getPlayerName(),
-          avatarColor: '#f5b82e',
+          avatarColor: profile.avatarColor,
+          avatarSkin: profile.avatarSkin,
+          avatarFrame: profile.avatarFrame,
+          avatarEmblem: profile.avatarEmblem,
           platform: detectPlatformTag(),
         },
         bypassCircuit,
@@ -331,9 +349,20 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     offlineNotice?: string,
   ): LeaderboardSnapshot {
     const cleanName = params.playerName.trim() || 'You';
-    // Keep current user's edited display name visually fresh even in cached snapshots
+    const profile = this.getAvatarProfile();
+    // Keep current user's edited display name & pearl avatar visually fresh even in cached snapshots
     const patchUser = (e: LeaderboardEntry | null): LeaderboardEntry | null =>
-      e && e.isCurrentUser ? { ...e, playerName: cleanName, initials: extractInitials(cleanName) } : e;
+      e && e.isCurrentUser
+        ? {
+            ...e,
+            playerName: cleanName,
+            initials: extractInitials(cleanName),
+            avatarColor: profile.avatarColor,
+            avatarSkin: profile.avatarSkin,
+            avatarFrame: profile.avatarFrame,
+            avatarEmblem: profile.avatarEmblem,
+          }
+        : e;
 
     const topEntries = (payload.topEntries ?? []).map((e) => patchUser(e)!);
     const podium = (payload.podium ?? topEntries.slice(0, 3)).map((e) => patchUser(e)!);
@@ -364,14 +393,16 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
 
   private buildOfflineFallbackSnapshot(params: LeaderboardQueryParams): LeaderboardSnapshot {
     const cleanName = params.playerName.trim() || 'You';
-    const pal = getThemePalette(params.meta.themeId);
-    const avatarColor = pal[0]?.hex ?? '#f5b82e';
+    const profile = this.getAvatarProfile();
     const userEntry: LeaderboardEntry | null = params.userRun
       ? {
           rank: 0,
           playerName: cleanName,
           initials: extractInitials(cleanName),
-          avatarColor,
+          avatarColor: profile.avatarColor,
+          avatarSkin: profile.avatarSkin,
+          avatarFrame: profile.avatarFrame,
+          avatarEmblem: profile.avatarEmblem,
           score: params.userRun.score,
           stars: Math.max(1, Math.min(3, params.userRun.stars)),
           maxStreak: Math.max(1, params.userRun.maxStreak),
@@ -528,8 +559,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
   async submitRun(params: LeaderboardQueryParams, durationMs: number): Promise<LeaderboardSnapshot | null> {
     if (!params.userRun) return null;
     const keyStr = boardKeyToString(params.meta.boardKey);
-    const pal = getThemePalette(params.meta.themeId);
-    const avatarColor = pal[0]?.hex ?? '#f5b82e';
+    const profile = this.getAvatarProfile();
     const item: OutboxItem = {
       boardKey: keyStr,
       score: Math.round(params.userRun.score),
@@ -538,7 +568,10 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       cleanPct: Math.max(0, Math.min(100, Math.round(params.userRun.cleanPct ?? 90))),
       durationMs: Math.max(2000, Math.round(durationMs)),
       displayName: params.playerName.trim() || 'You',
-      avatarColor,
+      avatarColor: profile.avatarColor,
+      avatarSkin: profile.avatarSkin,
+      avatarFrame: profile.avatarFrame,
+      avatarEmblem: profile.avatarEmblem,
       queuedAt: Date.now(),
     };
 
@@ -685,13 +718,24 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
 
       const payloadScores = Array.from(combinedMap.values()).slice(0, MAX_SYNC_PAYLOAD_ITEMS);
       const outboxKeysSent = new Set(this.outbox.map((o) => o.boardKey));
+      const profile = this.getAvatarProfile();
       const body = {
         displayName: (opts.displayName ?? this.getPlayerName()).trim() || 'You',
+        avatarColor: profile.avatarColor,
+        avatarSkin: profile.avatarSkin,
+        avatarFrame: profile.avatarFrame,
+        avatarEmblem: profile.avatarEmblem,
+        ownedCosmetics: profile.ownedCosmetics,
         scores: payloadScores,
       };
 
       type SyncResponse = {
         displayName?: string;
+        avatarColor?: string;
+        avatarSkin?: string;
+        avatarFrame?: string;
+        avatarEmblem?: string;
+        ownedCosmetics?: string[];
         linkedDevices?: number;
         mergedCount?: number;
         rejectedCount?: number;
@@ -752,6 +796,11 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
         return {
           ok: true,
           displayName: res.data.displayName,
+          avatarColor: res.data.avatarColor,
+          avatarSkin: res.data.avatarSkin,
+          avatarFrame: res.data.avatarFrame,
+          avatarEmblem: res.data.avatarEmblem,
+          ownedCosmetics: Array.isArray(res.data.ownedCosmetics) ? res.data.ownedCosmetics : undefined,
           linkedDevices: res.data.linkedDevices,
           mergedCount: res.data.mergedCount ?? 0,
           rejectedCount,
@@ -771,13 +820,48 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
   }
 
   async syncDisplayName(name: string): Promise<boolean> {
+    const profile = this.getAvatarProfile();
+    return this.syncProfile({
+      displayName: name,
+      avatarColor: profile.avatarColor,
+      avatarSkin: profile.avatarSkin,
+      avatarFrame: profile.avatarFrame,
+      avatarEmblem: profile.avatarEmblem,
+      ownedCosmetics: profile.ownedCosmetics,
+    });
+  }
+
+  async syncProfile(profile: {
+    displayName?: string;
+    avatarColor?: string;
+    avatarSkin?: string;
+    avatarFrame?: string;
+    avatarEmblem?: string;
+    ownedCosmetics?: string[];
+  }): Promise<boolean> {
     const auth = await this.ensureAuth(true);
     if (!auth) return false;
 
-    const res = await this.safeJsonFetch<{ displayName: string; linkedDevices?: number }>('/api/me/profile', {
+    const currentProfile = this.getAvatarProfile();
+    const res = await this.safeJsonFetch<{
+      displayName: string;
+      avatarColor?: string;
+      avatarSkin?: string;
+      avatarFrame?: string;
+      avatarEmblem?: string;
+      ownedCosmetics?: string[];
+      linkedDevices?: number;
+    }>('/api/me/profile', {
       method: 'PATCH',
       token: auth.token,
-      body: { displayName: name },
+      body: {
+        displayName: profile.displayName ?? this.getPlayerName(),
+        avatarColor: profile.avatarColor ?? currentProfile.avatarColor,
+        avatarSkin: profile.avatarSkin ?? currentProfile.avatarSkin,
+        avatarFrame: profile.avatarFrame ?? currentProfile.avatarFrame,
+        avatarEmblem: profile.avatarEmblem ?? currentProfile.avatarEmblem,
+        ownedCosmetics: profile.ownedCosmetics ?? currentProfile.ownedCosmetics,
+      },
       bypassCircuit: true,
     });
 
@@ -788,6 +872,8 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
         linkedDevices: res.data.linkedDevices ?? auth.linkedDevices,
       };
       writeJsonStorage(AUTH_STORAGE_KEY, this.auth);
+      this.boardCache = {};
+      writeJsonStorage(BOARD_CACHE_STORAGE_KEY, this.boardCache);
       return true;
     }
     return false;
@@ -819,10 +905,16 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
   }
 
   async linkWithSyncCode(code: string, localScores: readonly LocalScoreMergeItem[]): Promise<LinkAccountResult> {
+    const profile = this.getAvatarProfile();
     const res = await this.safeJsonFetch<{
       userId?: string;
       token?: string;
       displayName?: string;
+      avatarColor?: string;
+      avatarSkin?: string;
+      avatarFrame?: string;
+      avatarEmblem?: string;
+      ownedCosmetics?: string[];
       linkedDevices?: number;
       scores?: CloudScoreRecord[];
       summaries?: Record<string, LeaderboardRankSummary>;
@@ -833,6 +925,11 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
         code,
         platform: detectPlatformTag(),
         localScores: localScores.slice(0, MAX_SYNC_PAYLOAD_ITEMS),
+        avatarColor: profile.avatarColor,
+        avatarSkin: profile.avatarSkin,
+        avatarFrame: profile.avatarFrame,
+        avatarEmblem: profile.avatarEmblem,
+        ownedCosmetics: profile.ownedCosmetics,
       },
       bypassCircuit: true,
     });
@@ -862,6 +959,11 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       return {
         ok: true,
         displayName: this.auth.displayName,
+        avatarColor: res.data.avatarColor,
+        avatarSkin: res.data.avatarSkin,
+        avatarFrame: res.data.avatarFrame,
+        avatarEmblem: res.data.avatarEmblem,
+        ownedCosmetics: Array.isArray(res.data.ownedCosmetics) ? res.data.ownedCosmetics : undefined,
         linkedDevices: this.auth.linkedDevices,
         remoteScores: Array.isArray(res.data.scores) ? res.data.scores : [],
       };
@@ -933,13 +1035,15 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
 export function createLeaderboardProvider(
   cfg: LeaderboardConfig,
   getPlayerName: () => string,
+  getAvatarProfile?: () => UserAvatarProfile,
 ): LeaderboardProvider {
   if (cfg.mode === 'cloudflare' && cfg.apiBaseUrl) {
     return new CloudflareLeaderboardProvider({
       apiBaseUrl: cfg.apiBaseUrl,
       requestTimeoutMs: cfg.requestTimeoutMs,
       getPlayerName,
+      getAvatarProfile,
     });
   }
-  return new MockLeaderboardProvider();
+  return new MockLeaderboardProvider(getAvatarProfile);
 }

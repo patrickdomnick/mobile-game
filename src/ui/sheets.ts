@@ -10,6 +10,7 @@ import {
   isSeasonalEventInSeason,
   type SeasonalEventDef,
 } from '../events';
+import { getCheapestLockedPrice } from '../cosmetics';
 import {
   EmbroideryGalleryStore,
   getTodayDateKey,
@@ -20,6 +21,7 @@ import {
   buildCuratedBoardMeta,
   buildDailyBoardMeta,
   buildEventBoardMeta,
+  extractInitials,
   type LeaderboardBoardMeta,
   type LeaderboardProvider,
   type LeaderboardUserRun,
@@ -33,6 +35,7 @@ import {
   getThemePalette,
   type SeedDifficultyTier,
 } from '../wasmBridge';
+import { createPearlAvatar } from './avatar';
 import { createEmptyArchiveCard, createSquareArchiveCard } from './cards';
 
 export type SheetName =
@@ -44,7 +47,8 @@ export type SheetName =
   | 'custom'
   | 'settings'
   | 'install'
-  | 'leaderboard';
+  | 'leaderboard'
+  | 'boutique';
 
 export function customPrefsToMask(p: CustomModePrefs): number {
   let mask = 0;
@@ -99,8 +103,14 @@ export class MenuSheetsController {
   readonly settingsSheet = document.getElementById('overlay-settings');
   readonly installModal = document.getElementById('overlay-install');
   readonly leaderboardSheet = document.getElementById('overlay-leaderboard');
+  readonly boutiqueSheet = document.getElementById('overlay-boutique');
 
   // Start menu dynamic labels
+  private readonly menuProfileBtn = document.getElementById('btn-menu-profile');
+  private readonly menuProfileAvatar = document.getElementById('menu-profile-avatar');
+  private readonly menuProfileName = document.getElementById('menu-profile-name');
+  private readonly menuProfileStars = document.getElementById('menu-profile-stars');
+  private readonly menuProfileDot = document.getElementById('menu-profile-dot');
   private readonly menuChapterLabel = document.getElementById('menu-chapter-label');
   private readonly menuSeasonalBtn = document.getElementById('btn-mode-seasonal');
   private readonly menuSeasonalBadge = document.getElementById('menu-seasonal-badge');
@@ -201,8 +211,12 @@ export class MenuSheetsController {
   syncGalleryTopFab(): void {
     if (!this.galleryTopBtn || !this.gallerySheet) return;
     const lbOpen = Boolean(this.leaderboardSheet && !this.leaderboardSheet.classList.contains('hidden'));
+    const boutiqueOpen = Boolean(this.boutiqueSheet && !this.boutiqueSheet.classList.contains('hidden'));
     const isVisible =
-      !lbOpen && !this.gallerySheet.classList.contains('hidden') && this.gallerySheet.scrollTop > 180;
+      !lbOpen &&
+      !boutiqueOpen &&
+      !this.gallerySheet.classList.contains('hidden') &&
+      this.gallerySheet.scrollTop > 180;
     this.galleryTopBtn.classList.toggle('hidden', !isVisible);
   }
 
@@ -249,6 +263,7 @@ export class MenuSheetsController {
   }
 
   getActiveSheet(): SheetName {
+    if (this.boutiqueSheet && !this.boutiqueSheet.classList.contains('hidden')) return 'boutique';
     if (this.leaderboardSheet && !this.leaderboardSheet.classList.contains('hidden')) return 'leaderboard';
     if (this.eventsSheet && !this.eventsSheet.classList.contains('hidden')) return 'events';
     if (this.gallerySheet && !this.gallerySheet.classList.contains('hidden')) return 'gallery';
@@ -267,6 +282,7 @@ export class MenuSheetsController {
   closeAll(): void {
     this.cancelPreviewHydration();
     this.clearEventsCountdownTimer();
+    this.boutiqueSheet?.classList.add('hidden');
     this.leaderboardSheet?.classList.add('hidden');
     this.eventsSheet?.classList.add('hidden');
     this.gallerySheet?.classList.add('hidden');
@@ -418,6 +434,42 @@ export class MenuSheetsController {
         done: totalDone,
         total: this.levelsCatalog.levels.length,
       });
+    }
+
+    // Start Menu Top-Left Profile & Star Wallet Pill
+    const wallet = this.gallery.getStarWallet();
+    const loadout = this.gallery.getAvatarLoadout();
+    const playerName = this.gallery.getPlayerName();
+    const cheapestLocked = getCheapestLockedPrice(this.gallery.getOwnedCosmetics());
+    const hasAffordable = cheapestLocked !== null && wallet.available >= cheapestLocked;
+
+    if (this.menuProfileAvatar) {
+      this.menuProfileAvatar.innerHTML = '';
+      this.menuProfileAvatar.append(
+        createPearlAvatar({
+          initials: extractInitials(playerName),
+          avatarColor: this.gallery.getAvatarColor(),
+          avatarSkin: loadout.skin,
+          avatarFrame: loadout.frame,
+          avatarEmblem: loadout.emblem,
+          size: 'xs',
+        }),
+      );
+    }
+    if (this.menuProfileName) {
+      this.menuProfileName.textContent = playerName;
+    }
+    if (this.menuProfileStars) {
+      this.menuProfileStars.textContent = `★ ${formatNumber(wallet.available)}`;
+    }
+    if (this.menuProfileDot) {
+      this.menuProfileDot.classList.toggle('hidden', !hasAffordable);
+    }
+    if (this.menuProfileBtn) {
+      this.menuProfileBtn.setAttribute(
+        'aria-label',
+        t('boutique.profileAria', { name: playerName, stars: formatNumber(wallet.available) }),
+      );
     }
   }
 
