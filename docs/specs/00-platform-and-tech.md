@@ -35,7 +35,7 @@
 
 ## 4. Hosting & Release Delivery
 
-- **Live HTTPS URL**: `https://patrickdomnick.github.io/mobile-game/` (GitHub Pages deployed via `.github/workflows/deploy-pages.yml` on `push` to `main` or manual `workflow_dispatch`).
+- **Live HTTPS URL**: `https://pearl-loom.neuenfeldt.dev` (custom domain on GitHub Pages deployed via `.github/workflows/deploy-pages.yml` on `push` to `main` or manual `workflow_dispatch`; `https://patrickdomnick.github.io/mobile-game/` redirects here).
 - **Subpath Portability**: All build and PWA asset paths MUST remain relative (`base: './'`, `./game.wasm`, `./manifest.webmanifest`, `./sw.js`) so the same bundle runs seamlessly at both `http://localhost:4173/` and `/mobile-game/`.
 - **Workflow Cadence**: Commit every verified step directly to local `main`; push to `origin/main` for milestone releases or real iPhone 16 HTTPS verification (not during rapid inner-loop edits).
 

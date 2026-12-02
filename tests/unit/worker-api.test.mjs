@@ -64,8 +64,8 @@ function createSqliteD1() {
   return { db, d1 };
 }
 
-async function reqJson(env, method, pathStr, { token, body } = {}) {
-  const headers = { Origin: 'https://patrickdomnick.github.io' };
+async function reqJson(env, method, pathStr, { token, body, headers: extraHeaders } = {}) {
+  const headers = { Origin: 'https://patrickdomnick.github.io', ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   const req = new Request(`https://lb.example.test${pathStr}`, {
@@ -82,12 +82,15 @@ test('Cloudflare Worker API executes end-to-end against real SQLite D1: health, 
   const { db, d1 } = createSqliteD1();
   const env = {
     DB: d1,
-    ALLOWED_ORIGINS: 'https://patrickdomnick.github.io,http://localhost:5173',
+    ALLOWED_ORIGINS: 'https://pearl-loom.neuenfeldt.dev,https://patrickdomnick.github.io,http://localhost:5173',
   };
 
-  // 1. Deep /api/health probe verifies D1 + all 220 level bounds + X-API-Version
-  const health = await reqJson(env, 'GET', '/api/health');
+  // 1. Deep /api/health probe verifies D1 + all 244 level bounds + X-API-Version + CORS
+  const health = await reqJson(env, 'GET', '/api/health', {
+    headers: { Origin: 'https://pearl-loom.neuenfeldt.dev' },
+  });
   assert.equal(health.status, 200);
+  assert.equal(health.headers.get('Access-Control-Allow-Origin'), 'https://pearl-loom.neuenfeldt.dev');
   assert.equal(health.headers.get('X-API-Version'), '1');
   assert.equal(health.data.ok, true);
   assert.equal(health.data.db, 'ok');

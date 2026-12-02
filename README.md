@@ -4,7 +4,7 @@ A relaxing, zero-timer, zero-stress single-screen mobile craft puzzle built for 
 
 ## Live HTTPS PWA (GitHub Pages)
 
-- **URL**: https://patrickdomnick.github.io/mobile-game/
+- **URL**: https://pearl-loom.neuenfeldt.dev
 - Open in **Safari on iPhone 16** → tap **••• → Share → Add to Home Screen** to install as a full-screen standalone web app with atomic 1-tap in-app updates.
 - Deployed automatically by `.github/workflows/deploy-pages.yml` on `push` to `main` (or manual `workflow_dispatch`).
 
