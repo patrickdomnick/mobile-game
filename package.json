@@ -15,8 +15,11 @@
     "test:unit": "node --test tests/unit/*.test.mjs",
     "test:e2e": "playwright test -c tests/e2e/playwright.config.ts",
     "lb:export-sql": "node scripts/export-leaderboard-sql.mjs",
+    "lb:gen-ai": "cd sim && go run ./cmd/seed-ai-players",
+    "lb:seed-ai:local": "pnpm --dir workers/leaderboard run db:local:ai",
+    "lb:seed-ai:remote": "pnpm --dir workers/leaderboard run db:remote:ai",
     "lb:inspect": "node scripts/inspect-leaderboard.mjs",
-    "lb:dev": "pnpm --dir workers/leaderboard run db:local:init && pnpm --dir workers/leaderboard run db:local:mock && pnpm --dir workers/leaderboard run dev",
+    "lb:dev": "pnpm --dir workers/leaderboard run db:local:init && pnpm --dir workers/leaderboard run dev",
     "lb:tail": "pnpm --dir workers/leaderboard run tail",
     "lb:deploy": "pnpm --dir workers/leaderboard run db:remote:init && pnpm --dir workers/leaderboard run deploy",
     "verify": "pnpm check:contracts && pnpm test:go && pnpm test:unit && pnpm build:wasm && pnpm typecheck && vite build && pnpm test:e2e"

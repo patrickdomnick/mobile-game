@@ -370,5 +370,63 @@ test('Cloudflare Worker emits X-Server-Time and validates future-proof yearly se
   db.close();
 });
 
+test('10 AI leaderboard players seed all 220 campaign + 24 Winter Advent boards, respect bounds & rock-bottom #10, and preserve human scores on re-seed', async () => {
+  const aiSeedPath = path.join(ROOT, 'workers/leaderboard/seed-ai-players.sql');
+  const aiSeedSql = fs.readFileSync(aiSeedPath, 'utf8');
+  const { db, d1 } = createSqliteD1();
+  db.exec(aiSeedSql);
+
+  const env = { DB: d1, ALLOWED_ORIGINS: 'https://patrickdomnick.github.io' };
+
+  const userCnt = db.prepare(`SELECT COUNT(*) AS cnt FROM users WHERE user_id LIKE 'ai-player-%'`).get().cnt;
+  const scoreCnt = db.prepare(`SELECT COUNT(*) AS cnt FROM scores WHERE user_id LIKE 'ai-player-%'`).get().cnt;
+  assert.equal(userCnt, 10);
+  assert.equal(scoreCnt, 2440);
+
+  // Verify sample Campaign & Winter Advent boards return all 10 AI players with MiloStitch at #10
+  for (const key of ['curated:0', 'curated:54', 'curated:219', 'event:christmas-2026:1', 'event:christmas-2026:24']) {
+    const res = await reqJson(env, 'GET', `/api/boards/${encodeURIComponent(key)}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.data.totalPlayers, 10, `${key} should have 10 AI players`);
+    assert.equal(res.data.podium.length, 3);
+    assert.equal(res.data.topEntries.length, 10);
+    assert.equal(res.data.topEntries[9].playerName, 'MiloStitch', `${key} #10 must be MiloStitch`);
+    assert.ok(res.data.topEntries[0].score > res.data.topEntries[9].score);
+  }
+
+  // Register a real human user, claim #1 on curated:0 & event:christmas-2026:1, then re-run seed-ai-players.sql
+  const human = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: { displayName: 'Patrick', platform: 'ios-pwa' },
+  });
+  assert.equal(human.status, 201);
+
+  const subCampaign = await reqJson(env, 'POST', '/api/scores', {
+    token: human.data.token,
+    body: { boardKey: 'curated:0', score: 18_500, stars: 3, maxStreak: 14, cleanPct: 100, durationMs: 14_000 },
+  });
+  assert.equal(subCampaign.status, 200);
+  assert.equal(subCampaign.data.userEntry.rank, 1);
+  assert.equal(subCampaign.data.totalPlayers, 11);
+
+  db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(human.data.userId);
+  const subAdvent = await reqJson(env, 'POST', '/api/scores', {
+    token: human.data.token,
+    body: { boardKey: 'event:christmas-2026:1', score: 18_200, stars: 3, maxStreak: 14, cleanPct: 100, durationMs: 14_000 },
+  });
+  assert.equal(subAdvent.status, 200);
+  assert.equal(subAdvent.data.userEntry.rank, 1);
+  assert.equal(subAdvent.data.totalPlayers, 11);
+
+  // Re-applying AI seed must be 100% idempotent and NEVER disturb real human records!
+  db.exec(aiSeedSql);
+  const afterReseed = await reqJson(env, 'GET', '/api/boards/curated:0', { token: human.data.token });
+  assert.equal(afterReseed.status, 200);
+  assert.equal(afterReseed.data.totalPlayers, 11);
+  assert.equal(afterReseed.data.userEntry.rank, 1);
+  assert.equal(afterReseed.data.userEntry.score, 18_500);
+
+  db.close();
+});
+
 
 

@@ -334,6 +334,96 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
         if (!validateBoundRow(`event:${ev.id}:${lvl.id}`, lvl)) break;
       }
     }
+
+    // Validate AI Leaderboard Players seed (workers/leaderboard/seed-ai-players.sql)
+    const aiSeedPath = path.join(ROOT, 'workers/leaderboard/seed-ai-players.sql');
+    if (!fs.existsSync(aiSeedPath)) {
+      errors.push('AI seed missing: workers/leaderboard/seed-ai-players.sql not found. Run "pnpm lb:gen-ai".');
+    } else {
+      const aiSeed = fs.readFileSync(aiSeedPath, 'utf8');
+      const userMatches = [
+        ...aiSeed.matchAll(
+          /^INSERT OR REPLACE INTO users \(user_id, display_name, avatar_color, last_submit_ms, created_at, updated_at\) VALUES \('([^']+)',\s*'((?:[^']|'')*)',\s*'([^']+)',/gm,
+        ),
+      ];
+      if (userMatches.length !== 10) {
+        errors.push(`AI seed parity: expected 10 AI users in seed-ai-players.sql, found ${userMatches.length}.`);
+      } else {
+        for (const um of userMatches) {
+          const uid = um[1];
+          const name = um[2].replace(/''/g, "'");
+          const color = um[3];
+          if (!/^ai-player-(?:0[1-9]|10)$/.test(uid)) {
+            errors.push(`AI seed parity: unexpected AI user_id "${uid}" (must be ai-player-01..10).`);
+          }
+          if (name.length < 1 || name.length > 16) {
+            errors.push(`AI seed parity: invalid display_name "${name}" length (${name.length}).`);
+          }
+          if (!/^#[0-9a-fA-F]{6}$/.test(color)) {
+            errors.push(`AI seed parity: invalid avatar_color "${color}" for ${uid}.`);
+          }
+        }
+      }
+
+      const scoreMatches = [
+        ...aiSeed.matchAll(
+          /^\s*\('([^']+)',\s*'([^']+)',\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)[,;]\s*$/gm,
+        ),
+      ];
+      const expectedAiRows = 10 * boundMatches.length;
+      if (scoreMatches.length !== expectedAiRows) {
+        errors.push(
+          `AI seed parity: seed-ai-players.sql has ${scoreMatches.length} score rows != expected ${expectedAiRows} (10 AIs x ${boundMatches.length} boards).`,
+        );
+      } else {
+        const boardScores = new Map();
+        for (const sm of scoreMatches) {
+          const boardKey = sm[1];
+          const userId = sm[2];
+          const score = Number(sm[3]);
+          const stars = Number(sm[4]);
+          const maxStreak = Number(sm[5]);
+          const cleanPct = Number(sm[6]);
+
+          const templateKey = boardKey.replace(/^event:([a-z0-9_]+)-20\d{2}:(\d+)$/, 'event:$1:$2');
+          const bound = boundsByKey.get(boardKey) ?? boundsByKey.get(templateKey);
+          if (!bound) {
+            errors.push(`AI seed bounds: unknown board_key "${boardKey}" in seed-ai-players.sql.`);
+            break;
+          }
+          if (!Number.isFinite(score) || score <= 0 || score > bound.maxScore) {
+            errors.push(`AI seed bounds: ${boardKey} ${userId} score ${score} out of range (1..${bound.maxScore}).`);
+            break;
+          }
+          if (stars < 1 || stars > 3 || maxStreak < 1 || maxStreak > bound.pearls + 4 || cleanPct < 0 || cleanPct > 100) {
+            errors.push(`AI seed stats: ${boardKey} ${userId} invalid stats (stars=${stars}, streak=${maxStreak}, clean=${cleanPct}).`);
+            break;
+          }
+          if (!boardScores.has(boardKey)) boardScores.set(boardKey, new Map());
+          boardScores.get(boardKey).set(userId, score);
+        }
+
+        if (boardScores.size !== boundMatches.length) {
+          errors.push(`AI seed coverage: covered ${boardScores.size} boards != expected ${boundMatches.length}.`);
+        } else {
+          for (const [bKey, map] of boardScores.entries()) {
+            if (map.size !== 10) {
+              errors.push(`AI seed coverage: ${bKey} has ${map.size} AI rows != 10.`);
+              break;
+            }
+            const miloScore = map.get('ai-player-10');
+            let minOther = Infinity;
+            for (const [uid, sc] of map.entries()) {
+              if (uid !== 'ai-player-10' && sc < minOther) minOther = sc;
+            }
+            if (!(miloScore < minOther)) {
+              errors.push(`AI seed rock-bottom: ${bKey} ai-player-10 (${miloScore}) is not strictly < minOther (${minOther}).`);
+              break;
+            }
+          }
+        }
+      }
+    }
   }
 }
 

@@ -11,11 +11,13 @@
     "typecheck": "tsc --noEmit",
     "db:local:migrate": "wrangler d1 migrations apply pearl-loom-lb --local",
     "db:local:bounds": "wrangler d1 execute pearl-loom-lb --local --file=seed-bounds.sql",
+    "db:local:ai": "wrangler d1 execute pearl-loom-lb --local --file=seed-ai-players.sql",
     "db:local:mock": "wrangler d1 execute pearl-loom-lb --local --file=seed-mock.sql",
-    "db:local:init": "pnpm run db:local:migrate && pnpm run db:local:bounds",
+    "db:local:init": "pnpm run db:local:migrate && pnpm run db:local:bounds && pnpm run db:local:ai",
     "db:remote:migrate": "wrangler d1 migrations apply pearl-loom-lb --remote",
     "db:remote:bounds": "wrangler d1 execute pearl-loom-lb --remote --file=seed-bounds.sql",
-    "db:remote:init": "pnpm run db:remote:migrate && pnpm run db:remote:bounds"
+    "db:remote:ai": "wrangler d1 execute pearl-loom-lb --remote --file=seed-ai-players.sql -y",
+    "db:remote:init": "pnpm run db:remote:migrate && pnpm run db:remote:bounds && pnpm run db:remote:ai"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260301.0",

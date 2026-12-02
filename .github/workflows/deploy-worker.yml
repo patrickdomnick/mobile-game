@@ -70,6 +70,7 @@ jobs:
         run: |
           pnpm exec wrangler d1 migrations apply pearl-loom-lb --remote -y
           pnpm exec wrangler d1 execute pearl-loom-lb --remote --file=seed-bounds.sql -y
+          pnpm exec wrangler d1 execute pearl-loom-lb --remote --file=seed-ai-players.sql -y
 
       - name: Deploy Worker to Cloudflare Edge
         if: steps.cf-check.outputs.configured == 'true'

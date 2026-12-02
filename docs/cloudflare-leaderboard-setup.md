@@ -67,9 +67,10 @@ Update `public/config.json` and push to `main`:
 ## 3. Day-to-Day Backend Updates (Matches Our Solo `main` Workflow)
 
 - **Adding / Editing Levels**:
-  1. Re-export `public/levels.json` and run `pnpm lb:export-sql` to regenerate `seed-bounds.sql` & `seed-mock.sql`.
-  2. Run `pnpm verify` — **Check #7** in `scripts/check-contracts.mjs` blocks commits if `seed-bounds.sql` or API routes ever drift out of sync!
-  3. Commit & push to `main` → `.github/workflows/deploy-worker.yml` automatically runs Worker tests, syncs bounds, deploys the Worker (`~25s`), and smoke-tests `/api/health` before GitHub Pages finishes building (`~60s`).
+  1. Re-export `public/levels.json` and run `pnpm lb:export-sql` + `pnpm lb:gen-ai` to regenerate `seed-bounds.sql`, `seed-mock.sql`, and `seed-ai-players.sql` (the 10 AI leaderboard players simulated across all 220 campaign + 24 seasonal boards).
+  2. Run `pnpm verify` — **Check #7** in `scripts/check-contracts.mjs` blocks commits if `seed-bounds.sql`, `seed-ai-players.sql`, or API routes ever drift out of sync!
+  3. Commit & push to `main` → `.github/workflows/deploy-worker.yml` automatically runs Worker tests, syncs bounds + `seed-ai-players.sql`, deploys the Worker (`~25s`), and smoke-tests `/api/health` before GitHub Pages finishes building (`~60s`).
+  4. To seed local or remote D1 manually on demand: `pnpm lb:seed-ai:local` / `pnpm lb:seed-ai:remote` (idempotent `INSERT OR REPLACE` strictly on `ai-player-01..10`, never touching human scores).
 - **Schema Changes (Zero-Downtime Expand-and-Contract)**:
   1. Never edit an already-applied migration (`migrations/0001_initial.sql`).
   2. Add a new numbered migration (e.g. `workers/leaderboard/migrations/0002_add_field.sql`) using additive columns with `DEFAULT` values so installed iPhone PWAs on older bundles keep working seamlessly.

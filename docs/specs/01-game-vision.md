@@ -390,7 +390,23 @@ Introducing an extensible **Seasonal Events** framework starting with **Winter A
 
 ---
 
-## 19. Iteration Log
+## 19. Pearl Loom v3.7.1 — 10 Simulated AI Leaderboard Players (`Status: Locked`)
+
+Populating all **220 Campaign levels** (`curated:0..219`) and **24 Winter Advent seasonal levels** (`event:christmas-2026:1..24`, excluding Daily Stitch) in Cloudflare D1 (`pearl-loom-lb`) with **10 distinct AI players** simulated natively through `sim.Engine`:
+
+1. **Authentic `sim.Engine` Playthroughs (`sim/ai_players.go`, `//go:build !tinygo`)**:
+   - Every AI executes real legal `TapTile()`, `Undo()`, and `ComputeHint()` moves until `PhaseComplete` (never fabricated or post-clamped scores), adding `0` bytes to `public/game.wasm`.
+   - **10 Distinct Personalities & Strategies**:
+     - `Clara V.` (`#e8245a`, *Methodical Weaver*) & `Oskar L.` (`#1fd1eb`, *Steady Artisan*): average-to-bad `3★` ceiling (intentionally spacing tray drops mid-streak and forfeiting the `+1,500` No-Tray bonus so skilled humans comfortably beat `#1`).
+     - `Maren` (`#ffd026`, *Edge Sweeper*), `Kenji_P` (`#2ad474`, *Heart Hunter*), `Sora.K` (`#0aebff`, *Cascade Chaser*), `Tessa B.` (`#a855f7`, *Second-Thought*), `Dario F.` (`#ff7b29`, *Top-Down Scanner*), and `Nadia R.` (`#ff1a94`, *Cautious Nudge*): distinct `2★` majority playstyles.
+     - `Bramwell` (`#39ff7e`, *Chaotic Dabbler*): high-tray-churn `1★` / occasional messy `2★`.
+     - `MiloStitch` (`#f5c233`, *Hint Crutch*): solves via `ComputeHint()` while dropping safe non-active pearls into the tray to break streaks and exceed `HoopCount/3` tray uses — guaranteed `1★` and strictly `#10` (rock bottom) on `244/244` boards.
+2. **Calibration & Idempotent D1 Seeding (`sim/cmd/seed-ai-players`, `workers/leaderboard/seed-ai-players.sql`)**:
+   - Enforces `TrayUses >= 1` and `Score <= 0.85 * RefScore` across all `2,440` runs, natural handles (no AI tag), Worker `level_bounds` compliance, and `INSERT OR REPLACE` strictly on `ai-player-01..10` (never touching real human records), auto-applied by `.github/workflows/deploy-worker.yml`.
+
+---
+
+## 20. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
