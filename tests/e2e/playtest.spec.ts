@@ -169,11 +169,22 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     expect(tutDone.phase).toBe('complete');
     expect(tutDone.onboardingCompleted).toBe(true);
     expect(tutDone.gallery.completedCuratedIds).toContain(0);
+    expect(tutDone.playerName.length).toBeGreaterThanOrEqual(4);
+    expect(tutDone.playerName).not.toBe('You');
     await expect(page.locator('#overlay-complete')).toBeVisible();
+    await expect(page.locator('#complete-name-card')).toBeVisible();
     await expect(page.locator('#complete-tutorial-guide')).toBeVisible();
     await expect(page.locator('#btn-next-level')).toHaveText('Continue to Level 2');
     await expect(page.locator('#btn-complete-menu')).toBeVisible();
     await page.screenshot({ path: path.join(RESULTS_DIR, 'tutorial-scoring.png') });
+
+    // One-time post-L1 Name Confirmation: test reroll + Apply hides card for subsequent levels
+    await page.locator('#btn-complete-name-reroll').click();
+    const rerolledName = await page.locator('#input-complete-player-name').inputValue();
+    expect(rerolledName.length).toBeGreaterThanOrEqual(4);
+    expect(rerolledName).not.toBe('You');
+    await page.locator('#btn-complete-name-apply').click();
+    await expect(page.locator('#complete-name-card')).toBeHidden();
 
     // Return to refined 4-Row Start Menu
     await page.locator('#btn-complete-menu').click();
@@ -825,6 +836,9 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
       await window.__GAME_TEST__!.stepTicks(28, false);
     });
     await expect(page.locator('#overlay-complete')).toBeVisible();
+    await expect(page.locator('#complete-name-card')).toBeHidden();
+    await expect(page.locator('#complete-star-gap')).toBeVisible();
+    await expect(page.locator('#complete-star-gap')).toContainText('no Hints');
     await expect(page.locator('#complete-rank-card')).toBeVisible();
     await expect(page.locator('#complete-rank-ladder .complete-ladder-row.is-you')).toHaveCount(1);
     await expect(page.locator('#complete-rank-ladder .complete-ladder-row.is-you')).toContainText('Patrick');
@@ -934,6 +948,34 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     expect(lineClearMeta.pillText).toMatch(/(ROW|COLUMN) CLEAR!/);
     expect(lineClearMeta.pillAccent).toMatch(/^#[0-9a-f]{6}$/i);
     await page.screenshot({ path: path.join(RESULTS_DIR, 'line-clear-trail.png') });
+
+    // 18. Verify v3.9 Replay Score Delta Pill & German Language Switcher!
+    await page.evaluate(async () => {
+      for (let i = 0; i < 40; i++) {
+        const cur = window.__GAME_TEST__!.getState();
+        if (cur.phase === 'complete') break;
+        const mv = window.__GAME_TEST__!.hint();
+        if (mv < 0) break;
+        window.__GAME_TEST__!.tapTile(mv);
+        await window.__GAME_TEST__!.stepTicks(18, true);
+      }
+      await window.__GAME_TEST__!.stepTicks(28, false);
+    });
+    await expect(page.locator('#overlay-complete')).toBeVisible();
+    await expect(page.locator('#complete-delta-pill')).toBeVisible();
+    await expect(page.locator('#complete-star-gap')).toBeVisible();
+    await page.locator('#btn-complete-menu').click();
+    await expect(page.locator('#overlay-start-menu')).toBeVisible();
+
+    await page.evaluate(() => window.__GAME_TEST__!.openSheet('settings'));
+    await expect(page.locator('#overlay-settings')).toBeVisible();
+    await page.locator('#settings-language-card button[data-lang-pref="de"]').click();
+    await expect(page.locator('#overlay-settings h2')).toHaveText('Einstellungen');
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'settings-german.png') });
+    await page.locator('#settings-language-card button[data-lang-pref="en"]').click();
+    await expect(page.locator('#overlay-settings h2')).toHaveText('Settings');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#overlay-settings')).toBeHidden();
 
     expect(consoleErrors, `Console errors: ${consoleErrors.join('\n')}`).toEqual([]);
     expect(pageErrors, `Page errors: ${pageErrors.join('\n')}`).toEqual([]);

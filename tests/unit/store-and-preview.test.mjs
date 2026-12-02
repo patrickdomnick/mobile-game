@@ -298,12 +298,18 @@ test('MockLeaderboardProvider produces deterministic rankings, live user merge, 
   assert.ok(ranked.nextRankGap !== null && ranked.nextRankGap > 0);
 });
 
-test('EmbroideryGalleryStore persists sanitized playerName and returns previousBestScore from recordCompletion', () => {
+test('EmbroideryGalleryStore persists sanitized playerName and returns previousBestScore from recordCompletion', async () => {
   installMemoryStorage();
+  const { isLegacyPlaceholderName } = await import('../../src/playerName.ts');
   const store = new EmbroideryGalleryStore();
-  assert.equal(store.getPlayerName(), 'You');
+  const initialName = store.getPlayerName();
+  assert.ok(initialName.length >= 6 && initialName.length <= 16);
+  assert.equal(isLegacyPlaceholderName(initialName), false);
+  assert.equal(store.isNameConfirmed(), false);
+
   assert.equal(store.setPlayerName('  Atelier   Master 999999  '), 'Atelier Master 9');
-  assert.equal(store.setPlayerName('   '), 'You');
+  assert.equal(store.isNameConfirmed(), true);
+  assert.equal(store.setPlayerName('   '), 'Atelier Master 9');
   store.setPlayerName('Patrick');
 
   const first = store.recordCompletion('curated', 1, 8200, 2, 5);
@@ -314,8 +320,14 @@ test('EmbroideryGalleryStore persists sanitized playerName and returns previousB
   assert.equal(second.previousBestScore, 8200);
   assert.equal(second.isNewBest, true);
 
+  const worse = store.recordCompletion('curated', 1, 9100, 2, 4);
+  assert.equal(worse.previousBestScore, 12450);
+  assert.equal(worse.isNewBest, false);
+  assert.equal(store.getSnapshot().completedCurated[1]?.bestScore, 12450);
+
   const reloaded = new EmbroideryGalleryStore();
   assert.equal(reloaded.getPlayerName(), 'Patrick');
+  assert.equal(reloaded.isNameConfirmed(), true);
 });
 
 test('CloudflareLeaderboardProvider handles dead server & offline errors with zero throws, circuit breaker, outbox queue & reconnect flush', async () => {
@@ -921,6 +933,90 @@ test('Seasonal countdown HH:MM helper & feedback markdown sanitizer work cleanly
   assert.ok(issue.body.includes('`@everyone`'));
   assert.ok(issue.body.includes('&lt;img src=x&gt;'));
   assert.ok(issue.body.includes('curated:12'));
+});
+
+test('v3.9 playerName generator, legacy migration confirmation, and EN/DE i18n parity', async () => {
+  const nameMod = await import('../../src/playerName.ts');
+  const i18nMod = await import('../../src/i18n.ts');
+
+  for (let i = 0; i < 30; i++) {
+    const generated = nameMod.generateRandomPlayerName();
+    assert.match(generated, /^[A-Z][a-z]+[A-Z][a-z]+$/);
+    assert.ok(generated.length <= 16, `expected <= 16 chars, got ${generated}`);
+    assert.notEqual(generated, 'You');
+  }
+  assert.equal(nameMod.isLegacyPlaceholderName(''), true);
+  assert.equal(nameMod.isLegacyPlaceholderName('You'), true);
+  assert.equal(nameMod.isLegacyPlaceholderName('you'), true);
+  assert.equal(nameMod.isLegacyPlaceholderName('Du'), true);
+  assert.equal(nameMod.isLegacyPlaceholderName('AmberLoom'), false);
+
+  // Confirm flow on fresh store
+  installMemoryStorage();
+  const fresh = new EmbroideryGalleryStore();
+  const startName = fresh.getPlayerName();
+  assert.equal(fresh.isNameConfirmed(), false);
+  const confirmed = fresh.confirmPlayerName();
+  assert.equal(confirmed, startName);
+  assert.equal(fresh.isNameConfirmed(), true);
+
+  // Legacy migration: existing progress + "You" upgrades name and avoids nagging after level 1
+  installMemoryStorage();
+  globalThis.localStorage.setItem(
+    'pearl-loom-gallery-v2',
+    JSON.stringify({
+      catalogVersion: 5,
+      completedCurated: { '0': { bestScore: 4200, bestStars: 3, bestMaxStreak: 6, completedAt: '2026-12-01' } },
+      playerName: 'You',
+    }),
+  );
+  const migratedAnon = new EmbroideryGalleryStore();
+  assert.notEqual(migratedAnon.getPlayerName(), 'You');
+  assert.equal(nameMod.isLegacyPlaceholderName(migratedAnon.getPlayerName()), false);
+  assert.equal(migratedAnon.isNameConfirmed(), true);
+
+  // Legacy migration: existing custom name is preserved cleanly
+  installMemoryStorage();
+  globalThis.localStorage.setItem(
+    'pearl-loom-gallery-v2',
+    JSON.stringify({
+      catalogVersion: 5,
+      completedCurated: {},
+      playerName: 'Patrick',
+    }),
+  );
+  const migratedCustom = new EmbroideryGalleryStore();
+  assert.equal(migratedCustom.getPlayerName(), 'Patrick');
+  assert.equal(migratedCustom.isNameConfirmed(), true);
+
+  // i18n locale detection, switching, number formatting, and 100% EN/DE key parity
+  assert.equal(i18nMod.detectDeviceLocale({ language: 'de-DE', languages: ['de-DE', 'en-US'] }), 'de');
+  assert.equal(i18nMod.detectDeviceLocale({ language: 'de-AT' }), 'de');
+  assert.equal(i18nMod.detectDeviceLocale({ language: 'en-US', languages: ['en-US'] }), 'en');
+  assert.equal(i18nMod.detectDeviceLocale({ language: 'fr-FR' }), 'en');
+
+  assert.equal(i18nMod.setLanguagePref('de'), 'de');
+  assert.equal(i18nMod.getActiveLocale(), 'de');
+  assert.equal(i18nMod.t('settings.title'), 'Einstellungen');
+  assert.ok(i18nMod.formatNumber(12450).includes('12'));
+
+  assert.equal(i18nMod.setLanguagePref('en'), 'en');
+  assert.equal(i18nMod.getActiveLocale(), 'en');
+  assert.equal(i18nMod.t('settings.title'), 'Settings');
+
+  const enKeys = Object.keys(i18nMod.TRANSLATIONS.en).sort();
+  const deKeys = Object.keys(i18nMod.TRANSLATIONS.de).sort();
+  assert.deepEqual(deKeys, enKeys);
+  for (const key of enKeys) {
+    assert.ok(
+      typeof i18nMod.TRANSLATIONS.en[key] === 'string' && i18nMod.TRANSLATIONS.en[key].trim().length > 0,
+      `empty EN translation for ${key}`,
+    );
+    assert.ok(
+      typeof i18nMod.TRANSLATIONS.de[key] === 'string' && i18nMod.TRANSLATIONS.de[key].trim().length > 0,
+      `empty DE translation for ${key}`,
+    );
+  }
 });
 
 

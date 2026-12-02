@@ -15,6 +15,7 @@ import {
   getTodayDateKey,
   type CustomModePrefs,
 } from '../gallery';
+import { formatNumber, t } from '../i18n';
 import {
   buildCuratedBoardMeta,
   buildDailyBoardMeta,
@@ -317,66 +318,106 @@ export class MenuSheetsController {
 
       this.menuSeasonalBtn?.classList.toggle('hidden', !inSeason);
       if (this.menuSeasonalBadge) {
-        this.menuSeasonalBadge.textContent = `🎄 DECEMBER EVENT · ${editionYear} ADVENT`;
+        this.menuSeasonalBadge.textContent = t('menu.seasonalBadge', { year: editionYear });
       }
       if (this.menuSeasonalMain) {
         this.menuSeasonalMain.textContent = ev.name;
       }
       if (this.menuSeasonalMeta) {
         if (unlockedDays >= ev.levels.length) {
-          this.menuSeasonalMeta.textContent = `All ${ev.levels.length} doors open · ${evProg.done}/${ev.levels.length} cleared · ★ ${evProg.starsEarned}`;
+          this.menuSeasonalMeta.textContent = t('menu.seasonalOpenAll', {
+            total: ev.levels.length,
+            done: evProg.done,
+            stars: evProg.starsEarned,
+          });
         } else {
           const remainingMs = getMsUntilNextEventDay(ev, trustedNow);
-          const nextPart = remainingMs !== null ? ` · Next in ${formatRemainingHoursMinutes(remainingMs)}` : '';
-          this.menuSeasonalMeta.textContent = `Day ${unlockedDays} of ${ev.levels.length}${nextPart} · ${evProg.done}/${ev.levels.length} cleared`;
+          this.menuSeasonalMeta.textContent =
+            remainingMs !== null
+              ? t('menu.seasonalDayMeta', {
+                  day: unlockedDays,
+                  total: ev.levels.length,
+                  countdown: formatRemainingHoursMinutes(remainingMs),
+                  done: evProg.done,
+                })
+              : t('menu.seasonalDayMetaNoTime', {
+                  day: unlockedDays,
+                  total: ev.levels.length,
+                  done: evProg.done,
+                });
         }
       }
       if (this.settingsEventsSub) {
         this.settingsEventsSub.textContent = inSeason
-          ? `${ev.name} ${editionYear} · ${unlockedDays}/${ev.levels.length} open today (${evProg.done} cleared)`
-          : `${ev.name} · All ${ev.levels.length} levels unlocked off-season (${evProg.done}/${ev.levels.length} cleared)`;
+          ? t('settings.eventsSubInSeason', {
+              name: ev.name,
+              year: editionYear,
+              open: unlockedDays,
+              total: ev.levels.length,
+              done: evProg.done,
+            })
+          : t('settings.eventsSubOffSeason', {
+              name: ev.name,
+              total: ev.levels.length,
+              done: evProg.done,
+            });
       }
     } else {
       this.menuSeasonalBtn?.classList.add('hidden');
     }
 
     if (this.menuChapterLabel) {
-      this.menuChapterLabel.textContent = `${this.levelsCatalog.chapters.length} CAMPAIGNS · ${totalDone}/${this.levelsCatalog.levels.length} MASTERED`;
+      this.menuChapterLabel.textContent = t('menu.masteredBadge', {
+        chapters: this.levelsCatalog.chapters.length,
+        done: totalDone,
+        total: this.levelsCatalog.levels.length,
+      });
     }
     if (this.menuJourneyBadge) {
       this.menuJourneyBadge.textContent = allCompleted
-        ? `${ch.name.toUpperCase()} · MASTERED ✦`
-        : `${ch.name.toUpperCase()} · LEVEL ${frontierPos} OF ${chProg.total}`;
+        ? t('menu.journeyMasteredBadge', { name: ch.name.toUpperCase() })
+        : t('menu.journeyLevelBadge', { name: ch.name.toUpperCase(), pos: frontierPos, total: chProg.total });
     }
     if (this.menuJourneyMain) {
-      this.menuJourneyMain.textContent = allCompleted ? `Replay ${frontierLvl.name}` : `Play ${frontierLvl.name}`;
+      this.menuJourneyMain.textContent = allCompleted
+        ? t('menu.journeyReplay', { name: frontierLvl.name })
+        : t('menu.journeyPlay', { name: frontierLvl.name });
     }
     if (this.menuJourneyMeta) {
       this.menuJourneyMeta.textContent = frontierLvl.noBlockers
-        ? `${frontierLvl.grid} · ${tierLabel} · No Blockers`
-        : `${frontierLvl.grid} · ${tierLabel} · ${frontierLvl.pearls} pearls`;
+        ? t('menu.journeyMetaNoBlockers', { grid: frontierLvl.grid, tier: tierLabel })
+        : t('menu.journeyMeta', { grid: frontierLvl.grid, tier: tierLabel, pearls: frontierLvl.pearls });
     }
     if (this.menuDailyBadge) {
-      this.menuDailyBadge.textContent = `TODAY · ${dailyTheme.shortName.toUpperCase()}`;
+      this.menuDailyBadge.textContent = t('menu.dailyBadge', { theme: dailyTheme.shortName.toUpperCase() });
     }
     if (this.menuDailyMeta) {
-      this.menuDailyMeta.textContent = dailyDone ? `✦ Completed (${today.label})` : today.label;
+      this.menuDailyMeta.textContent = dailyDone ? t('menu.dailyCompleted', { date: today.label }) : today.label;
     }
     if (this.menuDailyLibMeta) {
       const cnt = prog.dailyHistory.length;
-      this.menuDailyLibMeta.textContent = cnt === 1 ? '1 stitch saved' : `${cnt} stitches saved`;
+      this.menuDailyLibMeta.textContent =
+        cnt === 1 ? t('menu.dailySavedOne') : t('menu.dailySavedMany', { count: cnt });
     }
     if (this.menuRandomMeta) {
-      this.menuRandomMeta.textContent = `${diffDef.name} ${diffDef.grid} · ${prog.randomHistory.length} done`;
+      const diffName = t((['tier.easy', 'tier.medium', 'tier.hard', 'tier.hardcore'] as const)[diffDef.id] ?? 'tier.medium');
+      this.menuRandomMeta.textContent = t('menu.randomMeta', {
+        diff: diffName,
+        grid: diffDef.grid,
+        done: prog.randomHistory.length,
+      });
     }
     if (this.menuCustomMeta) {
       this.menuCustomMeta.textContent =
         prog.customHistory.length > 0
-          ? `${cp.cols}×${cp.rows} · ${prog.customHistory.length} done`
-          : `${cp.cols}×${cp.rows} · ${cp.colorCount} colors`;
+          ? t('menu.customMetaDone', { cols: cp.cols, rows: cp.rows, done: prog.customHistory.length })
+          : t('menu.customMetaColors', { cols: cp.cols, rows: cp.rows, colors: cp.colorCount });
     }
     if (this.menuGalleryLabel) {
-      this.menuGalleryLabel.textContent = `Level Select · ${totalDone}/${this.levelsCatalog.levels.length} Mastered`;
+      this.menuGalleryLabel.textContent = t('menu.galleryLabel', {
+        done: totalDone,
+        total: this.levelsCatalog.levels.length,
+      });
     }
   }
 
@@ -387,17 +428,19 @@ export class MenuSheetsController {
     now: Date,
   ): string {
     if (!inSeason) {
-      return `Off-Season Archive · All ${ev.levels.length} Doors Open`;
+      return t('events.offSeasonStatus', { count: ev.levels.length });
     }
     if (unlockedDays >= ev.levels.length) {
-      return `All ${ev.levels.length} Doors Open`;
+      return t('events.allOpenStatus', { count: ev.levels.length });
     }
     const remainingMs = getMsUntilNextEventDay(ev, now);
     const nextLabel =
-      remainingMs !== null ? `Next stage in ${formatRemainingHoursMinutes(remainingMs)}` : 'Next stage soon';
+      remainingMs !== null
+        ? t('events.nextStageIn', { time: formatRemainingHoursMinutes(remainingMs) })
+        : t('events.nextStageSoon');
     return unlockedDays === 1
-      ? `Day 1 of ${ev.levels.length} Open · ${nextLabel}`
-      : `Days 1–${unlockedDays} Open · ${nextLabel}`;
+      ? t('events.day1Status', { total: ev.levels.length, next: nextLabel })
+      : t('events.daysStatus', { day: unlockedDays, next: nextLabel });
   }
 
   renderEventsUi(): void {
@@ -416,8 +459,8 @@ export class MenuSheetsController {
     }
     if (this.eventsEyebrowEl) {
       this.eventsEyebrowEl.textContent = inSeason
-        ? `🎄 DECEMBER EVENT · ${ev.levels.length} ADVENT DAYS`
-        : `🎄 SEASONAL ARCHIVE · ALL ${ev.levels.length} UNLOCKED`;
+        ? t('events.eyebrowInSeason', { count: ev.levels.length })
+        : t('events.eyebrowOffSeason', { count: ev.levels.length });
     }
     if (this.eventsTitleEl) {
       this.eventsTitleEl.textContent = ev.name;
@@ -474,10 +517,10 @@ export class MenuSheetsController {
 
     const pal = getThemePalette(ev.themeId);
     const weekMeta: ReadonlyArray<{ heading: string; sub: string }> = [
-      { heading: 'DAYS 01–06 · HEARTH WARM-UP', sub: '5×5–6×5 · ♥ Heart Intro' },
-      { heading: 'DAYS 07–12 · SLEIGH BELLS & 🌈', sub: '6×6–7×6 · Tree, Gift & Rainbow' },
-      { heading: 'DAYS 13–18 · FROST VAULTS & ? 🔒', sub: '7×7–8×7 · Snowflake, Hidden & Locked' },
-      { heading: 'DAYS 19–24 · CHRISTMAS EVE FINALE', sub: '8×8 · Bell, Wreath & Grand Star' },
+      { heading: t('events.week1'), sub: t('events.week1Sub') },
+      { heading: t('events.week2'), sub: t('events.week2Sub') },
+      { heading: t('events.week3'), sub: t('events.week3Sub') },
+      { heading: t('events.week4'), sub: t('events.week4Sub') },
     ];
 
     const deferredHydrates: Array<{ dist: number; fn: () => void }> = [];
@@ -559,12 +602,14 @@ export class MenuSheetsController {
           : null;
 
       const card = createSquareArchiveCard({
-        badgeLeft: `DAY ${String(day).padStart(2, '0')}`,
+        badgeLeft: t('events.dayBadge', { num: String(day).padStart(2, '0') }),
         badgeRight: `${lvl.grid} · ${tierLabel}`,
-        statusText: done ? '★'.repeat(Math.max(1, done.bestStars)) : unlocked ? 'OPEN' : '🔒',
+        statusText: done ? '★'.repeat(Math.max(1, done.bestStars)) : unlocked ? t('events.openBadge') : '🔒',
         statusClass: done ? 'gallery-star' : unlocked ? 'gallery-play-chip' : 'gallery-lock-chip',
         title: lvl.name,
-        scoreLabel: done ? `${done.bestScore.toLocaleString()} pts` : `${lvl.pearls} pearls`,
+        scoreLabel: done
+          ? t('common.pts', { score: formatNumber(done.bestScore) })
+          : t('common.pearlsCount', { count: lvl.pearls }),
         stitches: lvl.stitches,
         themeId: ev.themeId,
         completed: Boolean(done),
@@ -573,7 +618,8 @@ export class MenuSheetsController {
         locked: !unlocked,
         lockOverlayText: `🔒 ${formatEventUnlockLabel(ev, day)}`,
         paletteDots: lvl.colors.map((cIdx) => (pal[cIdx] ?? pal[0]).hex),
-        footerRightText: specIcons.length > 0 ? specIcons.join(' ') : lvl.noBlockers ? 'No Blockers' : 'Festive Pearls',
+        footerRightText:
+          specIcons.length > 0 ? specIcons.join(' ') : lvl.noBlockers ? t('common.noBlockers') : t('common.festivePearls'),
         footerRightClass: specIcons.length > 0 ? 'square-card-specials' : 'square-card-sub',
         rankChip: unlocked
           ? {
@@ -581,7 +627,7 @@ export class MenuSheetsController {
                 ? rankSummary.rank === 1
                   ? '👑 #1'
                   : `🏆 #${rankSummary.rank}`
-                : '🏆 Ranks',
+                : t('common.ranks'),
               tier: rankSummary ? rankSummary.tier : 'browse',
               ariaLabel: rankSummary
                 ? `View Day ${day} ${lvl.name} leaderboard, ranked number ${rankSummary.rank}`
@@ -676,7 +722,10 @@ export class MenuSheetsController {
       this.galleryTopBtn.dataset.viewTheme = String(activeCh.themeId);
     }
     if (this.galleryEyebrowEl) {
-      this.galleryEyebrowEl.textContent = `${this.levelsCatalog.chapters.length} CAMPAIGNS · ${this.levelsCatalog.levels.length} LEVELS`;
+      this.galleryEyebrowEl.textContent = t('gallery.eyebrow', {
+        chapters: this.levelsCatalog.chapters.length,
+        levels: this.levelsCatalog.levels.length,
+      });
     }
 
     if (this.chapterTabsEl) {
@@ -737,17 +786,17 @@ export class MenuSheetsController {
     const pal = getThemePalette(activeCh.themeId);
     const chapterLevels = this.levelsCatalog.levels.filter((l) => l.chapter === activeCh.id);
     const tierMeta: ReadonlyArray<{ pill: string; heading: string; sub: string }> = [
-      { pill: '5×5', heading: 'TIER 1 · 5×5', sub: 'Warm-Up & ♥ Intro' },
-      { pill: '6×5', heading: 'TIER 2 · 6×5', sub: 'Expanded Loom' },
-      { pill: '6×6', heading: 'TIER 3 · 6×6', sub: 'Fun Shape · 🌈 Intro' },
-      { pill: '7×6', heading: 'TIER 4 · 7×6', sub: 'Six-Color Ramp' },
-      { pill: '7×7', heading: 'TIER 5 · 7×7', sub: 'Fun Shape · ? Intro' },
-      { pill: '8×6', heading: 'TIER 6 · 8×6', sub: 'Wide Corridors' },
-      { pill: '8×7', heading: 'TIER 7 · 8×7', sub: '🔒 Locked Intro' },
-      { pill: '8×8 I', heading: 'TIER 8 · 8×8 STANDARD', sub: 'Fun Shape · Full Suite' },
-      { pill: '8×8 II', heading: 'TIER 9 · 8×8 EXPERT', sub: 'Fun Shape · Expert' },
-      { pill: '8×8 III', heading: 'TIER 10 · 8×8 MASTER', sub: 'Fun Shape · Grand 64' },
-      { pill: '8×8 🔥', heading: 'TIER 11 · 8×8 HARDCORE', sub: 'Crucible · Dense Specials' },
+      { pill: '5×5', heading: t('gallery.tier1'), sub: t('gallery.tier1Sub') },
+      { pill: '6×5', heading: t('gallery.tier2'), sub: t('gallery.tier2Sub') },
+      { pill: '6×6', heading: t('gallery.tier3'), sub: t('gallery.tier3Sub') },
+      { pill: '7×6', heading: t('gallery.tier4'), sub: t('gallery.tier4Sub') },
+      { pill: '7×7', heading: t('gallery.tier5'), sub: t('gallery.tier5Sub') },
+      { pill: '8×6', heading: t('gallery.tier6'), sub: t('gallery.tier6Sub') },
+      { pill: '8×7', heading: t('gallery.tier7'), sub: t('gallery.tier7Sub') },
+      { pill: '8×8 I', heading: t('gallery.tier8'), sub: t('gallery.tier8Sub') },
+      { pill: '8×8 II', heading: t('gallery.tier9'), sub: t('gallery.tier9Sub') },
+      { pill: '8×8 III', heading: t('gallery.tier10'), sub: t('gallery.tier10Sub') },
+      { pill: '8×8 🔥', heading: t('gallery.tier11'), sub: t('gallery.tier11Sub') },
     ];
 
     const tierCount = Math.ceil(chapterLevels.length / 5);
@@ -866,21 +915,24 @@ export class MenuSheetsController {
           : null;
 
       const card = createSquareArchiveCard({
-        badgeLeft: `LVL ${String(idxInCamp + 1).padStart(2, '0')}`,
+        badgeLeft: t('gallery.levelBadge', { num: String(idxInCamp + 1).padStart(2, '0') }),
         badgeRight: `${lvl.grid} · ${tierLabel}`,
-        statusText: done ? '★'.repeat(Math.max(1, done.bestStars)) : isCurrent ? 'PLAY' : '🔒',
+        statusText: done ? '★'.repeat(Math.max(1, done.bestStars)) : isCurrent ? t('common.play') : '🔒',
         statusClass: done ? 'gallery-star' : isCurrent ? 'gallery-play-chip' : 'gallery-lock-chip',
         title: lvl.name,
-        scoreLabel: done ? `${done.bestScore.toLocaleString()} pts` : `${lvl.pearls} pearls`,
+        scoreLabel: done
+          ? t('common.pts', { score: formatNumber(done.bestScore) })
+          : t('common.pearlsCount', { count: lvl.pearls }),
         stitches: lvl.stitches,
         themeId: activeCh.themeId,
         completed: Boolean(done),
         stars: done ? Math.max(1, Math.min(3, done.bestStars)) : undefined,
         current: isCurrent,
         locked: !unlocked,
-        lockOverlayText: `🔒 Clear Level ${idxInCamp}`,
+        lockOverlayText: t('gallery.clearPrev', { num: idxInCamp }),
         paletteDots: lvl.colors.map((cIdx) => (pal[cIdx] ?? pal[0]).hex),
-        footerRightText: specIcons.length > 0 ? specIcons.join(' ') : lvl.noBlockers ? 'No Blockers' : 'Classic Pearls',
+        footerRightText:
+          specIcons.length > 0 ? specIcons.join(' ') : lvl.noBlockers ? t('common.noBlockers') : t('common.classicPearls'),
         footerRightClass: specIcons.length > 0 ? 'square-card-specials' : 'square-card-sub',
         rankChip: unlocked
           ? {
@@ -888,7 +940,7 @@ export class MenuSheetsController {
                 ? rankSummary.rank === 1
                   ? '👑 #1'
                   : `🏆 #${rankSummary.rank}`
-                : '🏆 Ranks',
+                : t('common.ranks'),
               tier: rankSummary ? rankSummary.tier : 'browse',
               ariaLabel: rankSummary
                 ? `View ${lvl.name} leaderboard, ranked number ${rankSummary.rank}`
@@ -989,16 +1041,17 @@ export class MenuSheetsController {
     const playerName = this.gallery.getPlayerName();
 
     if (this.dailyLibEyebrowEl) {
-      this.dailyLibEyebrowEl.textContent = `${history.length} DAILY STITCH${history.length === 1 ? '' : 'ES'} SAVED`;
+      const plural = history.length === 1 ? '' : this.gallery.getSettings().language === 'de' || document.documentElement.lang === 'de' ? 'E' : 'ES';
+      this.dailyLibEyebrowEl.textContent = t('daily.eyebrow', { count: history.length, plural });
     }
-    if (this.dailyLibTodayTitle) this.dailyLibTodayTitle.textContent = `Today · ${today.label}`;
+    if (this.dailyLibTodayTitle) this.dailyLibTodayTitle.textContent = t('daily.todayTitle', { date: today.label });
     if (this.dailyLibTodaySub) {
       this.dailyLibTodaySub.textContent = doneToday
-        ? `✦ Completed · ${dailyTheme.name} (6×6)`
-        : `${dailyTheme.name} · 6×6 · ♥ 🌈`;
+        ? t('daily.todayCompleted', { theme: dailyTheme.name })
+        : t('daily.todayOpen', { theme: dailyTheme.name });
     }
     if (this.dailyLibPlayTodayBtn) {
-      this.dailyLibPlayTodayBtn.textContent = doneToday ? 'Replay Today' : 'Play Today';
+      this.dailyLibPlayTodayBtn.textContent = doneToday ? t('daily.replayToday') : t('daily.playToday');
     }
 
     const dailyRanksBtn = document.getElementById('btn-daily-lib-ranks');
@@ -1027,7 +1080,7 @@ export class MenuSheetsController {
         ? todaySummary.rank === 1
           ? '👑 #1'
           : `🏆 #${todaySummary.rank}`
-        : '🏆 Ranks';
+        : t('common.ranks');
     }
 
     if (!this.dailyLibraryGridEl) return;
@@ -1037,8 +1090,8 @@ export class MenuSheetsController {
       this.dailyLibraryGridEl.append(
         createEmptyArchiveCard(
           '✦',
-          'No Daily Stitches Yet',
-          "Complete today's Daily Stitch and your finished embroidery will appear here to admire or replay anytime.",
+          t('daily.emptyTitle'),
+          t('daily.emptyCopy'),
         ),
       );
       return;
@@ -1058,15 +1111,15 @@ export class MenuSheetsController {
         badgeRight: `${theme.shortName} · ${rec.grid}`,
         statusText: '★'.repeat(Math.max(1, rec.bestStars)),
         statusClass: 'gallery-star',
-        title: `Daily #${rec.dateKey}`,
-        scoreLabel: `${rec.bestScore.toLocaleString()} pts`,
+        title: t('daily.cardTitle', { key: rec.dateKey }),
+        scoreLabel: t('common.pts', { score: formatNumber(rec.bestScore) }),
         stitches: rec.stitches,
         themeId: rec.theme,
         completed: true,
         stars: Math.max(1, Math.min(3, rec.bestStars)),
         previewCacheKey: `daily-${rec.dateKey}-${rec.theme}`,
-        footerLeftSub: `${rec.pearls} pearls · Best ${rec.bestMaxStreak}× streak`,
-        footerRightText: 'REPLAY',
+        footerLeftSub: t('daily.cardFooter', { pearls: rec.pearls, streak: rec.bestMaxStreak }),
+        footerRightText: t('daily.replayChip'),
         footerRightClass: 'gallery-play-chip',
         rankChip: summary
           ? {
@@ -1106,14 +1159,15 @@ export class MenuSheetsController {
       this.randomSheet.dataset.viewTheme = String(viewTheme);
     }
     if (this.randomStartBadge) {
-      const styleName = stylePref < 0 ? 'RANDOM STYLE' : (VISUAL_THEMES[stylePref]?.shortName.toUpperCase() ?? 'JEWEL');
-      this.randomStartBadge.textContent = `${styleName} · ${diffDef.name.toUpperCase()} ${diffDef.grid}`;
+      const styleName = stylePref < 0 ? t('random.randomStyle') : (VISUAL_THEMES[stylePref]?.shortName.toUpperCase() ?? 'JEWEL');
+      const diffName = t((['tier.easy', 'tier.medium', 'tier.hard', 'tier.hardcore'] as const)[diffDef.id] ?? 'tier.medium').toUpperCase();
+      this.randomStartBadge.textContent = `${styleName} · ${diffName} ${diffDef.grid}`;
     }
 
     if (this.randomStylePickerEl) {
       this.randomStylePickerEl.innerHTML = '';
       const options = [
-        { id: -1, label: 'Auto', grad: 'conic-gradient(from 0deg, #ff3b8d, #ffd83d, #2ce8a2, #29b6ff, #ff3b8d)' },
+        { id: -1, label: t('common.auto'), grad: 'conic-gradient(from 0deg, #ff3b8d, #ffd83d, #2ce8a2, #29b6ff, #ff3b8d)' },
         ...VISUAL_THEMES.slice(0, 4).map((t) => ({ id: t.id, label: t.shortName, grad: t.swatchGradient })),
       ];
       for (const opt of options) {
@@ -1156,7 +1210,7 @@ export class MenuSheetsController {
 
         const nSpan = document.createElement('span');
         nSpan.className = 'seed-diff-name';
-        nSpan.textContent = tier.name;
+        nSpan.textContent = t((['tier.easy', 'tier.medium', 'tier.hard', 'tier.hardcore'] as const)[tier.id] ?? 'tier.medium');
 
         const gSpan = document.createElement('span');
         gSpan.className = 'seed-diff-grid';
@@ -1179,7 +1233,7 @@ export class MenuSheetsController {
     }
 
     if (this.randomArchiveHeading) {
-      this.randomArchiveHeading.textContent = `COMPLETED RANDOM PATTERNS (${history.length})`;
+      this.randomArchiveHeading.textContent = t('random.archiveHeading', { count: history.length });
     }
     if (!this.randomHistoryGridEl) return;
     this.randomHistoryGridEl.innerHTML = '';
@@ -1188,8 +1242,8 @@ export class MenuSheetsController {
       this.randomHistoryGridEl.append(
         createEmptyArchiveCard(
           '❖',
-          'Your Random Archive',
-          'Pick a style and difficulty above (or type any seed) to play—completed embroideries are saved here.',
+          t('random.emptyTitle'),
+          t('random.emptyCopy'),
         ),
       );
       return;
@@ -1198,20 +1252,21 @@ export class MenuSheetsController {
     for (const rec of history) {
       const theme = VISUAL_THEMES[rec.theme] ?? VISUAL_THEMES[0];
       const tier = SEED_DIFFICULTIES[rec.difficulty] ?? SEED_DIFFICULTIES[1];
+      const diffName = t((['tier.easy', 'tier.medium', 'tier.hard', 'tier.hardcore'] as const)[tier.id] ?? 'tier.medium').toUpperCase();
       const card = createSquareArchiveCard({
-        badgeLeft: tier.name.toUpperCase(),
+        badgeLeft: diffName,
         badgeRight: `${theme.shortName} · ${rec.grid}`,
         statusText: '★'.repeat(Math.max(1, rec.bestStars)),
         statusClass: 'gallery-star',
-        title: `Seed #${rec.seed}`,
-        scoreLabel: `${rec.bestScore.toLocaleString()} pts`,
+        title: t('random.cardTitle', { seed: rec.seed }),
+        scoreLabel: t('common.pts', { score: formatNumber(rec.bestScore) }),
         stitches: rec.stitches,
         themeId: rec.theme,
         completed: true,
         stars: Math.max(1, Math.min(3, rec.bestStars)),
         previewCacheKey: `rand-${rec.seed}-${rec.difficulty}-${rec.theme}`,
-        footerLeftSub: `${rec.pearls} pearls · ${rec.completedAt}`,
-        footerRightText: 'REPLAY',
+        footerLeftSub: `${t('common.pearlsCount', { count: rec.pearls })} · ${rec.completedAt}`,
+        footerRightText: t('daily.replayChip'),
         footerRightClass: 'gallery-play-chip',
         dataset: { randomSeed: String(rec.seed) },
         onClick: () => {
@@ -1232,7 +1287,7 @@ export class MenuSheetsController {
     if (this.customSheet) this.customSheet.dataset.viewTheme = String(prefs.theme);
     if (this.customSizeReadoutEl) this.customSizeReadoutEl.textContent = `${prefs.cols} × ${prefs.rows}`;
     if (this.customStartBadge) {
-      this.customStartBadge.textContent = `${theme.shortName.toUpperCase()} · ${prefs.cols}×${prefs.rows} · ${prefs.colorCount} COLORS`;
+      this.customStartBadge.textContent = `${theme.shortName.toUpperCase()} · ${prefs.cols}×${prefs.rows} · ${t('common.colorsCount', { count: prefs.colorCount }).toUpperCase()}`;
     }
 
     if (this.customStylePickerEl) {
@@ -1311,10 +1366,10 @@ export class MenuSheetsController {
     if (this.customSpecialsPickerEl) {
       this.customSpecialsPickerEl.innerHTML = '';
       const defs: Array<{ key: keyof Pick<CustomModePrefs, 'hearts' | 'rainbows' | 'hidden' | 'locked'>; icon: string; name: string; sub: string }> = [
-        { key: 'hearts', icon: '♥', name: 'Hearts', sub: 'Early bonus pts' },
-        { key: 'rainbows', icon: '🌈', name: 'Rainbows', sub: 'Wild color match' },
-        { key: 'hidden', icon: '?', name: 'Hidden', sub: 'Reveals when active' },
-        { key: 'locked', icon: '🔒', name: 'Locked', sub: 'Clear 4 adjacent' },
+        { key: 'hearts', icon: '♥', name: t('custom.hearts'), sub: t('custom.heartsSub') },
+        { key: 'rainbows', icon: '🌈', name: t('custom.rainbows'), sub: t('custom.rainbowsSub') },
+        { key: 'hidden', icon: '?', name: t('custom.hidden'), sub: t('custom.hiddenSub') },
+        { key: 'locked', icon: '🔒', name: t('custom.locked'), sub: t('custom.lockedSub') },
       ];
       for (const d of defs) {
         const on = prefs[d.key];
@@ -1325,7 +1380,7 @@ export class MenuSheetsController {
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
         btn.innerHTML =
           `<span class="special-toggle-icon" aria-hidden="true">${d.icon}</span>` +
-          `<div><strong>${d.name}</strong><span>${on ? d.sub : 'Off'}</span></div>`;
+          `<div><strong>${d.name}</strong><span>${on ? d.sub : t('common.off')}</span></div>`;
         btn.addEventListener('click', () => {
           this.soundscape.unlock();
           this.soundscape.playUiTap(this.host.getHapticsEnabled());
@@ -1338,7 +1393,7 @@ export class MenuSheetsController {
 
     const customHistory = this.gallery.getCustomHistory();
     if (this.customArchiveHeading) {
-      this.customArchiveHeading.textContent = `COMPLETED CUSTOM PATTERNS (${customHistory.length})`;
+      this.customArchiveHeading.textContent = t('custom.archiveHeading', { count: customHistory.length });
     }
     if (!this.customHistoryGridEl) return;
     this.customHistoryGridEl.innerHTML = '';
@@ -1347,8 +1402,8 @@ export class MenuSheetsController {
       this.customHistoryGridEl.append(
         createEmptyArchiveCard(
           '✦',
-          'Your Custom Collection',
-          'Design your own board above—every custom embroidery you complete will be saved here to admire or replay.',
+          t('custom.emptyTitle'),
+          t('custom.emptyCopy'),
         ),
       );
       return;
@@ -1367,15 +1422,15 @@ export class MenuSheetsController {
         badgeRight: `${recTheme.shortName} · ${rec.colorCount}c${specIcons.length > 0 ? ` · ${specIcons.join('')}` : ''}`,
         statusText: '★'.repeat(Math.max(1, rec.bestStars)),
         statusClass: 'gallery-star',
-        title: `Custom #${rec.seed}`,
-        scoreLabel: `${rec.bestScore.toLocaleString()} pts`,
+        title: t('custom.cardTitle', { seed: rec.seed }),
+        scoreLabel: t('common.pts', { score: formatNumber(rec.bestScore) }),
         stitches: rec.stitches,
         themeId: rec.theme,
         completed: true,
         stars: Math.max(1, Math.min(3, rec.bestStars)),
         previewCacheKey: `cust-${rec.seed}-${rec.cols}x${rec.rows}-${rec.theme}`,
-        footerLeftSub: `${rec.pearls} pearls · ${rec.completedAt}`,
-        footerRightText: 'REPLAY',
+        footerLeftSub: `${t('common.pearlsCount', { count: rec.pearls })} · ${rec.completedAt}`,
+        footerRightText: t('daily.replayChip'),
         footerRightClass: 'gallery-play-chip',
         dataset: { customSeed: String(rec.seed) },
         onClick: () => {

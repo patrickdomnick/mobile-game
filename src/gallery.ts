@@ -1,4 +1,6 @@
 import { formatEventBoardKey, formatEventStorageKey, parseEventBoardKey } from './events';
+import type { LanguagePref } from './i18n';
+import { generateRandomPlayerName, isLegacyPlaceholderName } from './playerName';
 import { CHAPTERS, CURATED_LEVELS, generateRandomSeed, type SeedDifficultyTier } from './wasmBridge';
 
 const GALLERY_STORAGE_KEY = 'pearl-loom-gallery-v2';
@@ -69,6 +71,7 @@ export interface UserSettings {
   hapticsEnabled: boolean;
   timeMode: 'auto' | 'manual';
   manualHour: number;
+  language: LanguagePref;
 }
 
 export interface GalleryProgress {
@@ -88,6 +91,7 @@ export interface GalleryProgress {
   onboardingCompleted: boolean;
   seenSpecials: SeenSpecialKind[];
   playerName: string;
+  nameConfirmed: boolean;
   settings: UserSettings;
 }
 
@@ -96,13 +100,15 @@ export interface CompletionRecordResult {
   isNewBest: boolean;
 }
 
-export function sanitizePlayerName(raw: string): string {
+export function sanitizePlayerName(raw: string, fallback?: string): string {
   const cleaned = raw
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim()
     .slice(0, 16);
-  return cleaned.length > 0 ? cleaned : 'You';
+  if (cleaned.length > 0) return cleaned;
+  const fb = typeof fallback === 'string' ? fallback.trim().slice(0, 16) : '';
+  return fb.length > 0 ? fb : generateRandomPlayerName();
 }
 
 function defaultSettings(): UserSettings {
@@ -110,6 +116,7 @@ function defaultSettings(): UserSettings {
     hapticsEnabled: true,
     timeMode: 'auto',
     manualHour: 12.5,
+    language: 'auto',
   };
 }
 
@@ -143,7 +150,8 @@ function emptyProgress(): GalleryProgress {
     customPrefs: defaultCustomPrefs(),
     onboardingCompleted: false,
     seenSpecials: [],
-    playerName: 'You',
+    playerName: generateRandomPlayerName(),
+    nameConfirmed: false,
     settings: defaultSettings(),
   };
 }
@@ -176,7 +184,15 @@ export class EmbroideryGalleryStore {
   private load(): GalleryProgress {
     try {
       const raw = localStorage.getItem(GALLERY_STORAGE_KEY);
-      if (!raw) return emptyProgress();
+      if (!raw) {
+        const fresh = emptyProgress();
+        try {
+          localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify(fresh));
+        } catch {
+          // Non-fatal in private browsing
+        }
+        return fresh;
+      }
       const parsed = JSON.parse(raw) as Partial<GalleryProgress>;
       const s = parsed.settings ?? defaultSettings();
       const selCamp =
@@ -259,6 +275,18 @@ export class EmbroideryGalleryStore {
         }
       }
 
+      const rawName = typeof parsed.playerName === 'string' ? parsed.playerName : '';
+      const hasCustomName = !isLegacyPlaceholderName(rawName);
+      const resolvedPlayerName = hasCustomName
+        ? sanitizePlayerName(rawName)
+        : generateRandomPlayerName();
+      const nameConfirmed =
+        typeof parsed.nameConfirmed === 'boolean'
+          ? parsed.nameConfirmed
+          : hasExistingProgress || hasCustomName;
+      const langPref: LanguagePref =
+        s.language === 'de' || s.language === 'en' ? s.language : 'auto';
+
       const loaded: GalleryProgress = {
         catalogVersion: CURRENT_CATALOG_VERSION,
         completedCurated,
@@ -275,14 +303,16 @@ export class EmbroideryGalleryStore {
         customPrefs,
         onboardingCompleted,
         seenSpecials,
-        playerName: typeof parsed.playerName === 'string' ? sanitizePlayerName(parsed.playerName) : 'You',
+        playerName: resolvedPlayerName,
+        nameConfirmed,
         settings: {
           hapticsEnabled: typeof s.hapticsEnabled === 'boolean' ? s.hapticsEnabled : true,
           timeMode: s.timeMode === 'manual' ? 'manual' : 'auto',
           manualHour: typeof s.manualHour === 'number' ? ((s.manualHour % 24) + 24) % 24 : 12.5,
+          language: langPref,
         },
       };
-      if (needsCatalogReset || needsV4ToV5Remap) {
+      if (needsCatalogReset || needsV4ToV5Remap || !hasCustomName) {
         try {
           localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify(loaded));
         } catch {
@@ -308,10 +338,29 @@ export class EmbroideryGalleryStore {
   }
 
   setPlayerName(raw: string): string {
-    const clean = sanitizePlayerName(raw);
+    const clean = sanitizePlayerName(raw, this.data.playerName);
     this.data.playerName = clean;
+    this.data.nameConfirmed = true;
     this.save();
     return clean;
+  }
+
+  isNameConfirmed(): boolean {
+    return this.data.nameConfirmed;
+  }
+
+  confirmPlayerName(raw?: string): string {
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      this.data.playerName = sanitizePlayerName(raw, this.data.playerName);
+    }
+    this.data.nameConfirmed = true;
+    this.save();
+    return this.data.playerName;
+  }
+
+  setLanguage(lang: LanguagePref): void {
+    this.data.settings.language = lang;
+    this.save();
   }
 
   isOnboardingCompleted(): boolean {
@@ -875,6 +924,7 @@ export class EmbroideryGalleryStore {
       onboardingCompleted: this.data.onboardingCompleted,
       seenSpecials: [...this.data.seenSpecials],
       playerName: this.data.playerName,
+      nameConfirmed: this.data.nameConfirmed,
       settings: { ...this.data.settings },
     };
   }

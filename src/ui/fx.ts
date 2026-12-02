@@ -1,4 +1,5 @@
 import { projectWorldToScreen } from '../camera';
+import { formatNumber, t } from '../i18n';
 import { VISUAL_THEMES, type SimSnapshot } from '../wasmBridge';
 
 export type FxCalloutVariant =
@@ -106,18 +107,18 @@ export class FxCalloutController {
     // Priority-gated floating callouts (suppress minor +100 text when major milestones fire!)
     let majorCalloutFired = false;
     if (snap.events.heartClearEvents > this.prevHeartClearEvents && snap.lastHeartBonus > 0) {
-      this.spawn(`♥ HEART +${snap.lastHeartBonus}!`, 'heart', 0.5, 0.24, isPlaying);
+      this.spawn(t('fx.heart', { pts: formatNumber(snap.lastHeartBonus) }), 'heart', 0.5, 0.24, isPlaying);
       majorCalloutFired = true;
     }
     if (snap.events.rainbowClearEvents > this.prevRainbowClearEvents) {
-      this.spawn(`🌈 WILD +250!`, 'rainbow', 0.5, 0.28, isPlaying);
+      this.spawn(t('fx.wild'), 'rainbow', 0.5, 0.28, isPlaying);
       majorCalloutFired = true;
     }
     if (snap.events.layerClearEvents > this.prevLayerClearEvents) {
-      this.spawn(`★ RING ${snap.layersComplete}/${snap.totalLayers} +750!`, 'milestone', 0.5, 0.31, isPlaying);
+      this.spawn(t('fx.ring', { done: snap.layersComplete, total: snap.totalLayers }), 'milestone', 0.5, 0.31, isPlaying);
       majorCalloutFired = true;
     } else if (snap.events.colorClearEvents > this.prevColorClearEvents) {
-      this.spawn(`✦ COLOR CLEAR +500!`, 'milestone', 0.5, 0.35, isPlaying);
+      this.spawn(t('fx.colorClear'), 'milestone', 0.5, 0.35, isPlaying);
       majorCalloutFired = true;
     }
 
@@ -125,23 +126,23 @@ export class FxCalloutController {
     if (snap.events.lineClearEvents > this.prevLineClearEvents && snap.phase !== 'complete') {
       const dir = snap.events.lastLineClearDir;
       const colorIdx = snap.events.lastLineClearColor;
-      let label = 'ROW CLEAR!';
+      let label = t('fx.rowClear');
       let slideX = '0px';
       let slideY = '-20px';
       if (dir === 3) {
-        label = '← ROW CLEAR!';
+        label = t('fx.rowClearLeft');
         slideX = '-24px';
         slideY = '-14px';
       } else if (dir === 1) {
-        label = 'ROW CLEAR! →';
+        label = t('fx.rowClearRight');
         slideX = '24px';
         slideY = '-14px';
       } else if (dir === 0) {
-        label = '↑ COLUMN CLEAR!';
+        label = t('fx.colClearUp');
         slideX = '0px';
         slideY = '-30px';
       } else if (dir === 2) {
-        label = '↓ COLUMN CLEAR!';
+        label = t('fx.colClearDown');
         slideX = '0px';
         slideY = '18px';
       }
@@ -167,9 +168,9 @@ export class FxCalloutController {
     }
 
     if (snap.events.hiddenRevealEvents > this.prevHiddenRevealEvents) {
-      this.spawn(`✨ REVEALED!`, 'reveal', 0.5, 0.54, isPlaying);
+      this.spawn(t('fx.revealed'), 'reveal', 0.5, 0.54, isPlaying);
     } else if (snap.events.lockBreakEvents > this.prevLockBreakEvents) {
-      this.spawn(`🔓 UNLOCKED!`, 'unlock', 0.5, 0.58, isPlaying);
+      this.spawn(t('fx.unlocked'), 'unlock', 0.5, 0.58, isPlaying);
     } else if (!majorCalloutFired && snap.events.stitchEvents > this.prevStitchEvents && snap.lastScoreDelta > 0) {
       const proj = projectWorldToScreen(snap.lastEventWorldX, 0.2, snap.lastEventWorldZ, aspect);
       const multLabel = snap.multiplier > 1 ? ` ×${snap.multiplier}!` : '';
@@ -183,25 +184,25 @@ export class FxCalloutController {
     }
 
     if (snap.events.lockedTapEvents > this.prevLockedTapEvents) {
-      this.spawn('🔒 Clear 4 adjacent!', 'blocked', 0.5, 0.64, isPlaying);
+      this.spawn(t('fx.lockedTap'), 'blocked', 0.5, 0.64, isPlaying);
     } else if (snap.events.blockedEvents > this.prevBlockedEvents) {
       const proj =
         snap.lastBlockerIdx >= 0 && snap.tiles[snap.lastBlockerIdx]
           ? snap.tiles[snap.lastBlockerIdx]
           : { screenX: 0.5, screenY: 0.65 };
-      this.spawn('Blocked!', 'blocked', proj.screenX, proj.screenY - 0.03, isPlaying);
+      this.spawn(t('fx.blocked'), 'blocked', proj.screenX, proj.screenY - 0.03, isPlaying);
     }
 
     if (snap.events.hintEvents > this.prevHintEvents) {
       if (snap.hintNeedsUndo) {
-        this.spawn('Pinch! Tap Undo ↶ to backtrack', 'rescue', 0.5, 0.78, isPlaying);
+        this.spawn(t('fx.pinchUndo'), 'rescue', 0.5, 0.78, isPlaying);
       } else if (snap.lastPenaltyDelta > 0) {
-        this.spawn(`-${snap.lastPenaltyDelta} Hint`, 'penalty', 0.5, 0.80, isPlaying);
+        this.spawn(t('fx.hintPenalty', { pts: snap.lastPenaltyDelta }), 'penalty', 0.5, 0.80, isPlaying);
       }
     }
 
     if (snap.events.undoEvents > this.prevUndoEvents) {
-      this.spawn(`-${snap.lastPenaltyDelta || 150} Undo`, 'penalty', 0.26, 0.82, isPlaying);
+      this.spawn(t('fx.undoPenalty', { pts: snap.lastPenaltyDelta || 150 }), 'penalty', 0.26, 0.82, isPlaying);
     }
 
     this.syncBaseline(snap);

@@ -10,6 +10,14 @@ import {
 } from './events';
 import { EmbroideryGalleryStore, formatDateKeyLabel, getTodayDateKey } from './gallery';
 import {
+  applyDomTranslations,
+  formatNumber,
+  getActiveLocale,
+  setLanguagePref,
+  t,
+  type LanguagePref,
+} from './i18n';
+import {
   buildCuratedBoardMeta,
   buildDailyBoardMeta,
   buildEventBoardMeta,
@@ -21,6 +29,7 @@ import {
 } from './leaderboard';
 import { createLeaderboardProvider } from './leaderboardCloudflare';
 import { getLevelTierLabel, loadLevelsCatalog, type RemoteLevelDef } from './levels';
+import { generateRandomPlayerName, isLegacyPlaceholderName } from './playerName';
 import {
   isIosDevice,
   isMacSafari,
@@ -69,12 +78,12 @@ function formatHourClock(hours: number): string {
 
 function describeSolarPhase(hours: number): { icon: string; name: string } {
   const h = ((hours % 24) + 24) % 24;
-  if (h >= 5.5 && h < 8.5) return { icon: '🌅', name: 'Dawn' };
-  if (h >= 8.5 && h < 11.5) return { icon: '☀', name: 'Morning' };
-  if (h >= 11.5 && h < 16.5) return { icon: '☀', name: 'Noon' };
-  if (h >= 16.5 && h < 19.75) return { icon: '🌇', name: 'Golden Hour' };
-  if (h >= 19.75 && h < 21.5) return { icon: '🌆', name: 'Twilight' };
-  return { icon: '☾', name: 'Night' };
+  if (h >= 5.5 && h < 8.5) return { icon: '🌅', name: t('settings.phaseDawn') };
+  if (h >= 8.5 && h < 11.5) return { icon: '☀', name: t('settings.phaseMorning') };
+  if (h >= 11.5 && h < 16.5) return { icon: '☀', name: t('settings.phaseNoon') };
+  if (h >= 16.5 && h < 19.75) return { icon: '🌇', name: t('settings.phaseGolden') };
+  if (h >= 19.75 && h < 21.5) return { icon: '🌆', name: t('settings.phaseTwilight') };
+  return { icon: '☾', name: t('settings.phaseNight') };
 }
 
 async function bootstrap(): Promise<void> {
@@ -129,6 +138,8 @@ async function bootstrap(): Promise<void> {
 
   // Settings & sheet controls
   const closeSettingsBtn = document.getElementById('btn-close-settings');
+  const languageReadoutEl = document.getElementById('settings-language-readout');
+  const langPrefBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-lang-pref]'));
   const solarReadoutEl = document.getElementById('settings-solar-readout');
   const solarAutoBtn = document.getElementById('btn-solar-auto');
   const solarSlider = document.getElementById('input-solar-hour') as HTMLInputElement | null;
@@ -182,10 +193,12 @@ async function bootstrap(): Promise<void> {
   const completeModal = document.getElementById('overlay-complete');
   const completeEyebrowEl = document.getElementById('complete-eyebrow');
   const completeStarsEl = document.getElementById('complete-stars');
+  const completeStarGapEl = document.getElementById('complete-star-gap');
   const completeTitleEl = document.getElementById('complete-title');
   const completeScoreEl = document.getElementById('complete-score');
   const completeStreakEl = document.getElementById('complete-streak');
   const completeCleanEl = document.getElementById('complete-clean');
+  const completeDeltaPillEl = document.getElementById('complete-delta-pill');
   const completeRankEls = {
     card: document.getElementById('complete-rank-card'),
     rankBadge: document.getElementById('complete-rank-badge'),
@@ -196,6 +209,10 @@ async function bootstrap(): Promise<void> {
     expandBtn: document.getElementById('btn-complete-leaderboard') as HTMLButtonElement | null,
   };
   const completeTutorialGuide = document.getElementById('complete-tutorial-guide');
+  const completeNameCard = document.getElementById('complete-name-card');
+  const completeNameForm = document.getElementById('complete-name-form') as HTMLFormElement | null;
+  const completeNameInput = document.getElementById('input-complete-player-name') as HTMLInputElement | null;
+  const completeNameRerollBtn = document.getElementById('btn-complete-name-reroll') as HTMLButtonElement | null;
   const completeBonusLine = document.getElementById('complete-bonus-line');
   const nextLevelBtn = document.getElementById('btn-next-level');
   const replayLevelBtn = document.getElementById('btn-replay-level');
@@ -227,6 +244,8 @@ async function bootstrap(): Promise<void> {
     const soundscape = new ProceduralSoundscape();
     const gallery = new EmbroideryGalleryStore();
     let settings = gallery.getSettings();
+    setLanguagePref(settings.language);
+    applyDomTranslations();
 
     const applyTuningConfig = (cfg: GameConfig): void => {
       sim.setTuning(TUNING_PARAM.LOAD_DELAY, cfg.jiggle.loadDelaySec);
@@ -300,9 +319,11 @@ async function bootstrap(): Promise<void> {
       runStartedAt = lastUserTapAt;
       recordedCompleteKey = '';
       lastCompleteLeaderboardReq = null;
+      lastCompleteOutcome = null;
       lastCompleteLiveSnapshot = null;
       lastCompleteSubmitGen++;
       lastRenderedCompleteRankKey = '';
+      lastPopulatedNameKey = '';
       displayedScore = 0;
       lastPoppedScore = 0;
       syncSeasonalAudioMode();
@@ -310,15 +331,23 @@ async function bootstrap(): Promise<void> {
 
     const leaderboard = createLeaderboardProvider(gameConfig.leaderboard, () => gallery.getPlayerName());
     let lastCompleteLeaderboardReq: { meta: LeaderboardBoardMeta; userRun: LeaderboardUserRun } | null = null;
+    let lastCompleteOutcome: { runScore: number; previousBestScore: number | null; isNewBest: boolean } | null = null;
     let lastCompleteLiveSnapshot: LeaderboardSnapshot | null = null;
     let lastCompleteSubmitGen = 0;
     let lastRenderedCompleteRankKey = '';
+    let lastPopulatedNameKey = '';
 
-    const refreshCompleteSpotlight = (opts?: { syncing?: boolean; offlinePending?: boolean }): void => {
+    const refreshCompleteSpotlight = (opts?: { syncing?: boolean; offlinePending?: boolean; replayKeptBest?: number | null }): void => {
       if (!lastCompleteLeaderboardReq) {
         renderCompleteRankSpotlight(null, completeRankEls);
         return;
       }
+      const keptBest =
+        opts?.replayKeptBest !== undefined
+          ? opts.replayKeptBest
+          : lastCompleteOutcome && !lastCompleteOutcome.isNewBest
+            ? lastCompleteOutcome.previousBestScore
+            : null;
       if (leaderboard.getMode() === 'cloudflare') {
         const snap =
           lastCompleteLiveSnapshot ??
@@ -327,7 +356,7 @@ async function bootstrap(): Promise<void> {
             playerName: gallery.getPlayerName(),
             userRun: lastCompleteLeaderboardReq.userRun,
           });
-        renderCompleteRankSpotlight(snap, completeRankEls, opts);
+        renderCompleteRankSpotlight(snap, completeRankEls, { ...opts, replayKeptBest: keptBest });
         return;
       }
       const lbSnap = leaderboard.getBoardSnapshot({
@@ -335,7 +364,7 @@ async function bootstrap(): Promise<void> {
         playerName: gallery.getPlayerName(),
         userRun: lastCompleteLeaderboardReq.userRun,
       });
-      renderCompleteRankSpotlight(lbSnap, completeRankEls);
+      renderCompleteRankSpotlight(lbSnap, completeRankEls, { replayKeptBest: keptBest });
     };
 
     const leaderboardSheet = new LeaderboardSheetController(leaderboard, gallery, soundscape, {
@@ -456,16 +485,35 @@ async function bootstrap(): Promise<void> {
     const updateSolarUi = (hours: number): void => {
       const clock = formatHourClock(hours);
       const phase = describeSolarPhase(hours);
-      const modeTag = settings.timeMode === 'auto' ? 'Auto' : 'Manual';
-      if (solarReadoutEl) solarReadoutEl.textContent = `${modeTag} · ${clock} (${phase.name})`;
+      if (solarReadoutEl) {
+        solarReadoutEl.textContent =
+          settings.timeMode === 'auto'
+            ? t('settings.solarAutoReadout', { time: clock, phase: phase.name })
+            : t('settings.solarManualReadout', { time: clock, phase: phase.name });
+      }
       if (solarAutoBtn) {
         const isAuto = settings.timeMode === 'auto';
         solarAutoBtn.classList.toggle('is-on', isAuto);
         solarAutoBtn.setAttribute('aria-pressed', isAuto ? 'true' : 'false');
-        solarAutoBtn.textContent = isAuto ? 'Auto' : 'Manual';
+        solarAutoBtn.textContent = isAuto ? t('common.auto') : getActiveLocale() === 'de' ? 'Manuell' : 'Manual';
       }
       if (solarSlider && document.activeElement !== solarSlider) {
         solarSlider.value = String(Math.round(hours * 4) / 4);
+      }
+    };
+
+    const updateLanguageUi = (): void => {
+      const pref = settings.language;
+      const active = getActiveLocale();
+      const detectedLabel = active === 'de' ? t('settings.languageDe') : t('settings.languageEn');
+      if (languageReadoutEl) {
+        languageReadoutEl.textContent =
+          pref === 'auto' ? t('settings.languageAutoReadout', { detected: detectedLabel }) : detectedLabel;
+      }
+      for (const btn of langPrefBtns) {
+        const isAct = btn.dataset.langPref === pref;
+        btn.classList.toggle('is-active', isAct);
+        btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
       }
     };
 
@@ -491,12 +539,12 @@ async function bootstrap(): Promise<void> {
       if (settingsSoundBtn) {
         settingsSoundBtn.classList.toggle('is-on', !muted);
         settingsSoundBtn.setAttribute('aria-pressed', muted ? 'false' : 'true');
-        settingsSoundBtn.textContent = muted ? 'Off' : 'On';
+        settingsSoundBtn.textContent = muted ? t('common.off') : t('common.on');
       }
       if (settingsHapticsBtn) {
         settingsHapticsBtn.classList.toggle('is-on', settings.hapticsEnabled);
         settingsHapticsBtn.setAttribute('aria-pressed', settings.hapticsEnabled ? 'true' : 'false');
-        settingsHapticsBtn.textContent = settings.hapticsEnabled ? 'On' : 'Off';
+        settingsHapticsBtn.textContent = settings.hapticsEnabled ? t('common.on') : t('common.off');
       }
     };
 
@@ -522,23 +570,25 @@ async function bootstrap(): Promise<void> {
       const standalone = isStandalonePwa();
       if (settingsInstallStatus) {
         settingsInstallStatus.textContent = standalone
-          ? 'Running as installed full-screen app ✦'
+          ? t('settings.installInstalled')
           : installCtrl.canTriggerNativeInstall()
-            ? 'Install Pearl Loom as a full-screen app on this device'
+            ? t('settings.installNative')
             : isIosDevice()
-              ? 'In Safari: tap ••• → Share → Add to Home Screen'
+              ? t('settings.installIos')
               : isMacSafari()
-                ? 'In Safari: click File → Add to Dock'
-                : 'Install full-screen from your browser menu';
+                ? t('settings.installMac')
+                : t('settings.installGeneric');
       }
       if (settingsInstallBtn) {
         if (standalone) {
-          settingsInstallBtn.textContent = 'Installed';
+          settingsInstallBtn.textContent = t('settings.installBtnInstalled');
           settingsInstallBtn.disabled = true;
           settingsInstallBtn.classList.add('is-on');
         } else {
           settingsInstallBtn.disabled = false;
-          settingsInstallBtn.textContent = installCtrl.canTriggerNativeInstall() ? 'Install' : 'How';
+          settingsInstallBtn.textContent = installCtrl.canTriggerNativeInstall()
+            ? t('settings.installBtnInstall')
+            : t('settings.installBtnHow');
           settingsInstallBtn.classList.add('is-on');
         }
       }
@@ -571,29 +621,35 @@ async function bootstrap(): Promise<void> {
       if (settingsSyncPill) {
         settingsSyncPill.classList.remove('is-mock', 'is-online', 'is-offline');
         if (conn.mode === 'mock') {
-          settingsSyncPill.textContent = 'Preview';
+          settingsSyncPill.textContent = t('settings.syncPillMock');
           settingsSyncPill.classList.add('is-mock');
         } else if (conn.status === 'online') {
-          settingsSyncPill.textContent = conn.linkedDevices > 1 ? `Synced (${conn.linkedDevices})` : 'Live';
+          settingsSyncPill.textContent =
+            conn.linkedDevices > 1 ? `${t('settings.syncPillLive')} (${conn.linkedDevices})` : t('settings.syncPillLive');
           settingsSyncPill.classList.add('is-online');
         } else {
-          settingsSyncPill.textContent = conn.pendingOutbox > 0 ? `Offline (${conn.pendingOutbox})` : 'Offline';
+          settingsSyncPill.textContent =
+            conn.pendingOutbox > 0
+              ? `${t('settings.syncPillOffline')} (${conn.pendingOutbox})`
+              : t('settings.syncPillOffline');
           settingsSyncPill.classList.add('is-offline');
         }
       }
       if (settingsSyncStatus) {
+        const pending = conn.pendingOutbox > 0 ? t('settings.syncPending', { count: conn.pendingOutbox }) : '';
         if (conn.mode === 'mock') {
-          settingsSyncStatus.textContent = `Playing as ${playerName} · Local Preview Mode`;
+          settingsSyncStatus.textContent = t('settings.syncStatusMock', { name: playerName });
         } else if (conn.status === 'online') {
-          settingsSyncStatus.textContent =
-            conn.linkedDevices > 1
-              ? `${playerName} · Linked across ${conn.linkedDevices} devices`
-              : `${playerName} · Anonymous Cloud Profile (tap Generate Code to link another device)`;
+          const plural = conn.linkedDevices === 1 ? '' : getActiveLocale() === 'de' ? 'en' : 's';
+          settingsSyncStatus.textContent = t('settings.syncStatusOnline', {
+            name: playerName,
+            devices: conn.linkedDevices,
+            plural,
+          });
+        } else if (conn.status === 'degraded') {
+          settingsSyncStatus.textContent = t('settings.syncStatusDegraded', { name: playerName, pending });
         } else {
-          settingsSyncStatus.textContent =
-            conn.pendingOutbox > 0
-              ? `${playerName} · Offline (${conn.pendingOutbox} score queued to sync)`
-              : `${playerName} · Offline (plays locally, syncs automatically)`;
+          settingsSyncStatus.textContent = t('settings.syncStatusOffline', { name: playerName, pending });
         }
       }
     };
@@ -640,7 +696,7 @@ async function bootstrap(): Promise<void> {
       loadCatalogLevelById(0);
       sim.startIntroUnravel();
       if (introCaptionEl) {
-        introCaptionEl.textContent = 'Watch the embroidery unravel into your first puzzle…';
+        introCaptionEl.textContent = t('intro.caption');
       }
       setScreen('intro');
       updateHud(sim.readState(getAspect()));
@@ -661,11 +717,13 @@ async function bootstrap(): Promise<void> {
 
     const openSettings = (): void => {
       soundscape.unlock();
+      updateLanguageUi();
       updateSolarUi(getEffectiveHours());
       updateAudioUi();
       updateInstallUi();
       updateSyncUi();
       setSyncFeedback(null);
+      setFeedbackStatus(null);
       sheets.closeAll();
       sheets.settingsSheet?.classList.remove('hidden');
       syncUpdateBanner();
@@ -743,7 +801,7 @@ async function bootstrap(): Promise<void> {
                     snap.stars,
                     snap.maxStreak,
                   )
-                : { previousBestScore: null }
+                : { previousBestScore: null, isNewBest: false }
               : gallery.recordCompletion(snap.mode, snap.levelIndex, snap.score, snap.stars, snap.maxStreak, {
                   seed: snap.seed,
                   theme: snap.themeIndex,
@@ -819,6 +877,11 @@ async function bootstrap(): Promise<void> {
           } else {
             lastCompleteLeaderboardReq = null;
           }
+          lastCompleteOutcome = {
+            runScore: snap.score,
+            previousBestScore: completionRes.previousBestScore,
+            isNewBest: completionRes.isNewBest,
+          };
           lastCompleteLiveSnapshot = null;
           lastRenderedCompleteRankKey = '';
 
@@ -826,29 +889,38 @@ async function bootstrap(): Promise<void> {
             const submitGen = ++lastCompleteSubmitGen;
             const durationMs = Math.max(3000, Math.round(performance.now() - runStartedAt));
             const submitReq = lastCompleteLeaderboardReq;
-            void leaderboard
-              .submitRun(
-                {
+            const shouldSubmit = completionRes.isNewBest;
+            const lbPromise = shouldSubmit
+              ? leaderboard.submitRun(
+                  {
+                    meta: submitReq.meta,
+                    playerName: gallery.getPlayerName(),
+                    userRun: submitReq.userRun,
+                  },
+                  durationMs,
+                )
+              : leaderboard.fetchBoardSnapshot({
                   meta: submitReq.meta,
                   playerName: gallery.getPlayerName(),
                   userRun: submitReq.userRun,
-                },
-                durationMs,
-              )
-              .then((liveSnap) => {
-                if (submitGen !== lastCompleteSubmitGen) return;
-                if (liveSnap) {
-                  lastCompleteLiveSnapshot = liveSnap;
-                  refreshCompleteSpotlight();
-                } else {
-                  const conn = leaderboard.getConnectionState();
-                  refreshCompleteSpotlight({
-                    offlinePending: conn.status !== 'online' || conn.pendingOutbox > 0,
-                  });
-                }
-                updateSyncUi();
-                sheets.refreshAll();
-              });
+                });
+            void lbPromise.then((liveSnap) => {
+              if (submitGen !== lastCompleteSubmitGen) return;
+              if (liveSnap && liveSnap.source !== 'offline') {
+                lastCompleteLiveSnapshot = liveSnap;
+                refreshCompleteSpotlight({
+                  replayKeptBest: shouldSubmit ? null : completionRes.previousBestScore,
+                });
+              } else {
+                const conn = leaderboard.getConnectionState();
+                refreshCompleteSpotlight({
+                  offlinePending: shouldSubmit && (conn.status !== 'online' || conn.pendingOutbox > 0),
+                  replayKeptBest: shouldSubmit ? null : completionRes.previousBestScore,
+                });
+              }
+              updateSyncUi();
+              sheets.refreshAll();
+            });
           }
 
           if (coach.isTutorialActive() && snap.mode === 'curated' && snap.levelIndex === 0) {
@@ -889,7 +961,7 @@ async function bootstrap(): Promise<void> {
             ? snap.score
             : displayedScore + Math.ceil(diff * stepRatio);
       }
-      if (scoreEl) scoreEl.textContent = displayedScore.toLocaleString();
+      if (scoreEl) scoreEl.textContent = formatNumber(displayedScore);
       if (multEl) {
         multEl.textContent = `×${snap.multiplier}`;
         multEl.classList.toggle('is-hot', snap.multiplier >= 2);
@@ -898,14 +970,14 @@ async function bootstrap(): Promise<void> {
       const pal = getThemePalette(snap.themeIndex);
       const isDone = snap.activeColors.length === 0 && snap.phase === 'complete';
       const swatchKey = isDone
-        ? `DONE:${snap.themeIndex}`
-        : `${snap.themeIndex}|R:${isRush ? 1 : 0}|${snap.activeColors.map((c, i) => `${c}:${snap.activeRemain[i]}`).join('|')}|N:${snap.nextQueuedColor}`;
+        ? `DONE:${snap.themeIndex}:${getActiveLocale()}`
+        : `${snap.themeIndex}|${getActiveLocale()}|R:${isRush ? 1 : 0}|${snap.activeColors.map((c, i) => `${c}:${snap.activeRemain[i]}`).join('|')}|N:${snap.nextQueuedColor}`;
 
       if (swatchListEl && swatchKey !== lastSwatchKey) {
         lastSwatchKey = swatchKey;
         swatchListEl.innerHTML = '';
         if (swatchCaptionEl) {
-          swatchCaptionEl.textContent = isDone ? '✦ DONE' : isRush ? 'FINISH' : 'STITCH';
+          swatchCaptionEl.textContent = isDone ? t('hud.done') : isRush ? t('hud.finish') : t('hud.stitch');
         }
         if (!isDone) {
           for (let i = 0; i < snap.activeColors.length; i++) {
@@ -955,30 +1027,94 @@ async function bootstrap(): Promise<void> {
         completeModal.classList.toggle('hidden', !showComplete);
         if (showComplete) {
           displayedScore = snap.score;
-          if (scoreEl) scoreEl.textContent = displayedScore.toLocaleString();
+          if (scoreEl) scoreEl.textContent = formatNumber(displayedScore);
           const starsCount = Math.max(1, Math.min(3, snap.stars));
           if (completeStarsEl) {
             completeStarsEl.textContent = '★'.repeat(starsCount) + '☆'.repeat(3 - starsCount);
           }
+          if (completeStarGapEl) {
+            if (starsCount < 3) {
+              const trayLimit = Math.floor(snap.totalPearls / 6);
+              const missedParts: string[] = [];
+              if (snap.trayUses > trayLimit) {
+                missedParts.push(
+                  trayLimit <= 0
+                    ? t('complete.starGapTrayZero', { used: snap.trayUses })
+                    : t('complete.starGapTray', { limit: trayLimit, used: snap.trayUses }),
+                );
+              }
+              if (snap.undoUsed > 0) missedParts.push(t('complete.starGapNoUndo'));
+              if (snap.hintsUsed > 0) missedParts.push(t('complete.starGapNoHints'));
+              if (missedParts.length > 0) {
+                completeStarGapEl.textContent = `${t('complete.starGapPrefix')} ${missedParts.join(' · ')}`;
+                completeStarGapEl.classList.remove('hidden');
+              } else {
+                completeStarGapEl.classList.add('hidden');
+              }
+            } else {
+              completeStarGapEl.classList.add('hidden');
+            }
+          }
           if (completeTitleEl) completeTitleEl.textContent = snap.levelName;
-          if (completeScoreEl) completeScoreEl.textContent = snap.score.toLocaleString();
+          if (completeScoreEl) completeScoreEl.textContent = formatNumber(snap.score);
           if (completeStreakEl) completeStreakEl.textContent = `${snap.maxStreak}×`;
           const directPct =
             snap.totalPearls > 0 ? Math.min(100, Math.round((snap.directCount / snap.totalPearls) * 100)) : 100;
           if (completeCleanEl) completeCleanEl.textContent = `${directPct}%`;
 
+          if (completeDeltaPillEl) {
+            const prevBest = lastCompleteOutcome?.previousBestScore ?? null;
+            if (prevBest !== null && prevBest > 0) {
+              const diff = snap.score - prevBest;
+              completeDeltaPillEl.classList.remove('hidden', 'is-better', 'is-worse', 'is-tied');
+              if (diff > 0) {
+                completeDeltaPillEl.textContent = t('complete.deltaBetter', {
+                  diff: formatNumber(diff),
+                  prev: formatNumber(prevBest),
+                });
+                completeDeltaPillEl.classList.add('is-better');
+              } else if (diff < 0) {
+                completeDeltaPillEl.textContent = t('complete.deltaWorse', {
+                  diff: formatNumber(Math.abs(diff)),
+                  prev: formatNumber(prevBest),
+                });
+                completeDeltaPillEl.classList.add('is-worse');
+              } else {
+                completeDeltaPillEl.textContent = t('complete.deltaTied', {
+                  prev: formatNumber(prevBest),
+                });
+                completeDeltaPillEl.classList.add('is-tied');
+              }
+            } else {
+              completeDeltaPillEl.classList.add('hidden');
+            }
+          }
+
+          const needsNameConfirm = !gallery.isNameConfirmed();
+          if (completeNameCard) {
+            completeNameCard.classList.toggle('hidden', !needsNameConfirm);
+            if (needsNameConfirm && completeNameInput && lastPopulatedNameKey !== recordedCompleteKey) {
+              lastPopulatedNameKey = recordedCompleteKey;
+              completeNameInput.value = gallery.getPlayerName();
+            }
+          }
+
           const isTutorialComplete = coach.isTutorialActive() && snap.mode === 'curated' && snap.levelIndex === 0;
           completeTutorialGuide?.classList.toggle('hidden', !isTutorialComplete);
           completeMenuBtn?.classList.remove('hidden');
 
-          const rankRenderKey = `${recordedCompleteKey}:${isTutorialComplete ? 'tut' : 'std'}:${gallery.getPlayerName()}`;
+          const rankRenderKey = `${recordedCompleteKey}:${isTutorialComplete ? 'tut' : 'std'}:${gallery.getPlayerName()}:${getActiveLocale()}`;
           if (rankRenderKey !== lastRenderedCompleteRankKey) {
             lastRenderedCompleteRankKey = rankRenderKey;
             if (isTutorialComplete || !lastCompleteLeaderboardReq) {
               renderCompleteRankSpotlight(null, completeRankEls);
             } else {
+              const shouldSubmit = Boolean(lastCompleteOutcome?.isNewBest);
               const awaitingLive = leaderboard.getMode() === 'cloudflare' && !lastCompleteLiveSnapshot;
-              refreshCompleteSpotlight(awaitingLive ? { syncing: true } : undefined);
+              refreshCompleteSpotlight({
+                syncing: awaitingLive,
+                replayKeptBest: shouldSubmit ? null : lastCompleteOutcome?.previousBestScore ?? null,
+              });
             }
           }
 
@@ -1003,43 +1139,48 @@ async function bootstrap(): Promise<void> {
 
           if (completeEyebrowEl) {
             completeEyebrowEl.textContent = isTutorialComplete
-              ? 'FIRST EMBROIDERY COMPLETE!'
+              ? t('complete.eyebrowFirst')
               : activeEv && activeEventContext
-                ? `${activeEv.name.toUpperCase()} · DAY ${activeEventContext.day} COMPLETE`
+                ? t('complete.eyebrowEvent', { name: activeEv.name.toUpperCase(), day: activeEventContext.day })
                 : finishedCampaign
-                  ? `${curCh?.name.toUpperCase() ?? 'CAMPAIGN'} MASTERED!`
+                  ? t('complete.eyebrowMastered', { name: curCh?.name.toUpperCase() ?? 'CAMPAIGN' })
                   : snap.mode === 'curated' && posInCamp >= 0
-                    ? `${curCh?.shortName.toUpperCase() ?? 'CAMPAIGN'} · LEVEL ${posInCamp + 1} COMPLETE`
+                    ? t('complete.eyebrowLevel', {
+                        name: curCh?.shortName.toUpperCase() ?? 'CAMPAIGN',
+                        num: posInCamp + 1,
+                      })
                     : snap.mode === 'custom'
-                      ? 'CUSTOM PATTERN COMPLETE'
-                      : 'PATTERN COMPLETE';
+                      ? t('complete.eyebrowCustom')
+                      : t('complete.eyebrowDefault');
           }
           if (nextLevelBtn) {
             nextLevelBtn.textContent = isTutorialComplete
-              ? 'Continue to Level 2'
+              ? t('complete.nextContinueL2')
               : activeEv && activeEventContext
                 ? nextEvDay
-                  ? `Next · Day ${nextEvDay}`
-                  : 'Advent Calendar'
+                  ? t('complete.nextDay', { day: nextEvDay })
+                  : t('complete.adventCalendar')
                 : nextInCampLvl
-                  ? `Next · ${nextInCampLvl.grid}`
+                  ? t('complete.nextGrid', { grid: nextInCampLvl.grid })
                   : nextCamp
-                    ? `Explore ${nextCamp.shortName} →`
+                    ? t('complete.exploreWorld', { name: nextCamp.shortName })
                     : snap.mode === 'custom'
-                      ? 'New Custom'
-                      : 'New Pattern';
+                      ? t('complete.newCustom')
+                      : t('complete.newPattern');
           }
           if (completeBonusLine) {
             const badges: string[] = [];
             if (activeEv && activeEventContext) {
-              badges.push(`Day ${activeEventContext.day} of ${activeEv.levels.length}`);
+              badges.push(t('complete.dayOfTotal', { day: activeEventContext.day, total: activeEv.levels.length }));
             } else if (snap.mode !== 'curated' && snap.seed > 0) {
               badges.push(`Seed #${snap.seed}`);
             }
-            if (nextInCampLvl && !isTutorialComplete) badges.push(`Unlocked #${posInCamp + 2} ${nextInCampLvl.name}`);
-            if (snap.trayUses === 0) badges.push('No Tray +1,500');
-            if (snap.undoUsed === 0 && snap.hintsUsed === 0) badges.push('No Hints +750');
-            completeBonusLine.textContent = badges.length > 0 ? badges.join(' · ') : 'Saved to your collection.';
+            if (nextInCampLvl && !isTutorialComplete) {
+              badges.push(t('complete.unlockedNext', { num: posInCamp + 2, name: nextInCampLvl.name }));
+            }
+            if (snap.trayUses === 0) badges.push(t('complete.noTrayBonus'));
+            if (snap.undoUsed === 0 && snap.hintsUsed === 0) badges.push(t('complete.noHintsBonus'));
+            completeBonusLine.textContent = badges.length > 0 ? badges.join(' · ') : t('complete.savedDefault');
           }
         }
       }
@@ -1341,13 +1482,68 @@ async function bootstrap(): Promise<void> {
       sheets.renderGalleryUi();
       setScreen('menu');
     });
+    const resetSafariViewportScroll = (): void => {
+      window.scrollTo(0, 0);
+    };
+
+    const confirmPendingCompleteName = (): void => {
+      if (gallery.isNameConfirmed()) return;
+      const candidate = completeNameInput?.value ?? gallery.getPlayerName();
+      const confirmed = gallery.confirmPlayerName(candidate);
+      completeNameCard?.classList.add('hidden');
+      void leaderboard.syncDisplayName(confirmed);
+      updateSyncUi();
+      leaderboardSheet.rerender();
+      refreshCompleteSpotlight();
+      sheets.refreshAll();
+    };
+
+    completeNameInput?.addEventListener('blur', resetSafariViewportScroll);
+    completeNameRerollBtn?.addEventListener('click', () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      if (completeNameInput) {
+        completeNameInput.value = generateRandomPlayerName();
+      }
+    });
+    completeNameForm?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      confirmPendingCompleteName();
+    });
+
     completeMenuBtn?.addEventListener('click', () => {
       soundscape.unlock();
       soundscape.playUiTap(settings.hapticsEnabled);
+      confirmPendingCompleteName();
       coach.setTutorialActive(false);
       sheets.closeAll();
       setScreen('menu');
     });
+
+    // Settings Language switcher (Auto / English / Deutsch)
+    for (const btn of langPrefBtns) {
+      btn.addEventListener('click', () => {
+        soundscape.unlock();
+        soundscape.playUiTap(settings.hapticsEnabled);
+        const raw = btn.dataset.langPref;
+        const pref: LanguagePref = raw === 'de' || raw === 'en' ? raw : 'auto';
+        gallery.setLanguage(pref);
+        settings = gallery.getSettings();
+        setLanguagePref(pref);
+        applyDomTranslations();
+        updateLanguageUi();
+        updateSolarUi(getEffectiveHours());
+        updateAudioUi();
+        updateInstallUi();
+        updateSyncUi();
+        sheets.refreshAll();
+        leaderboardSheet.rerender();
+        refreshCompleteSpotlight();
+        updateHud(sim.readState(getAspect()));
+      });
+    }
 
     // Settings Lighting & Audio controls
     solarAutoBtn?.addEventListener('click', () => {
@@ -1396,8 +1592,13 @@ async function bootstrap(): Promise<void> {
     };
     const handleReset = () => {
       soundscape.unlock();
+      if (sim.readState(getAspect()).phase === 'complete') {
+        confirmPendingCompleteName();
+      }
       lastUserTapAt = performance.now();
       recordedCompleteKey = '';
+      lastCompleteOutcome = null;
+      lastPopulatedNameKey = '';
       displayedScore = 0;
       lastPoppedScore = 0;
       sim.reset();
@@ -1415,6 +1616,7 @@ async function bootstrap(): Promise<void> {
     const handleNextPattern = () => {
       soundscape.unlock();
       soundscape.playUiTap(settings.hapticsEnabled);
+      confirmPendingCompleteName();
       const snap = sim.readState(getAspect());
       if (snap.mode === 'event' && activeEventContext) {
         const ev = sheets.findSeasonalEvent(activeEventContext.eventId);
@@ -1483,9 +1685,6 @@ async function bootstrap(): Promise<void> {
     nextLevelBtn?.addEventListener('click', handleNextPattern);
 
     // Settings: Player Name & Cross-Device Sync Code (Safari-native, zero email redirect!)
-    const resetSafariViewportScroll = (): void => {
-      window.scrollTo(0, 0);
-    };
     settingsNameInput?.addEventListener('blur', resetSafariViewportScroll);
     syncCodeInput?.addEventListener('blur', resetSafariViewportScroll);
     customSeedInput?.addEventListener('blur', resetSafariViewportScroll);
@@ -1500,7 +1699,7 @@ async function bootstrap(): Promise<void> {
       leaderboardSheet.rerender();
       refreshCompleteSpotlight();
       sheets.refreshAll();
-      setSyncFeedback(`Saved name as "${clean}".`, false);
+      setSyncFeedback(t('settings.syncNameSaved', { name: clean }), false);
     });
 
     let lastFullSyncAt = 0;
@@ -1535,8 +1734,8 @@ async function bootstrap(): Promise<void> {
         return { ok: false, added: 0, upgraded: 0, totalCloud: 0 };
       }
 
-      if (res.displayName && res.displayName !== 'You' && gallery.getPlayerName() === 'You') {
-        gallery.setPlayerName(res.displayName);
+      if (res.displayName && !isLegacyPlaceholderName(res.displayName) && !gallery.isNameConfirmed()) {
+        gallery.confirmPlayerName(res.displayName);
       }
       const merged = gallery.mergeCloudScores(res.remoteScores);
       sheets.refreshAll();
@@ -1554,21 +1753,29 @@ async function bootstrap(): Promise<void> {
       soundscape.unlock();
       soundscape.playUiTap(settings.hapticsEnabled);
       if (syncNowBtn) syncNowBtn.disabled = true;
-      setSyncFeedback('Syncing scores across devices…', false);
+      setSyncFeedback(t('settings.syncingMsg'), false);
       leaderboard.resetCircuitBreaker();
       const res = await syncLeaderboardBackground(true);
       if (syncNowBtn) syncNowBtn.disabled = false;
       if (res.ok) {
         const parts: string[] = [];
-        if (res.added > 0) parts.push(`${res.added} added from cloud`);
-        if (res.upgraded > 0) parts.push(`${res.upgraded} higher score${res.upgraded === 1 ? '' : 's'} merged`);
+        if (res.added > 0) parts.push(t('settings.syncAdded', { count: res.added }));
+        if (res.upgraded > 0) {
+          parts.push(
+            res.upgraded === 1
+              ? t('settings.syncUpgradedOne')
+              : t('settings.syncUpgradedMany', { count: res.upgraded }),
+          );
+        }
         const suffix = parts.length > 0 ? ` (${parts.join(', ')})` : '';
         setSyncFeedback(
-          `Synced! ${res.totalCloud} level${res.totalCloud === 1 ? '' : 's'} up to date${suffix}.`,
+          res.totalCloud === 1
+            ? t('settings.syncSuccessOne', { suffix })
+            : t('settings.syncSuccessMany', { count: res.totalCloud, suffix }),
           false,
         );
       } else {
-        setSyncFeedback('Offline or server unreachable — scores stay saved on this device.', true);
+        setSyncFeedback(t('settings.syncOfflineError'), true);
       }
       updateSyncUi();
     });
@@ -1577,7 +1784,7 @@ async function bootstrap(): Promise<void> {
       soundscape.unlock();
       soundscape.playUiTap(settings.hapticsEnabled);
       if (syncGenCodeBtn) syncGenCodeBtn.disabled = true;
-      setSyncFeedback('Syncing your scores & generating 15-minute code…', false);
+      setSyncFeedback(t('settings.syncGenerating'), false);
       leaderboard.resetCircuitBreaker();
       // Ensure this device's full progress is uploaded before the other device links!
       await syncLeaderboardBackground(true);
@@ -1586,9 +1793,9 @@ async function bootstrap(): Promise<void> {
       if (res && syncCodeBox && syncCodeValue) {
         syncCodeValue.textContent = res.code;
         syncCodeBox.classList.remove('hidden');
-        setSyncFeedback('Enter this code on your other device within 15 minutes.', false);
+        setSyncFeedback(t('settings.syncGenerated'), false);
       } else {
-        setSyncFeedback('Offline or server unreachable — try again when connected.', true);
+        setSyncFeedback(t('settings.syncNeedInternet'), true);
       }
       updateSyncUi();
     });
@@ -1600,9 +1807,9 @@ async function bootstrap(): Promise<void> {
       if (!code) return;
       try {
         await navigator.clipboard?.writeText(code);
-        setSyncFeedback(`Copied ${code} to clipboard!`, false);
+        setSyncFeedback(t('settings.syncCopied', { code }), false);
       } catch {
-        setSyncFeedback(`Code: ${code} (copy manually).`, false);
+        setSyncFeedback(t('settings.syncCopyManual', { code }), false);
       }
     });
 
@@ -1612,15 +1819,15 @@ async function bootstrap(): Promise<void> {
       soundscape.playUiTap(settings.hapticsEnabled);
       const rawCode = syncCodeInput?.value.trim() ?? '';
       if (!rawCode) {
-        setSyncFeedback('Enter a sync code from your other device.', true);
+        setSyncFeedback(t('settings.syncEnterCode'), true);
         return;
       }
-      setSyncFeedback('Linking device & merging highest scores + levels…', false);
+      setSyncFeedback(t('settings.syncLinking'), false);
       const localScores: LocalScoreMergeItem[] = gallery.exportSyncableScores();
       const res = await leaderboard.linkWithSyncCode(rawCode, localScores);
       if (res.ok) {
         if (res.displayName) {
-          gallery.setPlayerName(res.displayName);
+          gallery.confirmPlayerName(res.displayName);
         }
         const merged = gallery.mergeCloudScores(res.remoteScores ?? []);
         if (syncCodeInput) syncCodeInput.value = '';
@@ -1628,17 +1835,21 @@ async function bootstrap(): Promise<void> {
         const added = merged.addedCurated + merged.addedDaily + merged.addedEvent;
         const upgraded = merged.upgradedCurated + merged.upgradedDaily + merged.upgradedEvent;
         const extras: string[] = [];
-        if (added > 0) extras.push(`+${added} level${added === 1 ? '' : 's'} added`);
-        if (upgraded > 0) extras.push(`${upgraded} higher score${upgraded === 1 ? '' : 's'}`);
+        if (added > 0) extras.push(t('settings.syncLinkedAdded', { count: added }));
+        if (upgraded > 0) extras.push(t('settings.syncLinkedUpgraded', { count: upgraded }));
         const detail = extras.length > 0 ? ` (${extras.join(', ')})` : '';
         setSyncFeedback(
-          `Linked! Playing as ${res.displayName ?? gallery.getPlayerName()} across ${res.linkedDevices ?? 2} devices${detail}.`,
+          t('settings.syncLinked', {
+            name: res.displayName ?? gallery.getPlayerName(),
+            devices: res.linkedDevices ?? 2,
+            detail,
+          }),
           false,
         );
         sheets.refreshAll();
         refreshCompleteSpotlight();
       } else {
-        setSyncFeedback(res.error ?? 'Could not link device.', true);
+        setSyncFeedback(res.error ?? t('settings.syncLinkError'), true);
       }
       updateSyncUi();
     });
@@ -1648,7 +1859,7 @@ async function bootstrap(): Promise<void> {
       soundscape.playUiTap(settings.hapticsEnabled);
       leaderboard.unlinkDevice();
       syncCodeBox?.classList.add('hidden');
-      setSyncFeedback('Device unlinked. Future scores will use a fresh profile.', false);
+      setSyncFeedback(t('settings.syncUnlinked'), false);
       updateSyncUi();
       sheets.refreshAll();
     });
@@ -1691,16 +1902,16 @@ async function bootstrap(): Promise<void> {
       soundscape.playUiTap(settings.hapticsEnabled);
       const message = (feedbackMessageInput?.value ?? '').trim();
       if (message.length < 5) {
-        setFeedbackStatus('Please write at least 5 characters before sending.', true);
+        setFeedbackStatus(t('settings.feedbackTooShort'), true);
         return;
       }
       if (leaderboard.getMode() !== 'cloudflare') {
-        setFeedbackStatus('Feedback requires live server mode (unavailable in local preview).', true);
+        setFeedbackStatus(t('settings.feedbackPreviewOnly'), true);
         return;
       }
 
       if (feedbackSubmitBtn) feedbackSubmitBtn.disabled = true;
-      setFeedbackStatus('Sending report…', false);
+      setFeedbackStatus(t('settings.feedbackSending'), false);
 
       const snapNow = sim.readState(getAspect());
       const includeDiag = Boolean(feedbackDiagCheckbox?.checked ?? true);
@@ -1740,15 +1951,15 @@ async function bootstrap(): Promise<void> {
       if (res.ok) {
         if (feedbackMessageInput) feedbackMessageInput.value = '';
         updateFeedbackCharCount();
-        setFeedbackStatus('Thanks! Your report was saved and will sync to our issue tracker.', false);
+        setFeedbackStatus(t('settings.feedbackSent'), false);
       } else if (res.error === 'rate_limited') {
-        setFeedbackStatus('Please wait 60 seconds before sending another report.', true);
+        setFeedbackStatus(t('settings.feedbackCooldown'), true);
       } else if (res.error === 'daily_limit_reached') {
-        setFeedbackStatus('Daily report limit reached — please try again tomorrow.', true);
+        setFeedbackStatus(t('settings.feedbackDailyCap'), true);
       } else if (res.error === 'offline') {
-        setFeedbackStatus('Offline or server unreachable — please try again when connected.', true);
+        setFeedbackStatus(t('settings.feedbackOffline'), true);
       } else {
-        setFeedbackStatus('Could not send report right now. Please try again later.', true);
+        setFeedbackStatus(t('settings.feedbackFailed'), true);
       }
     });
 

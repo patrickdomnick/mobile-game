@@ -1,4 +1,5 @@
 import type { EmbroideryGalleryStore, SeenSpecialKind } from '../gallery';
+import { t, type TranslationKey } from '../i18n';
 import type { SimSnapshot } from '../wasmBridge';
 
 export interface CoachTooltipContent {
@@ -10,31 +11,14 @@ export interface CoachTooltipContent {
   specialKind?: SeenSpecialKind;
 }
 
-const SPECIAL_ENCOUNTER_TIPS: Record<SeenSpecialKind, Omit<CoachTooltipContent, 'key' | 'anchor'>> = {
-  heart: {
-    icon: '♥',
-    title: 'Heart Pearl',
-    text: 'Stitch this sculpted heart early for up to +500 bonus points!',
-    specialKind: 'heart',
-  },
-  rainbow: {
-    icon: '🌈',
-    title: 'Rainbow Pearl',
-    text: 'Wild pearl—matches any active color! One matching pearl stays as a spare.',
-    specialKind: 'rainbow',
-  },
-  hidden: {
-    icon: '?',
-    title: 'Hidden Pearl',
-    text: 'Starts obsidian-dark—its true color reveals the moment its color can be stitched.',
-    specialKind: 'hidden',
-  },
-  locked: {
-    icon: '🔒',
-    title: 'Locked Pearl',
-    text: 'Sealed on each touching side—clear the adjacent pearls to unlock it.',
-    specialKind: 'locked',
-  },
+const SPECIAL_ENCOUNTER_KEYS: Record<
+  SeenSpecialKind,
+  { icon: string; titleKey: TranslationKey; textKey: TranslationKey }
+> = {
+  heart: { icon: '♥', titleKey: 'special.heartTitle', textKey: 'special.heartTip' },
+  rainbow: { icon: '🌈', titleKey: 'special.rainbowTitle', textKey: 'special.rainbowTip' },
+  hidden: { icon: '?', titleKey: 'special.hiddenTitle', textKey: 'special.hiddenTip' },
+  locked: { icon: '🔒', titleKey: 'special.lockedTitle', textKey: 'special.lockedTip' },
 };
 
 export interface CoachTooltipDom {
@@ -131,8 +115,8 @@ export class CoachTooltipController {
         tip = {
           key: 'tut:0',
           icon: '✦',
-          title: 'Match the active colors',
-          text: 'Tap pearls on the board that match the glowing colors at top-left.',
+          title: t('coach.tut0Title'),
+          text: t('coach.tut0Text'),
           anchor: 'top',
         };
       } else if (snap.stitchedCount < 6) {
@@ -140,8 +124,8 @@ export class CoachTooltipController {
         tip = {
           key: 'tut:1',
           icon: '↗',
-          title: 'Follow each arrow & tray',
-          text: 'Pearls slide in their arrow direction. Other colors wait safely in the 5-slot tray.',
+          title: t('coach.tut1Title'),
+          text: t('coach.tut1Text'),
           anchor: 'top',
         };
       } else {
@@ -149,8 +133,8 @@ export class CoachTooltipController {
         tip = {
           key: 'tut:2',
           icon: '↶',
-          title: 'Undo, Hint & Restart',
-          text: 'Use the controls below anytime to step back, see the smartest move, or restart.',
+          title: t('coach.tut2Title'),
+          text: t('coach.tut2Text'),
           anchor: 'bottom',
         };
       }
@@ -169,14 +153,14 @@ export class CoachTooltipController {
       if (this.gallery.hasSeenSpecial(kind)) continue;
       const present = snap.tiles.some((t) => t.alive && t.special === kind);
       if (present) {
-        const spec = SPECIAL_ENCOUNTER_TIPS[kind];
+        const spec = SPECIAL_ENCOUNTER_KEYS[kind];
         const key = `special:${kind}`;
         if (!this.dismissedKeys.has(key)) {
           this.show({
             key,
             icon: spec.icon,
-            title: spec.title,
-            text: spec.text,
+            title: t(spec.titleKey),
+            text: t(spec.textKey),
             anchor: 'top',
             specialKind: kind,
           });

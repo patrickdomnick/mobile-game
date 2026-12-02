@@ -1,10 +1,16 @@
+import { getActiveLocale, t } from './i18n';
 import type { RemoteLevelDef } from './levels';
 
 const CLOCK_STORAGE_KEY = 'pearl-loom-server-clock-v1';
 
-const MONTH_SHORT_NAMES = [
+const MONTH_SHORT_NAMES_EN = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+] as const;
+
+const MONTH_SHORT_NAMES_DE = [
+  'Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez',
 ] as const;
 
 export interface SeasonalEventDef {
@@ -186,8 +192,10 @@ export function parseEventBoardKey(
 }
 
 export function formatEventUnlockLabel(ev: Pick<SeasonalEventDef, 'activeMonth'>, day: number): string {
-  const monthName = MONTH_SHORT_NAMES[(Math.max(1, Math.min(12, ev.activeMonth)) - 1)] ?? 'Dec';
-  return `Unlocks ${monthName} ${day}`;
+  const idx = Math.max(1, Math.min(12, ev.activeMonth)) - 1;
+  const monthNames = getActiveLocale() === 'de' ? MONTH_SHORT_NAMES_DE : MONTH_SHORT_NAMES_EN;
+  const monthName = monthNames[idx] ?? 'Dec';
+  return t('events.unlocksOn', { month: monthName, day });
 }
 
 /**
@@ -213,17 +221,17 @@ export function formatRemainingHoursMinutes(remainingMs: number): string {
 }
 
 export function getSeasonalEventTierLabel(day: number, lvl: { noBlockers?: boolean; boardShape?: number; difficulty: number; maxHearts?: number; maxRainbows?: number; maxHidden?: number; maxLocked?: number }): string {
-  if (day === 2 && (lvl.maxHearts ?? 0) > 0) return '♥ Intro';
-  if (day === 9 && (lvl.maxRainbows ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '🌈 Intro';
-  if (day === 13 && (lvl.maxHidden ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '? Intro';
-  if (day === 17 && (lvl.maxLocked ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '🔒 Intro';
-  if (day === 24) return '🎄 Finale';
-  if (lvl.noBlockers || lvl.difficulty <= 0) return 'Warm-Up';
-  if (lvl.boardShape && lvl.boardShape > 0) return 'Festive Shape';
-  if (lvl.difficulty <= 2) return 'Easy';
-  if (lvl.difficulty <= 4) return 'Medium';
-  if (lvl.difficulty <= 6) return 'Challenging';
-  if (lvl.difficulty <= 8) return 'Hard';
-  if (lvl.difficulty <= 10) return 'Expert';
-  return 'Masterpiece';
+  if (day === 2 && (lvl.maxHearts ?? 0) > 0) return t('tier.heartIntro');
+  if (day === 9 && (lvl.maxRainbows ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return t('tier.rainbowIntro');
+  if (day === 13 && (lvl.maxHidden ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return t('tier.hiddenIntro');
+  if (day === 17 && (lvl.maxLocked ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return t('tier.lockedIntro');
+  if (day === 24) return t('tier.finale');
+  if (lvl.noBlockers || lvl.difficulty <= 0) return t('tier.warmUp');
+  if (lvl.boardShape && lvl.boardShape > 0) return t('tier.funShape');
+  if (lvl.difficulty <= 2) return t('tier.easy');
+  if (lvl.difficulty <= 4) return t('tier.medium');
+  if (lvl.difficulty <= 6) return t('tier.challenging');
+  if (lvl.difficulty <= 8) return t('tier.hard');
+  if (lvl.difficulty <= 10) return t('tier.expert');
+  return t('tier.masterpiece');
 }

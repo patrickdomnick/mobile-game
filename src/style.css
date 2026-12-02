@@ -958,6 +958,8 @@ html.is-standalone #app {
 }
 
 .toggle-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
   min-width: 64px;
   min-height: 36px;
   padding: 6px 14px;
@@ -4012,6 +4014,90 @@ html.is-standalone #app {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+/* Language Switcher, Replay Delta, 3-Star Gap & First-Clear Name Prompt */
+.lang-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.lang-presets .preset-chip.is-active {
+  background: var(--primary-grad);
+  color: var(--primary-ink);
+  border-color: transparent;
+  box-shadow: 0 4px 12px rgba(245, 140, 30, 0.35);
+}
+
+.complete-star-gap {
+  margin: 0 auto 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(255, 208, 38, 0.12);
+  border: 1px solid rgba(255, 208, 38, 0.3);
+}
+
+.complete-delta-pill {
+  margin: 6px auto 2px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.complete-delta-pill.is-better {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+
+.complete-delta-pill.is-worse {
+  color: var(--ink-muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--hud-border);
+}
+
+.complete-delta-pill.is-tied {
+  color: #fde68a;
+  background: rgba(255, 208, 38, 0.12);
+  border: 1px solid rgba(255, 208, 38, 0.3);
+}
+
+.complete-name-card {
+  margin: 8px 0 6px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--hud-border);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.complete-name-label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.complete-reroll-btn {
+  flex-shrink: 0;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0 9px;
+  font-size: 16px;
+  line-height: 1;
 }
 
 /* Desktop & Tablet Centered Framing (prevents 1,400px card stretch on iPad / PC monitors!) */

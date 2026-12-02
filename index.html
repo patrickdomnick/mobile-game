@@ -45,14 +45,14 @@
       <!-- =============================================================== -->
       <section id="overlay-intro" class="intro-overlay hidden" role="dialog" aria-label="Welcome to Pearl Loom">
         <div class="intro-top-bar">
-          <button id="btn-intro-skip" class="pill pill-btn intro-skip-btn" type="button">
+          <button id="btn-intro-skip" class="pill pill-btn intro-skip-btn" type="button" data-i18n="intro.skip">
             Skip ›
           </button>
         </div>
         <div class="intro-title-stage">
-          <p class="start-eyebrow">PEARL EMBROIDERY PUZZLE</p>
+          <p class="start-eyebrow" data-i18n="intro.eyebrow">PEARL EMBROIDERY PUZZLE</p>
           <h1 class="intro-title">Pearl Loom</h1>
-          <p id="intro-caption" class="intro-caption">Watch the embroidery unravel into your first puzzle…</p>
+          <p id="intro-caption" class="intro-caption" data-i18n="intro.caption">Watch the embroidery unravel into your first puzzle…</p>
         </div>
       </section>
 
@@ -71,7 +71,7 @@
           <strong id="tooltip-title" class="coach-tooltip-title">Match the active colors</strong>
           <p id="tooltip-text" class="coach-tooltip-text">Tap pearls matching the colors shown at top-left.</p>
         </div>
-        <button id="btn-tooltip-dismiss" class="coach-tooltip-btn" type="button" aria-label="Dismiss tip">
+        <button id="btn-tooltip-dismiss" class="coach-tooltip-btn" type="button" aria-label="Dismiss tip" data-i18n="common.gotIt">
           Got it
         </button>
       </aside>
@@ -88,10 +88,10 @@
       >
         <span class="update-banner-icon" aria-hidden="true">✦</span>
         <div class="update-banner-copy">
-          <strong>New version ready</strong>
-          <span>Tap to load the latest polish</span>
+          <strong data-i18n="update.title">New version ready</strong>
+          <span data-i18n="update.sub">Tap to load the latest polish</span>
         </div>
-        <button id="btn-apply-update" class="update-banner-btn" type="button">Update</button>
+        <button id="btn-apply-update" class="update-banner-btn" type="button" data-i18n="update.cta">Update</button>
         <button id="btn-dismiss-update" class="update-banner-close" type="button" aria-label="Dismiss update notice">
           ✕
         </button>
@@ -108,7 +108,7 @@
         </div>
 
         <div class="start-hero">
-          <p class="start-eyebrow">PEARL EMBROIDERY PUZZLE</p>
+          <p class="start-eyebrow" data-i18n="menu.eyebrow">PEARL EMBROIDERY PUZZLE</p>
           <h1 class="start-title">Pearl Loom</h1>
           <div id="menu-chapter-pill" class="chapter-badge-pill">
             <span id="menu-chapter-label">4 CAMPAIGNS · 0/52 MASTERED</span>
@@ -134,12 +134,12 @@
           <div class="mode-btn-grid">
             <button id="btn-mode-daily" class="mode-btn mode-btn-gold mode-btn-compact" type="button">
               <span id="menu-daily-badge" class="mode-btn-badge">TODAY · DAILY</span>
-              <span class="mode-btn-main">Daily Stitch</span>
+              <span class="mode-btn-main" data-i18n="menu.dailyTitle">Daily Stitch</span>
               <span id="menu-daily-meta" class="mode-btn-sub">Fresh daily pattern</span>
             </button>
             <button id="btn-mode-daily-library" class="mode-btn mode-btn-surface mode-btn-compact" type="button">
-              <span class="mode-btn-badge">ARCHIVE</span>
-              <span class="mode-btn-main">Daily Library</span>
+              <span class="mode-btn-badge" data-i18n="menu.dailyLibraryBadge">ARCHIVE</span>
+              <span class="mode-btn-main" data-i18n="menu.dailyLibraryTitle">Daily Library</span>
               <span id="menu-daily-lib-meta" class="mode-btn-sub">0 completed</span>
             </button>
           </div>
@@ -147,13 +147,13 @@
           <!-- Row 3: Random Studio (Left) + Custom Builder (Right) -->
           <div class="mode-btn-grid">
             <button id="btn-mode-random" class="mode-btn mode-btn-prism mode-btn-compact" type="button">
-              <span class="mode-btn-badge">SEEDED STUDIO</span>
-              <span class="mode-btn-main">Random</span>
+              <span class="mode-btn-badge" data-i18n="menu.randomBadge">SEEDED STUDIO</span>
+              <span class="mode-btn-main" data-i18n="menu.randomTitle">Random</span>
               <span id="menu-random-meta" class="mode-btn-sub">Style, seed &amp; history</span>
             </button>
             <button id="btn-mode-custom" class="mode-btn mode-btn-teal mode-btn-compact" type="button">
-              <span class="mode-btn-badge">SANDBOX</span>
-              <span class="mode-btn-main">Custom</span>
+              <span class="mode-btn-badge" data-i18n="menu.customBadge">SANDBOX</span>
+              <span class="mode-btn-main" data-i18n="menu.customTitle">Custom</span>
               <span id="menu-custom-meta" class="mode-btn-sub">5×5–8×8 · Your rules</span>
             </button>
           </div>
@@ -201,10 +201,10 @@
 
         <div class="hud-subrow">
           <div id="hud-active-swatches" class="pill swatch-pill" aria-label="Active Stitch Colors">
-            <span id="swatch-caption" class="swatch-caption">STITCH</span>
+            <span id="swatch-caption" class="swatch-caption" data-i18n="hud.stitch">STITCH</span>
             <div id="swatch-list" class="swatch-list"></div>
             <span id="swatch-next-wrap" class="swatch-next-wrap hidden" title="Next color">
-              <span class="next-label">NEXT</span>
+              <span class="next-label" data-i18n="hud.next">NEXT</span>
               <span id="swatch-next-dot" class="swatch-dot swatch-dot-sm"></span>
             </span>
           </div>
@@ -212,7 +212,7 @@
             <span id="hud-score" class="score-value">0</span>
             <span id="hud-mult" class="mult-badge">×1</span>
             <span class="hud-capsule-sep" aria-hidden="true"></span>
-            <span class="ring-label">RING</span>
+            <span class="ring-label" data-i18n="hud.ring">RING</span>
             <span id="hud-layers" class="pill-value">0/3</span>
           </div>
         </div>
@@ -221,15 +221,15 @@
       <footer id="hud-bottom" class="hud-bottom hidden" aria-label="Controls">
         <button id="btn-undo" class="pill pill-btn control-btn control-undo" type="button" aria-label="Undo last move (-150 pts)" disabled>
           <span class="btn-icon" aria-hidden="true">↶</span>
-          <span>Undo</span>
+          <span data-i18n="hud.undo">Undo</span>
         </button>
         <button id="btn-hint" class="pill pill-btn control-btn control-hint" type="button" aria-label="Show hint (-250 pts)">
           <span class="btn-icon" aria-hidden="true">✦</span>
-          <span>Hint</span>
+          <span data-i18n="hud.hint">Hint</span>
         </button>
         <button id="btn-reset" class="pill pill-btn control-btn control-reset" type="button" aria-label="Restart pattern">
           <span class="btn-icon" aria-hidden="true">↻</span>
-          <span>Restart</span>
+          <span data-i18n="hud.restart">Restart</span>
         </button>
       </footer>
 
@@ -239,21 +239,35 @@
       <section id="overlay-settings" class="sheet-panel hidden" role="dialog" aria-label="Settings">
         <div class="sheet-header">
           <div>
-            <p class="modal-eyebrow">PREFERENCES</p>
-            <h2 class="sheet-title">Settings</h2>
+            <p class="modal-eyebrow" data-i18n="settings.eyebrow">PREFERENCES</p>
+            <h2 class="sheet-title" data-i18n="settings.title">Settings</h2>
           </div>
           <button id="btn-close-settings" class="pill pill-btn icon-pill" type="button" aria-label="Close Settings">
             ✕
           </button>
         </div>
 
+        <div id="settings-language-card" class="settings-card">
+          <div class="settings-card-head">
+            <div>
+              <h3 class="settings-heading" data-i18n="settings.languageTitle">Language / Sprache</h3>
+              <p id="settings-language-readout" class="settings-sub">Auto · English</p>
+            </div>
+          </div>
+          <div class="lang-presets" role="radiogroup" aria-label="Language / Sprache">
+            <button class="preset-chip is-active" type="button" data-lang-pref="auto" role="radio" aria-checked="true" data-i18n="common.auto">Auto</button>
+            <button class="preset-chip" type="button" data-lang-pref="en" role="radio" aria-checked="false" data-i18n="settings.languageEn">English</button>
+            <button class="preset-chip" type="button" data-lang-pref="de" role="radio" aria-checked="false" data-i18n="settings.languageDe">Deutsch</button>
+          </div>
+        </div>
+
         <div class="settings-card">
           <div class="settings-card-head">
             <div>
-              <h3 class="settings-heading">Day &amp; Night Lighting</h3>
+              <h3 class="settings-heading" data-i18n="settings.solarTitle">Day &amp; Night Lighting</h3>
               <p id="settings-solar-readout" class="settings-sub">Auto · 12:30 (Noon)</p>
             </div>
-            <button id="btn-solar-auto" class="toggle-chip is-on" type="button" aria-pressed="true">
+            <button id="btn-solar-auto" class="toggle-chip is-on" type="button" aria-pressed="true" data-i18n="common.auto">
               Auto
             </button>
           </div>
@@ -274,18 +288,18 @@
           </div>
 
           <div class="solar-presets" role="group" aria-label="Lighting Presets">
-            <button class="preset-chip" type="button" data-solar-preset="6.5">Dawn</button>
-            <button class="preset-chip" type="button" data-solar-preset="12.5">Noon</button>
-            <button class="preset-chip" type="button" data-solar-preset="18.25">Sunset</button>
-            <button class="preset-chip" type="button" data-solar-preset="23.0">Night</button>
+            <button class="preset-chip" type="button" data-solar-preset="6.5" data-i18n="settings.dawn">Dawn</button>
+            <button class="preset-chip" type="button" data-solar-preset="12.5" data-i18n="settings.noon">Noon</button>
+            <button class="preset-chip" type="button" data-solar-preset="18.25" data-i18n="settings.sunset">Sunset</button>
+            <button class="preset-chip" type="button" data-solar-preset="23.0" data-i18n="settings.night">Night</button>
           </div>
         </div>
 
         <div class="settings-card settings-toggle-list">
           <div class="settings-toggle-row">
             <div>
-              <h3 class="settings-heading">Sound &amp; Chimes</h3>
-              <p class="settings-sub">Gentle chimes &amp; ambient harp</p>
+              <h3 class="settings-heading" data-i18n="settings.soundTitle">Sound &amp; Chimes</h3>
+              <p class="settings-sub" data-i18n="settings.soundSub">Gentle chimes &amp; ambient harp</p>
             </div>
             <button id="btn-settings-sound" class="toggle-chip is-on" type="button" aria-pressed="true">
               On
@@ -293,11 +307,11 @@
           </div>
           <div class="settings-toggle-row">
             <div>
-              <h3 class="settings-heading">Touch Feedback</h3>
-              <p class="settings-sub">Light tap feel (needs System Haptics On)</p>
+              <h3 class="settings-heading" data-i18n="settings.hapticsTitle">Touch Feedback</h3>
+              <p class="settings-sub" data-i18n="settings.hapticsSub">Light tap feel (needs System Haptics On)</p>
             </div>
             <div class="haptic-controls-inline">
-              <label id="btn-test-haptic" class="haptic-test-btn" for="ios-haptic-switch">Test</label>
+              <label id="btn-test-haptic" class="haptic-test-btn" for="ios-haptic-switch" data-i18n="settings.test">Test</label>
               <button id="btn-settings-haptics" class="toggle-chip is-on" type="button" aria-pressed="true">
                 On
               </button>
@@ -308,7 +322,7 @@
         <div id="settings-install-card" class="settings-card">
           <div class="settings-toggle-row">
             <div>
-              <h3 class="settings-heading">Install on Home Screen</h3>
+              <h3 class="settings-heading" data-i18n="settings.installTitle">Install on Home Screen</h3>
               <p id="settings-install-status" class="settings-sub">Play full-screen like a native iPhone app</p>
             </div>
             <button id="btn-settings-install" class="toggle-chip is-on" type="button">
@@ -320,10 +334,10 @@
         <div class="settings-card">
           <div class="settings-toggle-row">
             <div>
-              <h3 class="settings-heading">Intro &amp; Guided Tutorial</h3>
-              <p class="settings-sub">Watch the opening animation &amp; replay Level 1 tips</p>
+              <h3 class="settings-heading" data-i18n="settings.tutorialTitle">Intro &amp; Guided Tutorial</h3>
+              <p class="settings-sub" data-i18n="settings.tutorialSub">Watch the opening animation &amp; replay Level 1 tips</p>
             </div>
-            <button id="btn-replay-tutorial" class="toggle-chip" type="button">
+            <button id="btn-replay-tutorial" class="toggle-chip" type="button" data-i18n="settings.tutorialBtn">
               Replay
             </button>
           </div>
@@ -333,8 +347,8 @@
         <div id="settings-sync-card" class="settings-card settings-sync-card">
           <div class="settings-toggle-row">
             <div>
-              <h3 class="settings-heading">Player &amp; Cross-Device Sync</h3>
-              <p id="settings-sync-status" class="settings-sub">Playing as You · Local Preview Mode</p>
+              <h3 class="settings-heading" data-i18n="settings.syncTitle">Player &amp; Cross-Device Sync</h3>
+              <p id="settings-sync-status" class="settings-sub">Playing locally</p>
             </div>
             <span id="settings-sync-pill" class="sync-status-pill is-mock">Preview</span>
           </div>
@@ -348,20 +362,21 @@
               autocomplete="nickname"
               spellcheck="false"
               placeholder="Player name…"
+              data-i18n-placeholder="settings.syncNamePlaceholder"
               aria-label="Player Name"
             />
-            <button id="btn-settings-name-save" class="seed-play-btn sync-small-btn" type="submit">Save</button>
+            <button id="btn-settings-name-save" class="seed-play-btn sync-small-btn" type="submit" data-i18n="common.save">Save</button>
           </form>
 
           <div id="settings-sync-live-controls" class="sync-live-controls hidden">
             <div class="sync-action-row">
-              <button id="btn-sync-now" class="toggle-chip sync-action-btn" type="button">
+              <button id="btn-sync-now" class="toggle-chip sync-action-btn" type="button" data-i18n="settings.syncNow">
                 Sync Now
               </button>
-              <button id="btn-sync-gen-code" class="toggle-chip is-on sync-action-btn" type="button">
+              <button id="btn-sync-gen-code" class="toggle-chip is-on sync-action-btn" type="button" data-i18n="settings.syncGenCode">
                 Generate Sync Code
               </button>
-              <button id="btn-sync-unlink" class="toggle-chip sync-action-btn hidden" type="button">
+              <button id="btn-sync-unlink" class="toggle-chip sync-action-btn hidden" type="button" data-i18n="settings.syncUnlink">
                 Unlink Device
               </button>
             </div>
@@ -369,9 +384,9 @@
             <div id="sync-code-box" class="sync-code-box hidden" aria-live="polite">
               <div class="sync-code-main">
                 <strong id="sync-code-value" class="sync-code-value">PL-0000-00</strong>
-                <span id="sync-code-expiry" class="settings-sub">Valid 15 min · Single use</span>
+                <span id="sync-code-expiry" class="settings-sub" data-i18n="settings.syncCodeExpiry">Valid 15 min · Single use</span>
               </div>
-              <button id="btn-sync-copy-code" class="seed-play-btn sync-small-btn" type="button">Copy</button>
+              <button id="btn-sync-copy-code" class="seed-play-btn sync-small-btn" type="button" data-i18n="common.copy">Copy</button>
             </div>
 
             <form id="sync-link-form" class="sync-inline-form" aria-label="Link Another Device">
@@ -384,9 +399,10 @@
                 autocapitalize="characters"
                 spellcheck="false"
                 placeholder="Enter code (PL-XXXX-XX)"
+                data-i18n-placeholder="settings.syncCodePlaceholder"
                 aria-label="Cross-Device Sync Code"
               />
-              <button id="btn-sync-link-submit" class="seed-play-btn sync-small-btn" type="submit">Link</button>
+              <button id="btn-sync-link-submit" class="seed-play-btn sync-small-btn" type="submit" data-i18n="common.link">Link</button>
             </form>
             <p id="sync-feedback-msg" class="sync-feedback-msg hidden" role="status"></p>
           </div>
@@ -395,19 +411,19 @@
         <!-- In-Game Feedback & Bug Report (saved to D1, synced daily to GitHub Issues) -->
         <div id="settings-feedback-card" class="settings-card settings-feedback-card">
           <div>
-            <h3 class="settings-heading">Feedback &amp; Bug Report</h3>
-            <p class="settings-sub">Sent directly to our tracker · Synced daily</p>
+            <h3 class="settings-heading" data-i18n="settings.feedbackTitle">Feedback &amp; Bug Report</h3>
+            <p class="settings-sub" data-i18n="settings.feedbackSub">Sent directly to our tracker · Synced daily</p>
           </div>
 
           <form id="settings-feedback-form" class="feedback-form" aria-label="Send Feedback or Bug Report">
             <div class="feedback-category-row" role="group" aria-label="Report Type">
-              <button class="preset-chip is-active" type="button" data-feedback-category="bug" aria-pressed="true">
+              <button class="preset-chip is-active" type="button" data-feedback-category="bug" aria-pressed="true" data-i18n="settings.feedbackCatBug">
                 🐞 Bug
               </button>
-              <button class="preset-chip" type="button" data-feedback-category="feedback" aria-pressed="false">
+              <button class="preset-chip" type="button" data-feedback-category="feedback" aria-pressed="false" data-i18n="settings.feedbackCatFeedback">
                 💬 Feedback
               </button>
-              <button class="preset-chip" type="button" data-feedback-category="idea" aria-pressed="false">
+              <button class="preset-chip" type="button" data-feedback-category="idea" aria-pressed="false" data-i18n="settings.feedbackCatIdea">
                 💡 Idea
               </button>
             </div>
@@ -418,17 +434,18 @@
               maxlength="1000"
               rows="3"
               placeholder="Describe a bug, share feedback, or suggest an idea…"
+              data-i18n-placeholder="settings.feedbackPlaceholder"
               aria-label="Feedback or bug description"
             ></textarea>
 
             <label class="feedback-diag-label">
               <input id="input-feedback-diag" type="checkbox" checked />
-              <span>Include app version &amp; device diagnostics</span>
+              <span data-i18n="settings.feedbackDiag">Include app version &amp; device diagnostics</span>
             </label>
 
             <div class="feedback-footer-row">
               <span id="feedback-char-count" class="settings-sub">0 / 1000</span>
-              <button id="btn-feedback-submit" class="seed-play-btn sync-small-btn" type="submit">Send</button>
+              <button id="btn-feedback-submit" class="seed-play-btn sync-small-btn" type="submit" data-i18n="common.send">Send</button>
             </div>
 
             <p id="feedback-status-msg" class="sync-feedback-msg hidden" role="status"></p>
@@ -436,50 +453,50 @@
         </div>
 
         <!-- Spacious Individual Special Pearls Guide -->
-        <div class="settings-section-label">SPECIAL PEARLS GUIDE</div>
+        <div class="settings-section-label" data-i18n="settings.specialGuideHeading">SPECIAL PEARLS GUIDE</div>
         <div class="special-guide-list" aria-label="Special Pearls Guide">
           <article class="special-guide-card">
             <div class="special-guide-badge special-badge-heart" aria-hidden="true">♥</div>
             <div class="special-guide-copy">
-              <h3 class="settings-heading">Heart Pearl</h3>
-              <p class="settings-sub">Sculpted bonus pearl. Stitch it early in the level to earn up to +500 extra points.</p>
+              <h3 class="settings-heading" data-i18n="special.heartTitle">Heart Pearl</h3>
+              <p class="settings-sub" data-i18n="special.heartGuide">Sculpted bonus pearl. Stitch it early in the level to earn up to +500 extra points.</p>
             </div>
           </article>
 
           <article class="special-guide-card">
             <div class="special-guide-badge special-badge-rainbow" aria-hidden="true">🌈</div>
             <div class="special-guide-copy">
-              <h3 class="settings-heading">Rainbow Pearl</h3>
-              <p class="settings-sub">Wild pearl that fills any active color. One matching pearl stays as a bonus spare.</p>
+              <h3 class="settings-heading" data-i18n="special.rainbowTitle">Rainbow Pearl</h3>
+              <p class="settings-sub" data-i18n="special.rainbowGuide">Wild pearl that fills any active color. One matching pearl stays as a bonus spare.</p>
             </div>
           </article>
 
           <article class="special-guide-card">
             <div class="special-guide-badge special-badge-hidden" aria-hidden="true">?</div>
             <div class="special-guide-copy">
-              <h3 class="settings-heading">Hidden Pearl</h3>
-              <p class="settings-sub">Starts dark obsidian. Its true color reveals the moment its color becomes active to stitch.</p>
+              <h3 class="settings-heading" data-i18n="special.hiddenTitle">Hidden Pearl</h3>
+              <p class="settings-sub" data-i18n="special.hiddenGuide">Starts dark obsidian. Its true color reveals the moment its color becomes active to stitch.</p>
             </div>
           </article>
 
           <article class="special-guide-card">
             <div class="special-guide-badge special-badge-locked" aria-hidden="true">🔒</div>
             <div class="special-guide-copy">
-              <h3 class="settings-heading">Locked Pearl</h3>
-              <p class="settings-sub">Sealed by metallic edge clasps on each touching side. Clear all adjacent pearls to unlock it.</p>
+              <h3 class="settings-heading" data-i18n="special.lockedTitle">Locked Pearl</h3>
+              <p class="settings-sub" data-i18n="special.lockedGuide">Sealed by metallic edge clasps on each touching side. Clear all adjacent pearls to unlock it.</p>
             </div>
           </article>
         </div>
 
         <!-- Advanced Archive: Seasonal Events (always accessible off-season with all 24 days open!) -->
-        <div class="settings-section-label">ADVANCED</div>
+        <div class="settings-section-label" data-i18n="settings.advancedHeading">ADVANCED</div>
         <div id="settings-events-card" class="settings-card">
           <div class="settings-toggle-row">
             <div>
-              <h3 class="settings-heading">🎄 Seasonal Events</h3>
+              <h3 class="settings-heading" data-i18n="settings.eventsTitle">🎄 Seasonal Events</h3>
               <p id="settings-events-sub" class="settings-sub">Winter Advent (24 Levels) · All unlocked off-season</p>
             </div>
-            <button id="btn-settings-events" class="toggle-chip is-on" type="button">
+            <button id="btn-settings-events" class="toggle-chip is-on" type="button" data-i18n="common.open">
               Open
             </button>
           </div>
@@ -499,7 +516,7 @@
         <div class="sheet-header">
           <div>
             <p id="gallery-eyebrow" class="modal-eyebrow">4 CAMPAIGNS · 200 LEVELS</p>
-            <h2 class="sheet-title">Level Select</h2>
+            <h2 class="sheet-title" data-i18n="gallery.title">Level Select</h2>
           </div>
           <button id="btn-close-gallery" class="pill pill-btn icon-pill" type="button" aria-label="Close Level Select">
             ✕
@@ -536,7 +553,7 @@
         aria-label="Scroll to top"
       >
         <span aria-hidden="true">↑</span>
-        <span>Top</span>
+        <span data-i18n="gallery.top">Top</span>
       </button>
 
       <!-- =============================================================== -->
@@ -588,7 +605,7 @@
         <div class="sheet-header">
           <div>
             <p id="daily-lib-eyebrow" class="modal-eyebrow">DAILY STITCH ARCHIVE</p>
-            <h2 class="sheet-title">Daily Library</h2>
+            <h2 class="sheet-title" data-i18n="daily.title">Daily Library</h2>
           </div>
           <button id="btn-close-daily-library" class="pill pill-btn icon-pill" type="button" aria-label="Close Daily Library">
             ✕
@@ -602,10 +619,10 @@
               <p class="settings-sub" id="daily-lib-today-sub">Fresh 6×6 pattern · Hearts &amp; Rainbow</p>
             </div>
             <div class="daily-lib-hero-actions">
-              <button id="btn-daily-lib-ranks" class="card-rank-btn is-browse daily-hero-rank-btn" type="button" aria-label="View Today's Daily Leaderboard">
+              <button id="btn-daily-lib-ranks" class="card-rank-btn is-browse daily-hero-rank-btn" type="button" aria-label="View Today's Daily Leaderboard" data-i18n="common.ranks">
                 🏆 Ranks
               </button>
-              <button id="btn-daily-lib-play-today" class="seed-play-btn" type="button">
+              <button id="btn-daily-lib-play-today" class="seed-play-btn" type="button" data-i18n="daily.playToday">
                 Play Today
               </button>
             </div>
@@ -627,8 +644,8 @@
       >
         <div class="sheet-header">
           <div>
-            <p class="modal-eyebrow">SEEDED STUDIO</p>
-            <h2 class="sheet-title">Random</h2>
+            <p class="modal-eyebrow" data-i18n="random.eyebrow">SEEDED STUDIO</p>
+            <h2 class="sheet-title" data-i18n="random.title">Random</h2>
           </div>
           <button id="btn-close-random" class="pill pill-btn icon-pill" type="button" aria-label="Close Random Mode">
             ✕
@@ -637,7 +654,7 @@
 
         <!-- Seed input right at the very top! -->
         <div class="studio-control-card">
-          <label class="studio-field-label" for="input-custom-seed">PLAY A SPECIFIC SEED</label>
+          <label class="studio-field-label" for="input-custom-seed" data-i18n="random.seedLabel">PLAY A SPECIFIC SEED</label>
           <form id="seed-form" class="seed-input-row" aria-label="Play Specific Pattern Seed">
             <input
               id="input-custom-seed"
@@ -648,24 +665,25 @@
               autocomplete="off"
               spellcheck="false"
               placeholder="Enter seed number or word…"
+              data-i18n-placeholder="random.seedPlaceholder"
               aria-label="Pattern Seed"
             />
-            <button id="btn-play-seed" class="seed-play-btn" type="submit">Play Seed</button>
+            <button id="btn-play-seed" class="seed-play-btn" type="submit" data-i18n="random.playSeed">Play Seed</button>
           </form>
 
           <div class="studio-field-block">
-            <span class="studio-field-label">STYLE</span>
+            <span class="studio-field-label" data-i18n="random.style">STYLE</span>
             <div id="random-style-picker" class="style-pill-row" role="radiogroup" aria-label="Choose Style"></div>
           </div>
 
           <div class="studio-field-block">
-            <span class="studio-field-label">DIFFICULTY</span>
+            <span class="studio-field-label" data-i18n="random.difficulty">DIFFICULTY</span>
             <div id="seed-diff-picker" class="seed-diff-row" role="radiogroup" aria-label="Random Difficulty"></div>
           </div>
 
           <button id="btn-start-random" class="mode-btn mode-btn-primary studio-start-btn" type="button">
             <span id="random-start-badge" class="mode-btn-badge">RANDOM STYLE · MEDIUM 6×6</span>
-            <span class="mode-btn-main">Start Random Pattern</span>
+            <span class="mode-btn-main" data-i18n="random.startBtn">Start Random Pattern</span>
           </button>
         </div>
 
@@ -688,8 +706,8 @@
       >
         <div class="sheet-header">
           <div>
-            <p class="modal-eyebrow">SANDBOX BUILDER</p>
-            <h2 class="sheet-title">Custom Pattern</h2>
+            <p class="modal-eyebrow" data-i18n="custom.eyebrow">SANDBOX BUILDER</p>
+            <h2 class="sheet-title" data-i18n="custom.title">Custom Pattern</h2>
           </div>
           <button id="btn-close-custom" class="pill pill-btn icon-pill" type="button" aria-label="Close Custom Builder">
             ✕
@@ -698,22 +716,22 @@
 
         <div class="studio-control-card">
           <div class="studio-field-block">
-            <span class="studio-field-label">STYLE</span>
+            <span class="studio-field-label" data-i18n="random.style">STYLE</span>
             <div id="custom-style-picker" class="custom-style-grid" role="radiogroup" aria-label="Custom Style"></div>
           </div>
 
           <div class="studio-field-block">
             <div class="studio-field-head">
-              <span class="studio-field-label">BOARD SIZE</span>
+              <span class="studio-field-label" data-i18n="custom.boardSize">BOARD SIZE</span>
               <strong id="custom-size-readout" class="studio-readout">6 × 6</strong>
             </div>
             <div class="custom-dim-rows">
               <div class="custom-dim-row">
-                <span class="custom-dim-tag">Width</span>
+                <span class="custom-dim-tag" data-i18n="custom.width">Width</span>
                 <div id="custom-cols-picker" class="seg-row" role="radiogroup" aria-label="Board Columns"></div>
               </div>
               <div class="custom-dim-row">
-                <span class="custom-dim-tag">Height</span>
+                <span class="custom-dim-tag" data-i18n="custom.height">Height</span>
                 <div id="custom-rows-picker" class="seg-row" role="radiogroup" aria-label="Board Rows"></div>
               </div>
             </div>
@@ -721,20 +739,20 @@
 
           <div class="studio-field-block">
             <div class="studio-field-head">
-              <span class="studio-field-label">COLORS</span>
+              <span class="studio-field-label" data-i18n="custom.colors">COLORS</span>
               <div id="custom-color-preview" class="custom-color-preview" aria-hidden="true"></div>
             </div>
             <div id="custom-colors-picker" class="seg-row" role="radiogroup" aria-label="Color Count"></div>
           </div>
 
           <div class="studio-field-block">
-            <span class="studio-field-label">SPECIAL PEARLS</span>
+            <span class="studio-field-label" data-i18n="custom.specials">SPECIAL PEARLS</span>
             <div id="custom-specials-picker" class="custom-specials-grid" role="group" aria-label="Special Pearl Toggles"></div>
           </div>
 
           <button id="btn-start-custom" class="mode-btn mode-btn-primary studio-start-btn" type="button">
             <span id="custom-start-badge" class="mode-btn-badge">JEWEL · 6×6 · 5 COLORS</span>
-            <span class="mode-btn-main">Create &amp; Play</span>
+            <span class="mode-btn-main" data-i18n="custom.startBtn">Create &amp; Play</span>
           </button>
         </div>
 
@@ -749,12 +767,12 @@
       <!-- TRAY FULL MODAL                                                 -->
       <!-- =============================================================== -->
       <section id="overlay-tray-full" class="modal-card hidden" role="dialog" aria-label="Tray Full">
-        <p class="modal-eyebrow">TRAY FULL</p>
-        <h2 class="modal-title">All 5 slots occupied</h2>
-        <p class="modal-copy">Step back with Undo (-150 pts) to open a direct stitch, or start fresh.</p>
+        <p class="modal-eyebrow" data-i18n="tray.eyebrow">TRAY FULL</p>
+        <h2 class="modal-title" data-i18n="tray.title">All 5 slots occupied</h2>
+        <p class="modal-copy" data-i18n="tray.copy">Step back with Undo (-150 pts) to open a direct stitch, or start fresh.</p>
         <div class="modal-actions">
-          <button id="btn-tray-undo" class="modal-btn modal-btn-primary" type="button">Undo Move</button>
-          <button id="btn-tray-restart" class="modal-btn" type="button">Restart</button>
+          <button id="btn-tray-undo" class="modal-btn modal-btn-primary" type="button" data-i18n="tray.undoBtn">Undo Move</button>
+          <button id="btn-tray-restart" class="modal-btn" type="button" data-i18n="hud.restart">Restart</button>
         </div>
       </section>
 
@@ -764,21 +782,23 @@
       <section id="overlay-complete" class="modal-card modal-complete hidden" role="dialog" aria-label="Pattern Complete">
         <p id="complete-eyebrow" class="modal-eyebrow">PATTERN COMPLETE</p>
         <div id="complete-stars" class="complete-stars" aria-label="Stars">★★★</div>
+        <p id="complete-star-gap" class="complete-star-gap hidden"></p>
         <h2 id="complete-title" class="modal-title">Sunbeam Brooch</h2>
         <div class="complete-metrics">
           <div class="metric-tile">
-            <span class="metric-label">SCORE</span>
+            <span class="metric-label" data-i18n="complete.metricScore">SCORE</span>
             <strong id="complete-score" class="metric-value">0</strong>
           </div>
           <div class="metric-tile">
-            <span class="metric-label">BEST STREAK</span>
+            <span class="metric-label" data-i18n="complete.metricStreak">BEST STREAK</span>
             <strong id="complete-streak" class="metric-value">0×</strong>
           </div>
           <div class="metric-tile">
-            <span class="metric-label">CLEAN STITCH</span>
+            <span class="metric-label" data-i18n="complete.metricClean">CLEAN STITCH</span>
             <strong id="complete-clean" class="metric-value">100%</strong>
           </div>
         </div>
+        <p id="complete-delta-pill" class="complete-delta-pill hidden"></p>
 
         <!-- Compact Rank Spotlight + Neighbor Rivals (Campaign & Daily) -->
         <div id="complete-rank-card" class="complete-rank-card hidden" aria-label="Level Ranking">
@@ -800,20 +820,40 @@
 
         <!-- Shown after completing Tutorial Level 1 to teach scoring & 3-star ratings -->
         <div id="complete-tutorial-guide" class="tutorial-scoring-card hidden" aria-label="How Scoring Works">
-          <p class="tutorial-scoring-heading">HOW SCORING &amp; STARS WORK</p>
+          <p class="tutorial-scoring-heading" data-i18n="complete.tutHeading">HOW SCORING &amp; STARS WORK</p>
           <ul class="tutorial-scoring-list">
-            <li><strong>Streak Multiplier (×1, ×2, …):</strong> Direct stitches grow your multiplier; using the tray resets it.</li>
-            <li><strong>3 Stars (★★★):</strong> Keep tray drops low and avoid Undo/Hint penalties for a clean stitch.</li>
-            <li><strong>Special Pearls:</strong> New gems unlock as you progress—we'll give you a quick tip when each appears!</li>
+            <li><strong data-i18n="complete.tut1Strong">Streak Multiplier (×1, ×2, …):</strong> <span data-i18n="complete.tut1">Direct stitches grow your multiplier; using the tray resets it.</span></li>
+            <li><strong data-i18n="complete.tut2Strong">3 Stars (★★★):</strong> <span data-i18n="complete.tut2">Keep tray drops low and avoid Undo/Hint penalties for a clean stitch.</span></li>
+            <li><strong data-i18n="complete.tut3Strong">Special Pearls:</strong> <span data-i18n="complete.tut3">New gems unlock as you progress—we'll give you a quick tip when each appears!</span></li>
           </ul>
+        </div>
+
+        <!-- One-time Name Confirmation after clearing first level -->
+        <div id="complete-name-card" class="complete-name-card hidden" aria-label="Choose Player Name">
+          <p class="complete-name-label" data-i18n="complete.namePrompt">Choose your leaderboard name</p>
+          <form id="complete-name-form" class="sync-inline-form">
+            <input
+              id="input-complete-player-name"
+              class="seed-input sync-text-input"
+              type="text"
+              maxlength="16"
+              autocomplete="nickname"
+              spellcheck="false"
+              placeholder="Enter your name…"
+              data-i18n-placeholder="complete.namePlaceholder"
+              aria-label="Player Name"
+            />
+            <button id="btn-complete-name-reroll" class="toggle-chip complete-reroll-btn" type="button" aria-label="Random Name">🎲</button>
+            <button id="btn-complete-name-apply" class="seed-play-btn sync-small-btn" type="submit" data-i18n="common.apply">Apply</button>
+          </form>
         </div>
 
         <p id="complete-bonus-line" class="modal-copy">Saved to your collection.</p>
         <div class="modal-actions">
           <button id="btn-next-level" class="modal-btn modal-btn-primary" type="button">Next Pattern</button>
-          <button id="btn-replay-level" class="modal-btn" type="button">Replay</button>
+          <button id="btn-replay-level" class="modal-btn" type="button" data-i18n="common.replay">Replay</button>
         </div>
-        <button id="btn-complete-menu" class="modal-link-btn hidden" type="button">
+        <button id="btn-complete-menu" class="modal-link-btn hidden" type="button" data-i18n="complete.backMenu">
           Back to Start Menu
         </button>
       </section>
@@ -841,10 +881,10 @@
 
         <!-- Inline Editable Player Identity Chip -->
         <div class="lb-identity-bar">
-          <span class="lb-identity-label">PLAYING AS</span>
+          <span class="lb-identity-label" data-i18n="lb.playingAs">PLAYING AS</span>
           <button id="btn-lb-edit-name" class="lb-name-chip" type="button" aria-label="Edit player name">
             <span class="lb-name-sparkle" aria-hidden="true">✦</span>
-            <span id="lb-player-name-label">You</span>
+            <span id="lb-player-name-label">Player</span>
             <span class="lb-name-edit-icon" aria-hidden="true">✎</span>
           </button>
         </div>
@@ -857,16 +897,17 @@
             autocomplete="nickname"
             spellcheck="false"
             placeholder="Enter your name…"
+            data-i18n-placeholder="complete.namePlaceholder"
             aria-label="Player Name"
           />
-          <button id="btn-lb-name-save" class="seed-play-btn lb-name-save-btn" type="submit">Save</button>
-          <button id="btn-lb-name-cancel" class="pill pill-btn lb-name-cancel-btn" type="button">Cancel</button>
+          <button id="btn-lb-name-save" class="seed-play-btn lb-name-save-btn" type="submit" data-i18n="common.save">Save</button>
+          <button id="btn-lb-name-cancel" class="pill pill-btn lb-name-cancel-btn" type="button" data-i18n="common.cancel">Cancel</button>
         </form>
 
         <!-- Non-blocking Live Sync / Offline Fallback Status Bar -->
         <div id="lb-status-bar" class="lb-status-bar hidden" role="status">
           <span id="lb-status-text" class="lb-status-text">Offline · Showing saved rankings</span>
-          <button id="btn-lb-retry" class="lb-retry-btn hidden" type="button">Retry</button>
+          <button id="btn-lb-retry" class="lb-retry-btn hidden" type="button" data-i18n="common.retry">Retry</button>
         </div>
 
         <!-- Hero Top-3 Stepped Podium -->
@@ -877,8 +918,8 @@
 
         <!-- Ranked Top-50 List -->
         <div class="lb-list-head">
-          <span>TOP 50 RANKINGS</span>
-          <span>SCORE</span>
+          <span data-i18n="lb.top50Head">TOP 50 RANKINGS</span>
+          <span data-i18n="lb.scoreHead">SCORE</span>
         </div>
         <div id="lb-list" class="lb-list" aria-label="Top 50 Leaderboard"></div>
 
@@ -889,30 +930,30 @@
       <!-- iOS 26 SAFARI ADD TO HOME SCREEN GUIDE MODAL (From Settings)    -->
       <!-- =============================================================== -->
       <section id="overlay-install" class="modal-card hidden" role="dialog" aria-label="Install Pearl Loom">
-        <p class="modal-eyebrow">PLAY FULL-SCREEN ON IPHONE</p>
-        <h2 class="modal-title">Add to Home Screen</h2>
+        <p class="modal-eyebrow" data-i18n="install.eyebrow">PLAY FULL-SCREEN ON IPHONE</p>
+        <h2 class="modal-title" data-i18n="install.title">Add to Home Screen</h2>
         <ol class="install-steps">
           <li class="install-step">
             <span class="install-step-num">1</span>
-            <span>Open Pearl Loom in <strong>Safari</strong> (if opened inside another app, tap <em>Open in Safari</em> first).</span>
+            <span data-i18n="install.step1">Open Pearl Loom in Safari (if opened inside another app, tap Open in Safari first).</span>
           </li>
           <li class="install-step">
             <span class="install-step-num">2</span>
-            <span>Tap <span class="install-kbd">•••</span> next to the address bar → <strong>Share</strong> <em>(or tap Share ↑ directly on iOS 18)</em>.</span>
+            <span data-i18n="install.step2">Tap ••• next to the address bar → Share (or tap Share ↑ directly on iOS 18).</span>
           </li>
           <li class="install-step">
             <span class="install-step-num">3</span>
-            <span>Scroll down → <strong>Add to Home Screen</strong> → keep <strong>Open as Web App</strong> ON → tap <strong>Add</strong>.</span>
+            <span data-i18n="install.step3">Scroll down → Add to Home Screen → keep Open as Web App ON → tap Add.</span>
           </li>
         </ol>
         <div class="modal-actions">
-          <button id="btn-close-install" class="modal-btn modal-btn-primary" type="button">Got It</button>
+          <button id="btn-close-install" class="modal-btn modal-btn-primary" type="button" data-i18n="install.gotIt">Got It</button>
         </div>
       </section>
 
       <div id="fallback-banner" class="fallback hidden" role="alert">
-        <h1>Browser Update Needed</h1>
-        <p id="fallback-message">
+        <h1 data-i18n="fallback.title">Browser Update Needed</h1>
+        <p id="fallback-message" data-i18n="fallback.msg">
           Pearl Loom requires modern graphics support (Safari 26+ on iPhone or a current Chrome/Edge browser).
         </p>
       </div>

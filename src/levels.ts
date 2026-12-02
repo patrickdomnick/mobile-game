@@ -1,4 +1,5 @@
 import type { SeasonalEventDef } from './events';
+import { t } from './i18n';
 import { CHAPTERS, CURATED_LEVELS, type ChapterDef } from './wasmBridge';
 
 const LEVELS_CACHE_KEY = 'pearl-loom-levels-catalog-v6';
@@ -14,19 +15,19 @@ export function getLevelTierLabel(lvl: {
   maxLocked?: number;
 }): string {
   const pos = typeof lvl.id === 'number' ? ((lvl.id % 55) + 55) % 55 : -1;
-  if (pos === 1 && (lvl.maxHearts ?? 0) > 0) return '♥ Intro';
-  if (pos === 11 && (lvl.maxRainbows ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '🌈 Intro';
-  if (pos === 21 && (lvl.maxHidden ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '? Intro';
-  if (pos === 31 && (lvl.maxLocked ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '🔒 Intro';
-  if (lvl.noBlockers || lvl.difficulty <= 0) return 'Warm-Up';
-  if (lvl.boardShape && lvl.boardShape > 0) return 'Fun Shape';
-  if (lvl.difficulty <= 2) return 'Easy';
-  if (lvl.difficulty <= 4) return 'Medium';
-  if (lvl.difficulty <= 6) return 'Challenging';
-  if (lvl.difficulty <= 8) return 'Hard';
-  if (lvl.difficulty <= 10) return 'Expert';
-  if (lvl.difficulty <= 11) return 'Masterpiece';
-  return 'Hardcore';
+  if (pos === 1 && (lvl.maxHearts ?? 0) > 0) return t('tier.heartIntro');
+  if (pos === 11 && (lvl.maxRainbows ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return t('tier.rainbowIntro');
+  if (pos === 21 && (lvl.maxHidden ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return t('tier.hiddenIntro');
+  if (pos === 31 && (lvl.maxLocked ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return t('tier.lockedIntro');
+  if (lvl.noBlockers || lvl.difficulty <= 0) return t('tier.warmUp');
+  if (lvl.boardShape && lvl.boardShape > 0) return t('tier.funShape');
+  if (lvl.difficulty <= 2) return t('tier.easy');
+  if (lvl.difficulty <= 4) return t('tier.medium');
+  if (lvl.difficulty <= 6) return t('tier.challenging');
+  if (lvl.difficulty <= 8) return t('tier.hard');
+  if (lvl.difficulty <= 10) return t('tier.expert');
+  if (lvl.difficulty <= 11) return t('tier.masterpiece');
+  return t('tier.hardcore');
 }
 
 /** Compact 4-tuple stitch entry in levels.json: [x, z, colorIndex, layerIndex]. */
