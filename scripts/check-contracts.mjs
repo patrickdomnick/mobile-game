@@ -400,7 +400,7 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
             break;
           }
           if (!boardScores.has(boardKey)) boardScores.set(boardKey, new Map());
-          boardScores.get(boardKey).set(userId, score);
+          boardScores.get(boardKey).set(userId, { score, stars });
         }
 
         if (boardScores.size !== boundMatches.length) {
@@ -411,13 +411,31 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
               errors.push(`AI seed coverage: ${bKey} has ${map.size} AI rows != 10.`);
               break;
             }
-            const miloScore = map.get('ai-player-10');
+            const milo = map.get('ai-player-10');
             let minOther = Infinity;
-            for (const [uid, sc] of map.entries()) {
-              if (uid !== 'ai-player-10' && sc < minOther) minOther = sc;
+            let minThreeStar = Infinity;
+            let maxTwoStar = 0;
+            let minTwoStar = Infinity;
+            let maxOneStar = 0;
+            for (const [uid, entry] of map.entries()) {
+              if (uid !== 'ai-player-10' && entry.score < minOther) minOther = entry.score;
+              if (entry.stars === 3 && entry.score < minThreeStar) minThreeStar = entry.score;
+              if (entry.stars === 2) {
+                if (entry.score > maxTwoStar) maxTwoStar = entry.score;
+                if (entry.score < minTwoStar) minTwoStar = entry.score;
+              }
+              if (entry.stars === 1 && entry.score > maxOneStar) maxOneStar = entry.score;
             }
-            if (!(miloScore < minOther)) {
-              errors.push(`AI seed rock-bottom: ${bKey} ai-player-10 (${miloScore}) is not strictly < minOther (${minOther}).`);
+            if (!(milo.score < minOther)) {
+              errors.push(`AI seed rock-bottom: ${bKey} ai-player-10 (${milo.score}) is not strictly < minOther (${minOther}).`);
+              break;
+            }
+            if (minThreeStar < Infinity && maxTwoStar >= minThreeStar) {
+              errors.push(`AI seed star-tier inversion: ${bKey} max 2-star (${maxTwoStar}) >= min 3-star (${minThreeStar}).`);
+              break;
+            }
+            if (minTwoStar < Infinity && maxOneStar >= minTwoStar) {
+              errors.push(`AI seed star-tier inversion: ${bKey} max 1-star (${maxOneStar}) >= min 2-star (${minTwoStar}).`);
               break;
             }
           }

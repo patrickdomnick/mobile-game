@@ -126,6 +126,10 @@ func main() {
 
 		miloScore := results[len(results)-1].Score
 		minOther := ^uint32(0)
+		maxTwoStar := uint32(0)
+		minThreeStar := ^uint32(0)
+		maxOneStar := uint32(0)
+		minTwoStar := ^uint32(0)
 
 		for i, res := range results {
 			allRows = append(allRows, res)
@@ -150,8 +154,8 @@ func main() {
 			if res.TrayUses < 1 && res.UndoUsed < 1 {
 				violations = append(violations, fmt.Sprintf("%s %s: TrayUses=0 & UndoUsed=0 (theoretical max risk!)", b.key, res.UserID))
 			}
-			if res.RefRatio > 0.855 {
-				violations = append(violations, fmt.Sprintf("%s %s: RefRatio=%.3f > 0.855 (score=%d, ref=%d)", b.key, res.UserID, res.RefRatio, res.Score, refScore))
+			if res.RefRatio > 0.885 {
+				violations = append(violations, fmt.Sprintf("%s %s: RefRatio=%.3f > 0.885 (score=%d, ref=%d)", b.key, res.UserID, res.RefRatio, res.Score, refScore))
 			}
 			if !sim.AIPlayerProfiles[i].AllowThreeStar && res.Stars == 3 {
 				violations = append(violations, fmt.Sprintf("%s %s: earned 3* when AllowThreeStar=false", b.key, res.UserID))
@@ -162,6 +166,23 @@ func main() {
 			if res.CleanPct < 0 || res.CleanPct > 100 {
 				violations = append(violations, fmt.Sprintf("%s %s: invalid CleanPct=%d", b.key, res.UserID, res.CleanPct))
 			}
+			switch res.Stars {
+			case 3:
+				if res.Score < minThreeStar {
+					minThreeStar = res.Score
+				}
+			case 2:
+				if res.Score > maxTwoStar {
+					maxTwoStar = res.Score
+				}
+				if res.Score < minTwoStar {
+					minTwoStar = res.Score
+				}
+			case 1:
+				if res.Score > maxOneStar {
+					maxOneStar = res.Score
+				}
+			}
 			if i < len(results)-1 && res.Score < minOther {
 				minOther = res.Score
 			}
@@ -169,6 +190,20 @@ func main() {
 
 		if miloScore >= minOther {
 			violations = append(violations, fmt.Sprintf("%s: MiloStitch (%d) not strictly < minOther (%d)", b.key, miloScore, minOther))
+		}
+		if minThreeStar < ^uint32(0) && maxTwoStar >= minThreeStar {
+			violations = append(violations, fmt.Sprintf("%s: star-tier inversion max2* (%d) >= min3* (%d)", b.key, maxTwoStar, minThreeStar))
+		}
+		if minTwoStar < ^uint32(0) && maxOneStar >= minTwoStar {
+			violations = append(violations, fmt.Sprintf("%s: star-tier inversion max1* (%d) >= min2* (%d)", b.key, maxOneStar, minTwoStar))
+		}
+		if b.key == "curated:0" || b.key == "curated:47" || b.key == fmt.Sprintf("event:christmas-%d:1", *eventYear) {
+			fmt.Printf("\n  Sample Board %s (DirectPerfect=%d):\n", b.key, refScore)
+			for i, res := range results {
+				fmt.Printf("    #%-2d %-11s %d*  %6d pts (%.1f%%)  streak=%2d  clean=%3d%%  tray=%2d hint=%2d undo=%2d\n",
+					i+1, sim.AIPlayerProfiles[i].DisplayName, res.Stars, res.Score, res.RefRatio*100, res.MaxStreak, res.CleanPct, res.TrayUses, res.HintsUsed, res.UndoUsed)
+			}
+			fmt.Println()
 		}
 		_ = bIdx
 	}

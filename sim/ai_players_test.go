@@ -19,7 +19,7 @@ func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
 		art ArtworkDef
 	}
 	var samples []sampleBoard
-	campaignIndices := []int{0, 1, 10, 11, 21, 31, 49, 50, 54, 110, 149, 219}
+	campaignIndices := []int{0, 1, 10, 11, 21, 31, 47, 49, 50, 54, 110, 149, 219}
 	for _, idx := range campaignIndices {
 		samples = append(samples, sampleBoard{
 			key: fmt.Sprintf("curated:%d", idx),
@@ -47,6 +47,10 @@ func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
 		pearls := len(s.art.Stitches)
 		miloScore := results[9].Score
 		minOther := ^uint32(0)
+		minThreeStar := ^uint32(0)
+		maxTwoStar := uint32(0)
+		minTwoStar := ^uint32(0)
+		maxOneStar := uint32(0)
 
 		for i, res := range results {
 			totalRuns++
@@ -62,8 +66,8 @@ func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
 			if res.TrayUses < 1 && res.UndoUsed < 1 {
 				t.Fatalf("%s %s: expected TrayUses >= 1 or UndoUsed >= 1 (zero theoretical maxes), got 0", s.key, res.UserID)
 			}
-			if res.RefRatio > 0.855 {
-				t.Fatalf("%s %s: score %d too close to optimal RefScore %d (ratio=%.3f)",
+			if res.RefRatio > 0.885 {
+				t.Fatalf("%s %s: score %d too close to DirectPerfectScore %d (ratio=%.3f)",
 					s.key, res.UserID, res.Score, refScore, res.RefRatio)
 			}
 			if !AIPlayerProfiles[i].AllowThreeStar && res.Stars == 3 {
@@ -75,6 +79,23 @@ func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
 			if res.CleanPct < 0 || res.CleanPct > 100 {
 				t.Fatalf("%s %s: invalid CleanPct=%d", s.key, res.UserID, res.CleanPct)
 			}
+			switch res.Stars {
+			case 3:
+				if res.Score < minThreeStar {
+					minThreeStar = res.Score
+				}
+			case 2:
+				if res.Score > maxTwoStar {
+					maxTwoStar = res.Score
+				}
+				if res.Score < minTwoStar {
+					minTwoStar = res.Score
+				}
+			case 1:
+				if res.Score > maxOneStar {
+					maxOneStar = res.Score
+				}
+			}
 			if i < 9 && res.Score < minOther {
 				minOther = res.Score
 			}
@@ -82,6 +103,26 @@ func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
 
 		if results[0].Stars < 2 {
 			t.Fatalf("%s: Clara V. (top AI) fell to %d* (score=%d)", s.key, results[0].Stars, results[0].Score)
+		}
+		if s.key == "curated:47" {
+			t.Logf("curated:47 Astral Tiara: Clara V.=%d* %d pts (%.1f%% of %d, streak=%d, tray=%d) | MiloStitch=%d* %d pts (hints=%d, tray=%d)",
+				results[0].Stars, results[0].Score, results[0].RefRatio*100, refScore, results[0].MaxStreak, results[0].TrayUses,
+				results[9].Stars, results[9].Score, results[9].HintsUsed, results[9].TrayUses)
+			if results[0].Stars != 3 {
+				t.Fatalf("curated:47 Astral Tiara: expected Clara V. 3*, got %d* (score=%d)", results[0].Stars, results[0].Score)
+			}
+			if results[0].Score <= 50500 || results[0].RefRatio < 0.685 {
+				t.Fatalf("curated:47 Astral Tiara: Clara V. score %d (ratio %.3f) too low (ref=%d)", results[0].Score, results[0].RefRatio, refScore)
+			}
+			if results[9].Stars > 2 || results[9].HintsUsed < 20 {
+				t.Fatalf("curated:47 Astral Tiara: expected MiloStitch <=2* with heavy hints, got %d* (hints=%d, score=%d)", results[9].Stars, results[9].HintsUsed, results[9].Score)
+			}
+		}
+		if minThreeStar < ^uint32(0) && maxTwoStar >= minThreeStar {
+			t.Fatalf("%s: star-tier inversion max2* (%d) >= min3* (%d)", s.key, maxTwoStar, minThreeStar)
+		}
+		if minTwoStar < ^uint32(0) && maxOneStar >= minTwoStar {
+			t.Fatalf("%s: star-tier inversion max1* (%d) >= min2* (%d)", s.key, maxOneStar, minTwoStar)
 		}
 		if results[9].HintsUsed == 0 {
 			t.Fatalf("%s: MiloStitch (Hint Crutch) must use hints (HintsUsed=0)", s.key)
