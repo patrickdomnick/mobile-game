@@ -4,6 +4,7 @@
  * Catches ABI drift, WGSL reserved keywords, double-gamma regressions,
  * accidental visual spoilers, and broken relative PWA paths BEFORE build/E2E!
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -445,6 +446,61 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 8. Release Version Parity Guard (package.json <-> git vX.Y.Z release tags)
+// ---------------------------------------------------------------------------
+function compareSemver(a, b) {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  }
+  return 0;
+}
+
+const pkgJson = JSON.parse(readText('package.json'));
+const pkgVer = typeof pkgJson.version === 'string' ? pkgJson.version.trim() : '';
+if (!/^\d+\.\d+\.\d+$/.test(pkgVer) || pkgVer === '0.1.0') {
+  errors.push(
+    `Release version parity: package.json version "${pkgVer}" must be a real semver aligned with GitHub release tags (not placeholder 0.1.0).`,
+  );
+} else {
+  try {
+    const tagsRaw = execFileSync('git', ['tag', '--list', 'v*.*.*', '--sort=-v:refname'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    const latestTag = tagsRaw
+      .split(/\r?\n/)
+      .map((t) => t.trim())
+      .find((t) => /^v\d+\.\d+\.\d+$/.test(t));
+    if (latestTag) {
+      const latestVer = latestTag.slice(1);
+      if (compareSemver(pkgVer, latestVer) < 0) {
+        errors.push(
+          `Release version parity: package.json version (${pkgVer}) is behind latest git release tag (${latestTag}). Bump package.json to match or exceed ${latestTag}.`,
+        );
+      }
+    }
+
+    const headTagsRaw = execFileSync('git', ['tag', '--points-at', 'HEAD', 'v*.*.*'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    for (const tag of headTagsRaw.split(/\r?\n/).map((t) => t.trim())) {
+      if (/^v\d+\.\d+\.\d+$/.test(tag) && tag.slice(1) !== pkgVer) {
+        errors.push(
+          `Release version parity: HEAD tag ${tag} does not match package.json version (${pkgVer}).`,
+        );
+      }
+    }
+  } catch {
+    // Gracefully skip git tag checks when running outside git or in shallow clones without tags
+  }
+}
+
 if (errors.length > 0) {
   console.error('Contract guard FAILED:');
   for (const err of errors) {
@@ -454,5 +510,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  '✓ Contract guard passed (Go/TS/WGSL ABI parity, WGSL keywords, linear PBR, zero-spoiler, clean CSS, PWA subpath, 220-level + seasonal catalog & Cloudflare API parity)',
+  '✓ Contract guard passed (Go/TS/WGSL ABI parity, WGSL keywords, linear PBR, zero-spoiler, clean CSS, PWA subpath, 220-level + seasonal catalog, Cloudflare API parity & release version parity)',
 );

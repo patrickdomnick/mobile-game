@@ -333,10 +333,14 @@ async function main() {
 
   const env = loadLocalEnv();
   const defaults = discoverDefaults();
-  const apiBaseUrl = String(env.LEADERBOARD_API_URL || defaults.apiBaseUrl || '').trim().replace(/\/+$/, '');
+  const rawEnvUrl = String(env.LEADERBOARD_API_URL || '').trim();
+  const effectiveEnvUrl = rawEnvUrl && !/[<>]/.test(rawEnvUrl) ? rawEnvUrl : '';
+  const apiBaseUrl = (effectiveEnvUrl || defaults.apiBaseUrl || '').trim().replace(/\/+$/, '');
   const accountId = String(env.CLOUDFLARE_ACCOUNT_ID || '').trim();
   const databaseId = String(env.CLOUDFLARE_D1_DATABASE_ID || defaults.databaseId || '').trim();
-  const token = String(env.CLOUDFLARE_READ_TOKEN || env.CLOUDFLARE_API_TOKEN || '').trim();
+  const token = String(
+    env.CLOUDFLARE_READ_TOKEN || env.CLOUDFLARE_READONLY_API_TOKEN || env.CLOUDFLARE_API_TOKEN || '',
+  ).trim();
 
   const report = {
     checkedAt: new Date().toISOString(),

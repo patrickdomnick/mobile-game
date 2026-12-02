@@ -9,6 +9,17 @@ on:
       - 'scripts/export-leaderboard-sql.mjs'
       - '.github/workflows/deploy-worker.yml'
   workflow_dispatch:
+    inputs:
+      force_seed_bounds:
+        description: 'Force re-execution of workers/leaderboard/seed-bounds.sql (488 D1 writes)'
+        required: false
+        type: boolean
+        default: false
+      force_seed_ai:
+        description: 'Force re-execution of workers/leaderboard/seed-ai-players.sql (12,220 D1 writes)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +35,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -61,16 +74,62 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Apply D1 SQL migrations & sync 220-level anti-cheat bounds
+      - name: Detect changed D1 seed files
+        id: seed-check
+        if: steps.cf-check.outputs.configured == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          FORCE_BOUNDS: ${{ inputs.force_seed_bounds }}
+          FORCE_AI: ${{ inputs.force_seed_ai }}
+        run: |
+          BOUNDS_CHANGED="false"
+          AI_CHANGED="false"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            [ "$FORCE_BOUNDS" = "true" ] && BOUNDS_CHANGED="true"
+            [ "$FORCE_AI" = "true" ] && AI_CHANGED="true"
+          else
+            CHANGED_FILES=""
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+              CHANGED_FILES="$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")"
+            else
+              CHANGED_FILES="$(git diff-tree --no-commit-id --name-only -r "$AFTER_SHA")"
+            fi
+
+            if echo "$CHANGED_FILES" | grep -qx 'workers/leaderboard/seed-bounds.sql'; then
+              BOUNDS_CHANGED="true"
+            fi
+            if echo "$CHANGED_FILES" | grep -qx 'workers/leaderboard/seed-ai-players.sql'; then
+              AI_CHANGED="true"
+            fi
+          fi
+
+          echo "bounds_changed=$BOUNDS_CHANGED" >> "$GITHUB_OUTPUT"
+          echo "ai_changed=$AI_CHANGED" >> "$GITHUB_OUTPUT"
+          echo "D1 seed change check: bounds_changed=$BOUNDS_CHANGED ai_changed=$AI_CHANGED"
+
+      - name: Apply D1 SQL migrations & sync changed seeds
         if: steps.cf-check.outputs.configured == 'true'
         working-directory: workers/leaderboard
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BOUNDS_CHANGED: ${{ steps.seed-check.outputs.bounds_changed }}
+          AI_CHANGED: ${{ steps.seed-check.outputs.ai_changed }}
         run: |
           pnpm exec wrangler d1 migrations apply pearl-loom-lb --remote -y
-          pnpm exec wrangler d1 execute pearl-loom-lb --remote --file=seed-bounds.sql -y
-          pnpm exec wrangler d1 execute pearl-loom-lb --remote --file=seed-ai-players.sql -y
+          if [ "$BOUNDS_CHANGED" = "true" ]; then
+            pnpm exec wrangler d1 execute pearl-loom-lb --remote --file=seed-bounds.sql -y
+          else
+            echo "::notice::Skipping seed-bounds.sql — unchanged since previous commit (saves 488 D1 row writes)."
+          fi
+          if [ "$AI_CHANGED" = "true" ]; then
+            pnpm exec wrangler d1 execute pearl-loom-lb --remote --file=seed-ai-players.sql -y
+          else
+            echo "::notice::Skipping seed-ai-players.sql — unchanged since previous commit (saves 12,220 D1 row writes)."
+          fi
 
       - name: Deploy Worker to Cloudflare Edge
         if: steps.cf-check.outputs.configured == 'true'

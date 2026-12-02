@@ -6,7 +6,7 @@ compatibility_date = "2026-03-01"
 enabled = true
 
 [vars]
-ALLOWED_ORIGINS = "https://pearl-loom.neuenfeldt.dev,https://patrickdomnick.github.io,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
+ALLOWED_ORIGINS = "https://pearl-loom.neuenfeldt.dev,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
 
 [[d1_databases]]
 binding = "DB"
