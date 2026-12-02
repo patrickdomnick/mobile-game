@@ -1,6 +1,16 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
+
+const PKG_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')) as { version?: unknown };
+    return typeof pkg.version === 'string' ? pkg.version : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+})();
 
 /**
  * Automatically recompiles TinyGo WASM (sim/*.go -> public/game.wasm) and
@@ -62,7 +72,7 @@ const APP_BUILD_ID = `${Date.now().toString(36)}-${Math.random().toString(36).sl
  * or level completion even when WebKit throttles Service Worker polling.
  */
 function emitVersionJsonPlugin(): Plugin {
-  const payload = JSON.stringify({ buildId: APP_BUILD_ID, builtAt: new Date().toISOString() });
+  const payload = JSON.stringify({ version: PKG_VERSION, buildId: APP_BUILD_ID, builtAt: new Date().toISOString() });
   return {
     name: 'emit-version-json',
     configureServer(server) {
@@ -92,6 +102,7 @@ export default defineConfig({
   base: './',
   define: {
     __APP_BUILD_ID__: JSON.stringify(APP_BUILD_ID),
+    __APP_VERSION__: JSON.stringify(PKG_VERSION),
   },
   plugins: [watchSimWasmPlugin(), emitVersionJsonPlugin()],
   server: {

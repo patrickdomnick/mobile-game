@@ -190,6 +190,28 @@ export function formatEventUnlockLabel(ev: Pick<SeasonalEventDef, 'activeMonth'>
   return `Unlocks ${monthName} ${day}`;
 }
 
+/**
+ * Returns milliseconds remaining until the next seasonal stage opens (local midnight of next day),
+ * or `null` when off-season or all stages are already unlocked.
+ */
+export function getMsUntilNextEventDay(
+  ev: Pick<SeasonalEventDef, 'activeMonth' | 'levels'>,
+  now = getTrustedNow(),
+): number | null {
+  if (!isSeasonalEventInSeason(ev, now)) return null;
+  if (getUnlockedEventDayCount(ev, now) >= ev.levels.length) return null;
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+  return Math.max(0, nextMidnight.getTime() - now.getTime());
+}
+
+/** Formats remaining milliseconds as zero-padded `HH:MM` (rounded up to whole minutes, min `00:01`). */
+export function formatRemainingHoursMinutes(remainingMs: number): string {
+  const totalMinutes = Math.max(1, Math.ceil(Math.max(0, remainingMs) / 60_000));
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
 export function getSeasonalEventTierLabel(day: number, lvl: { noBlockers?: boolean; boardShape?: number; difficulty: number; maxHearts?: number; maxRainbows?: number; maxHidden?: number; maxLocked?: number }): string {
   if (day === 2 && (lvl.maxHearts ?? 0) > 0) return '♥ Intro';
   if (day === 9 && (lvl.maxRainbows ?? 0) > 0 && (lvl.maxHearts ?? 0) === 0) return '🌈 Intro';

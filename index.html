@@ -392,6 +392,49 @@
           </div>
         </div>
 
+        <!-- In-Game Feedback & Bug Report (saved to D1, synced daily to GitHub Issues) -->
+        <div id="settings-feedback-card" class="settings-card settings-feedback-card">
+          <div>
+            <h3 class="settings-heading">Feedback &amp; Bug Report</h3>
+            <p class="settings-sub">Sent directly to our tracker · Synced daily</p>
+          </div>
+
+          <form id="settings-feedback-form" class="feedback-form" aria-label="Send Feedback or Bug Report">
+            <div class="feedback-category-row" role="group" aria-label="Report Type">
+              <button class="preset-chip is-active" type="button" data-feedback-category="bug" aria-pressed="true">
+                🐞 Bug
+              </button>
+              <button class="preset-chip" type="button" data-feedback-category="feedback" aria-pressed="false">
+                💬 Feedback
+              </button>
+              <button class="preset-chip" type="button" data-feedback-category="idea" aria-pressed="false">
+                💡 Idea
+              </button>
+            </div>
+
+            <textarea
+              id="input-feedback-message"
+              class="feedback-textarea"
+              maxlength="1000"
+              rows="3"
+              placeholder="Describe a bug, share feedback, or suggest an idea…"
+              aria-label="Feedback or bug description"
+            ></textarea>
+
+            <label class="feedback-diag-label">
+              <input id="input-feedback-diag" type="checkbox" checked />
+              <span>Include app version &amp; device diagnostics</span>
+            </label>
+
+            <div class="feedback-footer-row">
+              <span id="feedback-char-count" class="settings-sub">0 / 1000</span>
+              <button id="btn-feedback-submit" class="seed-play-btn sync-small-btn" type="submit">Send</button>
+            </div>
+
+            <p id="feedback-status-msg" class="sync-feedback-msg hidden" role="status"></p>
+          </form>
+        </div>
+
         <!-- Spacious Individual Special Pearls Guide -->
         <div class="settings-section-label">SPECIAL PEARLS GUIDE</div>
         <div class="special-guide-list" aria-label="Special Pearls Guide">

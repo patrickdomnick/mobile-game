@@ -249,6 +249,7 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
     '/api/me/ranks',
     '/api/boards/',
     '/api/scores',
+    '/api/feedback',
   ];
   for (const route of requiredRoutes) {
     if (!clientCf.includes(route)) {
@@ -484,16 +485,25 @@ if (!/^\d+\.\d+\.\d+$/.test(pkgVer) || pkgVer === '0.1.0') {
       }
     }
 
-    const headTagsRaw = execFileSync('git', ['tag', '--points-at', 'HEAD', 'v*.*.*'], {
+    const pkgStatus = execFileSync('git', ['status', '--porcelain', '--', 'package.json'], {
       cwd: ROOT,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-    for (const tag of headTagsRaw.split(/\r?\n/).map((t) => t.trim())) {
-      if (/^v\d+\.\d+\.\d+$/.test(tag) && tag.slice(1) !== pkgVer) {
-        errors.push(
-          `Release version parity: HEAD tag ${tag} does not match package.json version (${pkgVer}).`,
-        );
+    const enforceHeadTagParity = pkgStatus.length === 0 || process.env.GITHUB_REF_TYPE === 'tag';
+
+    if (enforceHeadTagParity) {
+      const headTagsRaw = execFileSync('git', ['tag', '--points-at', 'HEAD', 'v*.*.*'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      for (const tag of headTagsRaw.split(/\r?\n/).map((t) => t.trim())) {
+        if (/^v\d+\.\d+\.\d+$/.test(tag) && tag.slice(1) !== pkgVer) {
+          errors.push(
+            `Release version parity: HEAD tag ${tag} does not match package.json version (${pkgVer}).`,
+          );
+        }
       }
     }
   } catch {

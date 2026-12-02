@@ -1,9 +1,10 @@
 import type { ProceduralSoundscape } from '../audio/soundscape';
 import {
   formatEventUnlockLabel,
+  formatRemainingHoursMinutes,
   getEventEditionYear,
+  getMsUntilNextEventDay,
   getSeasonalEventTierLabel,
-  getServerClockInfo,
   getTrustedNow,
   getUnlockedEventDayCount,
   isSeasonalEventInSeason,
@@ -139,6 +140,7 @@ export class MenuSheetsController {
   private readonly eventsGridEl = document.getElementById('events-grid');
 
   private previewHydrateRaf = 0;
+  private eventsCountdownTimer: number | null = null;
 
   // Daily Library refs
   private readonly dailyLibEyebrowEl = document.getElementById('daily-lib-eyebrow');
@@ -210,6 +212,13 @@ export class MenuSheetsController {
     }
   }
 
+  private clearEventsCountdownTimer(): void {
+    if (this.eventsCountdownTimer !== null) {
+      window.clearInterval(this.eventsCountdownTimer);
+      this.eventsCountdownTimer = null;
+    }
+  }
+
   getActiveGalleryChapter(): number {
     return this.activeGalleryChapter;
   }
@@ -256,6 +265,7 @@ export class MenuSheetsController {
 
   closeAll(): void {
     this.cancelPreviewHydration();
+    this.clearEventsCountdownTimer();
     this.leaderboardSheet?.classList.add('hidden');
     this.eventsSheet?.classList.add('hidden');
     this.gallerySheet?.classList.add('hidden');
@@ -313,10 +323,13 @@ export class MenuSheetsController {
         this.menuSeasonalMain.textContent = ev.name;
       }
       if (this.menuSeasonalMeta) {
-        this.menuSeasonalMeta.textContent =
-          unlockedDays >= ev.levels.length
-            ? `All ${ev.levels.length} doors open · ${evProg.done}/${ev.levels.length} cleared · ★ ${evProg.starsEarned}`
-            : `Day ${unlockedDays} of ${ev.levels.length} open · ${evProg.done}/${ev.levels.length} cleared`;
+        if (unlockedDays >= ev.levels.length) {
+          this.menuSeasonalMeta.textContent = `All ${ev.levels.length} doors open · ${evProg.done}/${ev.levels.length} cleared · ★ ${evProg.starsEarned}`;
+        } else {
+          const remainingMs = getMsUntilNextEventDay(ev, trustedNow);
+          const nextPart = remainingMs !== null ? ` · Next in ${formatRemainingHoursMinutes(remainingMs)}` : '';
+          this.menuSeasonalMeta.textContent = `Day ${unlockedDays} of ${ev.levels.length}${nextPart} · ${evProg.done}/${ev.levels.length} cleared`;
+        }
       }
       if (this.settingsEventsSub) {
         this.settingsEventsSub.textContent = inSeason
@@ -367,6 +380,26 @@ export class MenuSheetsController {
     }
   }
 
+  private formatEventsStatusText(
+    ev: SeasonalEventDef,
+    inSeason: boolean,
+    unlockedDays: number,
+    now: Date,
+  ): string {
+    if (!inSeason) {
+      return `Off-Season Archive · All ${ev.levels.length} Doors Open`;
+    }
+    if (unlockedDays >= ev.levels.length) {
+      return `All ${ev.levels.length} Doors Open`;
+    }
+    const remainingMs = getMsUntilNextEventDay(ev, now);
+    const nextLabel =
+      remainingMs !== null ? `Next stage in ${formatRemainingHoursMinutes(remainingMs)}` : 'Next stage soon';
+    return unlockedDays === 1
+      ? `Day 1 of ${ev.levels.length} Open · ${nextLabel}`
+      : `Days 1–${unlockedDays} Open · ${nextLabel}`;
+  }
+
   renderEventsUi(): void {
     const ev = this.getPrimarySeasonalEvent();
     if (!ev || !this.eventsGridEl) return;
@@ -377,7 +410,6 @@ export class MenuSheetsController {
     const editionYear = getEventEditionYear(trustedNow);
     const unlockedDays = getUnlockedEventDayCount(ev, trustedNow);
     const evProg = this.gallery.getEventProgress(ev.id, editionYear, ev.levels.length);
-    const clockInfo = getServerClockInfo();
 
     if (this.eventsSheet) {
       this.eventsSheet.dataset.viewTheme = String(ev.themeId);
@@ -408,22 +440,33 @@ export class MenuSheetsController {
     }
     if (this.eventsStatusPillEl) {
       this.eventsStatusPillEl.classList.toggle('is-offseason', !inSeason);
-      if (!inSeason) {
-        this.eventsStatusPillEl.textContent = `Off-Season Archive · All ${ev.levels.length} Doors Open`;
-      } else {
-        const clockTag =
-          clockInfo.source === 'cloudflare'
-            ? 'Cloudflare Time'
-            : clockInfo.source === 'override'
-              ? 'Simulated Calendar'
-              : 'Device Time';
-        this.eventsStatusPillEl.textContent =
-          unlockedDays >= ev.levels.length
-            ? `All ${ev.levels.length} Doors Open · ${clockTag}`
-            : unlockedDays === 1
-              ? `Day 1 of ${ev.levels.length} Open · ${clockTag}`
-              : `Days 1–${unlockedDays} Open · ${clockTag}`;
-      }
+      this.eventsStatusPillEl.textContent = this.formatEventsStatusText(ev, inSeason, unlockedDays, trustedNow);
+    }
+
+    this.clearEventsCountdownTimer();
+    if (inSeason && unlockedDays < ev.levels.length) {
+      const renderedUnlocked = unlockedDays;
+      this.eventsCountdownTimer = window.setInterval(() => {
+        if (!this.eventsSheet || this.eventsSheet.classList.contains('hidden')) {
+          this.clearEventsCountdownTimer();
+          return;
+        }
+        const now = getTrustedNow();
+        const nowUnlocked = getUnlockedEventDayCount(ev, now);
+        if (nowUnlocked !== renderedUnlocked) {
+          this.renderEventsUi();
+          this.refreshStartMenuCopy();
+          return;
+        }
+        if (this.eventsStatusPillEl) {
+          this.eventsStatusPillEl.textContent = this.formatEventsStatusText(
+            ev,
+            isSeasonalEventInSeason(ev, now),
+            nowUnlocked,
+            now,
+          );
+        }
+      }, 30_000);
     }
 
     this.cancelPreviewHydration();

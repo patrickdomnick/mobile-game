@@ -134,6 +134,24 @@ export interface LocalScoreMergeItem {
   cleanPct?: number;
 }
 
+export type FeedbackCategory = 'bug' | 'feedback' | 'idea';
+
+export interface FeedbackSubmission {
+  category: FeedbackCategory;
+  message: string;
+  displayName?: string;
+  appVersion?: string;
+  screen?: string;
+  levelKey?: string;
+  diagnostics?: Record<string, string | number | boolean | null>;
+}
+
+export interface FeedbackResult {
+  ok: boolean;
+  id?: string;
+  error?: string;
+}
+
 export function boardKeyToString(key: LeaderboardBoardKey): string {
   if (key.kind === 'curated') return `curated:${key.levelId}`;
   if (key.kind === 'daily') return `daily:${key.dateKey}`;
@@ -165,6 +183,7 @@ export interface LeaderboardProvider {
   unlinkDevice(): void;
   flushOutbox(): Promise<number>;
   resetCircuitBreaker(): void;
+  submitFeedback(submission: FeedbackSubmission): Promise<FeedbackResult>;
 }
 
 interface MockRivalRow {
@@ -671,5 +690,12 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
 
   resetCircuitBreaker(): void {
     // No-op in local mock mode
+  }
+
+  async submitFeedback(_submission: FeedbackSubmission): Promise<FeedbackResult> {
+    return {
+      ok: false,
+      error: 'preview_mode',
+    };
   }
 }

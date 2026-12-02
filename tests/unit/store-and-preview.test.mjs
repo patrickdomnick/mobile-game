@@ -876,6 +876,54 @@ test('Seasonal Events calendar gating, Cloudflare server clock sync, and yearly 
   eventsMod.resetServerClockForTests();
 });
 
+test('Seasonal countdown HH:MM helper & feedback markdown sanitizer work cleanly', async () => {
+  const eventsMod = await import('../../src/events.ts');
+  const syncMod = await import('../../scripts/sync-feedback-to-github.mjs');
+
+  const mockEvent = {
+    activeMonth: 12,
+    levels: Array.from({ length: 24 }, (_, idx) => ({ id: idx + 1 })),
+  };
+
+  const dec2Evening = new Date(2026, 11, 2, 19, 26, 0);
+  const msEvening = eventsMod.getMsUntilNextEventDay(mockEvent, dec2Evening);
+  assert.equal(eventsMod.formatRemainingHoursMinutes(msEvening), '04:34');
+
+  const dec2Late = new Date(2026, 11, 2, 23, 59, 40);
+  const msLate = eventsMod.getMsUntilNextEventDay(mockEvent, dec2Late);
+  assert.equal(eventsMod.formatRemainingHoursMinutes(msLate), '00:01');
+
+  const dec24 = new Date(2026, 11, 24, 12, 0, 0);
+  assert.equal(eventsMod.getMsUntilNextEventDay(mockEvent, dec24), null);
+
+  const jul15 = new Date(2026, 6, 15, 12, 0, 0);
+  assert.equal(eventsMod.getMsUntilNextEventDay(mockEvent, jul15), null);
+
+  const sanitized = syncMod.sanitizeMarkdown('Ping @patrickdomnick <script>alert(1)</script> ```js\ncode\n```');
+  assert.ok(!sanitized.includes('<script>'));
+  assert.ok(sanitized.includes('`@patrickdomnick`'));
+  assert.ok(!sanitized.includes('```'));
+
+  const issue = syncMod.buildIssuePayload({
+    id: 'rep-123',
+    category: 'bug',
+    message: 'Tray got stuck after undo @everyone <img src=x>',
+    display_name: 'Craptik',
+    app_version: '3.8.0',
+    platform: 'ios-pwa',
+    screen: 'playing',
+    level_key: 'curated:12',
+    diagnostics_json: JSON.stringify({ dpr: 3, viewport: '393x852' }),
+    created_at: Date.UTC(2026, 11, 2, 19, 0, 0),
+  });
+  assert.match(issue.title, /^🐞 \[Bug Report\]/);
+  assert.deepEqual(issue.labels, ['player-feedback', 'bug']);
+  assert.ok(issue.body.includes('`@everyone`'));
+  assert.ok(issue.body.includes('&lt;img src=x&gt;'));
+  assert.ok(issue.body.includes('curated:12'));
+});
+
+
 
 
 

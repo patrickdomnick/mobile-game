@@ -5,6 +5,8 @@ import {
   boardKeyToString,
   extractInitials,
   type CloudScoreRecord,
+  type FeedbackResult,
+  type FeedbackSubmission,
   type FullSyncResult,
   type LeaderboardConnectionState,
   type LeaderboardEntry,
@@ -898,6 +900,32 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       return Math.max(0, beforeCount - this.outbox.length);
     }
     return 0;
+  }
+
+  async submitFeedback(submission: FeedbackSubmission): Promise<FeedbackResult> {
+    const res = await this.safeJsonFetch<{ ok?: boolean; id?: string; error?: string }>('/api/feedback', {
+      method: 'POST',
+      token: this.auth?.token,
+      bypassCircuit: true,
+      body: {
+        category: submission.category,
+        message: submission.message,
+        displayName: submission.displayName ?? this.getPlayerName(),
+        appVersion: submission.appVersion ?? '',
+        screen: submission.screen ?? '',
+        levelKey: submission.levelKey ?? '',
+        platform: detectPlatformTag(),
+        diagnostics: submission.diagnostics ?? {},
+      },
+    });
+
+    if (res.ok && res.data?.ok) {
+      return { ok: true, id: res.data.id };
+    }
+    if (res.networkError) {
+      return { ok: false, error: 'offline' };
+    }
+    return { ok: false, error: res.data?.error ?? `http_${res.status}` };
   }
 }
 

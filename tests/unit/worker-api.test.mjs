@@ -12,6 +12,10 @@ const MIGRATION_0001 = fs.readFileSync(
   path.join(ROOT, 'workers/leaderboard/migrations/0001_initial.sql'),
   'utf8',
 );
+const MIGRATION_0002 = fs.readFileSync(
+  path.join(ROOT, 'workers/leaderboard/migrations/0002_feedback.sql'),
+  'utf8',
+);
 const SEED_BOUNDS = fs.readFileSync(path.join(ROOT, 'workers/leaderboard/seed-bounds.sql'), 'utf8');
 
 /** Minimal Cloudflare D1 adapter backed by Node 22 built-in SQLite for real SQL integration testing. */
@@ -19,6 +23,7 @@ function createSqliteD1() {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(MIGRATION_0001);
+  db.exec(MIGRATION_0002);
   db.exec(SEED_BOUNDS);
 
   const makeStmt = (sql, params = []) => ({
@@ -437,6 +442,74 @@ test('10 AI leaderboard players seed all 220 campaign + 24 Winter Advent boards,
 
   db.close();
 });
+
+test('POST /api/feedback validates messages, hashes client identity, enforces 60s rate limit, and attaches authenticated player context', async () => {
+  const { db, d1 } = createSqliteD1();
+  const env = { DB: d1, ALLOWED_ORIGINS: 'https://pearl-loom.neuenfeldt.dev' };
+
+  // 1. Short message rejected with 400
+  const tooShort = await reqJson(env, 'POST', '/api/feedback', {
+    body: { category: 'bug', message: 'hi' },
+  });
+  assert.equal(tooShort.status, 400);
+  assert.equal(tooShort.data.error, 'message_too_short');
+
+  // 2. Anonymous submission stores pending row with hashed client_hash
+  const anonRes = await reqJson(env, 'POST', '/api/feedback', {
+    headers: { 'CF-Connecting-IP': '203.0.113.9', 'User-Agent': 'Mozilla/5.0 iPhone' },
+    body: {
+      category: 'bug',
+      message: 'Pearl tray clipped slightly on landscape rotate.',
+      appVersion: '3.8.0',
+      screen: 'playing',
+      levelKey: 'curated:12',
+      platform: 'ios-pwa',
+      diagnostics: { dpr: 3, viewport: '393x852' },
+    },
+  });
+  assert.equal(anonRes.status, 201);
+  assert.equal(anonRes.data.ok, true);
+  assert.equal(anonRes.data.status, 'pending');
+  assert.ok(anonRes.data.id);
+
+  const storedAnon = db
+    .prepare(`SELECT user_id, client_hash, category, status, level_key FROM feedback_reports WHERE id = ?1`)
+    .get(anonRes.data.id);
+  assert.equal(storedAnon.user_id, null);
+  assert.equal(storedAnon.category, 'bug');
+  assert.equal(storedAnon.status, 'pending');
+  assert.equal(storedAnon.level_key, 'curated:12');
+  assert.ok(!storedAnon.client_hash.includes('203.0.113.9'), 'raw IP must never be stored in D1');
+
+  // 3. Immediate repeat from same client triggers 429 cooldown
+  const spamRes = await reqJson(env, 'POST', '/api/feedback', {
+    headers: { 'CF-Connecting-IP': '203.0.113.9' },
+    body: { category: 'idea', message: 'Another rapid report within 60 seconds.' },
+  });
+  assert.equal(spamRes.status, 429);
+  assert.equal(spamRes.data.error, 'rate_limited');
+
+  // 4. Authenticated player attaches user_id and display_name
+  const auth = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: { displayName: 'Craptik', platform: 'ios-pwa' },
+  });
+  assert.equal(auth.status, 201);
+
+  const authedRes = await reqJson(env, 'POST', '/api/feedback', {
+    token: auth.data.token,
+    body: { category: 'idea', message: 'Would love a Spring Blossom seasonal world!' },
+  });
+  assert.equal(authedRes.status, 201);
+  const storedAuthed = db
+    .prepare(`SELECT user_id, display_name, category FROM feedback_reports WHERE id = ?1`)
+    .get(authedRes.data.id);
+  assert.equal(storedAuthed.user_id, auth.data.userId);
+  assert.equal(storedAuthed.display_name, 'Craptik');
+  assert.equal(storedAuthed.category, 'idea');
+
+  db.close();
+});
+
 
 
 

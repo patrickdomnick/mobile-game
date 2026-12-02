@@ -13,6 +13,7 @@ import {
   buildCuratedBoardMeta,
   buildDailyBoardMeta,
   buildEventBoardMeta,
+  type FeedbackCategory,
   type LeaderboardBoardMeta,
   type LeaderboardSnapshot,
   type LeaderboardUserRun,
@@ -47,6 +48,8 @@ import {
 } from './wasmBridge';
 
 export type { GameTestBridge, GameTestState, ScreenMode, SheetName };
+
+declare const __APP_VERSION__: string | undefined;
 
 const FIXED_DT = 1 / 60;
 const SOLAR_SYNC_INTERVAL_MS = 15_000;
@@ -150,6 +153,14 @@ async function bootstrap(): Promise<void> {
   const syncLinkForm = document.getElementById('sync-link-form') as HTMLFormElement | null;
   const syncCodeInput = document.getElementById('input-sync-code') as HTMLInputElement | null;
   const syncFeedbackMsg = document.getElementById('sync-feedback-msg');
+
+  const feedbackForm = document.getElementById('settings-feedback-form') as HTMLFormElement | null;
+  const feedbackMessageInput = document.getElementById('input-feedback-message') as HTMLTextAreaElement | null;
+  const feedbackDiagCheckbox = document.getElementById('input-feedback-diag') as HTMLInputElement | null;
+  const feedbackCharCountEl = document.getElementById('feedback-char-count');
+  const feedbackSubmitBtn = document.getElementById('btn-feedback-submit') as HTMLButtonElement | null;
+  const feedbackStatusMsg = document.getElementById('feedback-status-msg');
+  const feedbackCatBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-feedback-category]'));
 
   const closeGalleryBtn = document.getElementById('btn-close-gallery');
   const closeEventsBtn = document.getElementById('btn-close-events');
@@ -1640,6 +1651,105 @@ async function bootstrap(): Promise<void> {
       setSyncFeedback('Device unlinked. Future scores will use a fresh profile.', false);
       updateSyncUi();
       sheets.refreshAll();
+    });
+
+    // Settings: In-Game Bug Report & Feedback (D1 -> Daily GitHub Issues Sync)
+    let activeFeedbackCategory: FeedbackCategory = 'bug';
+    const setFeedbackStatus = (msg: string | null, isError = false): void => {
+      if (!feedbackStatusMsg) return;
+      if (!msg) {
+        feedbackStatusMsg.classList.add('hidden');
+        feedbackStatusMsg.textContent = '';
+        return;
+      }
+      feedbackStatusMsg.textContent = msg;
+      feedbackStatusMsg.classList.remove('hidden');
+      feedbackStatusMsg.classList.toggle('is-error', isError);
+    };
+    const updateFeedbackCharCount = (): void => {
+      if (!feedbackCharCountEl || !feedbackMessageInput) return;
+      feedbackCharCountEl.textContent = `${feedbackMessageInput.value.length} / 1000`;
+    };
+    for (const btn of feedbackCatBtns) {
+      btn.addEventListener('click', () => {
+        soundscape.unlock();
+        soundscape.playUiTap(settings.hapticsEnabled);
+        const raw = btn.dataset.feedbackCategory;
+        activeFeedbackCategory = raw === 'idea' || raw === 'feedback' ? raw : 'bug';
+        for (const b of feedbackCatBtns) {
+          const active = b === btn;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+      });
+    }
+    feedbackMessageInput?.addEventListener('input', updateFeedbackCharCount);
+    feedbackMessageInput?.addEventListener('blur', resetSafariViewportScroll);
+    feedbackForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      const message = (feedbackMessageInput?.value ?? '').trim();
+      if (message.length < 5) {
+        setFeedbackStatus('Please write at least 5 characters before sending.', true);
+        return;
+      }
+      if (leaderboard.getMode() !== 'cloudflare') {
+        setFeedbackStatus('Feedback requires live server mode (unavailable in local preview).', true);
+        return;
+      }
+
+      if (feedbackSubmitBtn) feedbackSubmitBtn.disabled = true;
+      setFeedbackStatus('Sending report…', false);
+
+      const snapNow = sim.readState(getAspect());
+      const includeDiag = Boolean(feedbackDiagCheckbox?.checked ?? true);
+      const appVer = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
+      const levelKey =
+        snapNow.mode === 'curated'
+          ? `curated:${snapNow.levelIndex}`
+          : snapNow.mode === 'daily'
+            ? `daily:${snapNow.seed}`
+            : snapNow.mode === 'event'
+              ? `event:${activeEventContext?.eventId ?? 'christmas'}-${activeEventContext?.editionYear ?? getEventEditionYear()}:${activeEventContext?.day ?? 1}`
+              : snapNow.mode;
+
+      const res = await leaderboard.submitFeedback({
+        category: activeFeedbackCategory,
+        message,
+        displayName: gallery.getPlayerName(),
+        appVersion: appVer,
+        screen: screenMode,
+        levelKey,
+        diagnostics: includeDiag
+          ? {
+              appVersion: appVer,
+              standalone: isStandalonePwa(),
+              mode: snapNow.mode,
+              levelName: snapNow.levelName,
+              theme: snapNow.themeIndex,
+              viewport: `${window.innerWidth}x${window.innerHeight}`,
+              dpr: Number((window.devicePixelRatio || 1).toFixed(2)),
+              online: typeof navigator !== 'undefined' ? navigator.onLine : true,
+            }
+          : {},
+      });
+
+      if (feedbackSubmitBtn) feedbackSubmitBtn.disabled = false;
+
+      if (res.ok) {
+        if (feedbackMessageInput) feedbackMessageInput.value = '';
+        updateFeedbackCharCount();
+        setFeedbackStatus('Thanks! Your report was saved and will sync to our issue tracker.', false);
+      } else if (res.error === 'rate_limited') {
+        setFeedbackStatus('Please wait 60 seconds before sending another report.', true);
+      } else if (res.error === 'daily_limit_reached') {
+        setFeedbackStatus('Daily report limit reached — please try again tomorrow.', true);
+      } else if (res.error === 'offline') {
+        setFeedbackStatus('Offline or server unreachable — please try again when connected.', true);
+      } else {
+        setFeedbackStatus('Could not send report right now. Please try again later.', true);
+      }
     });
 
     // Cross-platform Desktop / iPad keyboard shortcut: Escape closes the topmost open sheet cleanly!

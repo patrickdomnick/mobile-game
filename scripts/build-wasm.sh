@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -d "${HOME}/.local/toolchains/go" ]]; then
+  export GOROOT="${HOME}/.local/toolchains/go"
+fi
+if [[ -d "${HOME}/.local/toolchains/tinygo/bin" ]]; then
+  export PATH="${HOME}/.local/toolchains/tinygo/bin:${HOME}/.local/toolchains/go/bin:${PATH}"
+fi
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_FILE="${ROOT_DIR}/public/game.wasm"
 MAX_BYTES=256000 # 250 KB budget from docs/specs/00-platform-and-tech.md

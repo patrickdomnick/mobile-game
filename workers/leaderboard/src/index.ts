@@ -890,6 +890,109 @@ export default {
         });
       }
 
+      // 10. Submit Player Feedback / Bug Report (stored in D1, synced daily to GitHub Issues)
+      if (request.method === 'POST' && path === '/api/feedback') {
+        const body = (await request.json().catch(() => ({}))) as {
+          category?: unknown;
+          message?: unknown;
+          displayName?: unknown;
+          appVersion?: unknown;
+          screen?: unknown;
+          levelKey?: unknown;
+          platform?: unknown;
+          diagnostics?: unknown;
+        };
+
+        const rawCat = typeof body.category === 'string' ? body.category.trim().toLowerCase() : 'feedback';
+        const category = rawCat === 'bug' || rawCat === 'idea' || rawCat === 'feedback' ? rawCat : 'feedback';
+        const message =
+          typeof body.message === 'string'
+            ? body.message.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').trim()
+            : '';
+
+        if (message.length < 5) {
+          return json(request, env, { error: 'message_too_short' }, 400);
+        }
+        if (message.length > 1500) {
+          return json(request, env, { error: 'message_too_long' }, 400);
+        }
+
+        const user = await authenticate(request, env);
+        const clientIdentity = user?.userId ?? request.headers.get('CF-Connecting-IP') ?? 'anonymous';
+        const clientHash = await sha256Hex(`feedback:${clientIdentity}`);
+        const now = Date.now();
+
+        const recentRow = await env.DB.prepare(
+          `SELECT created_at FROM feedback_reports WHERE client_hash = ?1 ORDER BY created_at DESC LIMIT 1`,
+        )
+          .bind(clientHash)
+          .first<{ created_at: number }>();
+
+        if (recentRow && now - Number(recentRow.created_at) < 60_000) {
+          logEvent('feedback_rate_limited', { reason: 'cooldown_60s' });
+          return json(request, env, { error: 'rate_limited', retryAfterSec: 60 }, 429);
+        }
+
+        const dayCountRow = await env.DB.prepare(
+          `SELECT COUNT(*) AS cnt FROM feedback_reports WHERE client_hash = ?1 AND created_at > ?2`,
+        )
+          .bind(clientHash, now - 86_400_000)
+          .first<{ cnt: number }>();
+
+        if (Number(dayCountRow?.cnt ?? 0) >= 8) {
+          logEvent('feedback_rate_limited', { reason: 'daily_cap' });
+          return json(request, env, { error: 'daily_limit_reached' }, 429);
+        }
+
+        const cleanMeta = (v: unknown, maxLen: number): string =>
+          typeof v === 'string' ? v.replace(/[\r\n\t\x00-\x1f\x7f]/g, ' ').trim().slice(0, maxLen) : '';
+
+        const displayName = user?.displayName ?? sanitizeDisplayName(body.displayName);
+        const appVersion = cleanMeta(body.appVersion, 32);
+        const screen = cleanMeta(body.screen, 32);
+        const levelKey = cleanMeta(body.levelKey, 48);
+        const platform = cleanMeta(body.platform, 32) || 'web';
+        const userAgent = cleanMeta(request.headers.get('User-Agent') ?? '', 240);
+
+        let diagnosticsJson = '{}';
+        if (body.diagnostics && typeof body.diagnostics === 'object' && !Array.isArray(body.diagnostics)) {
+          try {
+            const rawDiag = JSON.stringify(body.diagnostics);
+            diagnosticsJson = rawDiag.length <= 2048 ? rawDiag : '{}';
+          } catch {
+            diagnosticsJson = '{}';
+          }
+        }
+
+        const id = crypto.randomUUID();
+        await env.DB.prepare(
+          `INSERT INTO feedback_reports (
+             id, user_id, client_hash, category, message, display_name,
+             app_version, screen, level_key, platform, user_agent, diagnostics_json,
+             status, created_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13)`,
+        )
+          .bind(
+            id,
+            user?.userId ?? null,
+            clientHash,
+            category,
+            message,
+            displayName,
+            appVersion,
+            screen,
+            levelKey,
+            platform,
+            userAgent,
+            diagnosticsJson,
+            now,
+          )
+          .run();
+
+        logEvent('feedback_submitted', { category, platform });
+        return json(request, env, { ok: true, id, status: 'pending' }, 201);
+      }
+
       return json(request, env, { error: 'not_found' }, 404);
     } catch (err) {
       logEvent('internal_error', { path, message: err instanceof Error ? err.message : 'unknown' });
