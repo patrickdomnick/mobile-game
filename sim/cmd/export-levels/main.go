@@ -6,7 +6,7 @@ import (
 	"math"
 	"os"
 
-	"github.com/patrickdomnick/mobile-game/sim"
+	"github.com/patrickdomnick/pearl-loom/sim"
 )
 
 type chapterJSON struct {

@@ -111,7 +111,7 @@ Informed by real-device playtesting of v2.3:
 2. **Instant Level Completion Screen (`~0.35s` instead of `~2.2s`)**:
    - Gate `#overlay-complete` on `phase === 'complete' && flyingCount === 0` (the exact moment the final pearl lands on the embroidery hoop!) instead of waiting for `CelebrateT` and all shimmer bursts to decay (`!isAnimating`). The celebratory hoop shimmer continues live behind the completion card.
 3. **Real iPhone 16 Safari Taptic Engine Haptics**:
-   - Supplement `navigator.vibrate()` (unsupported in WebKit/iOS Safari) with the iOS 17.4+/18+/26+ Safari `<input type="checkbox" switch>` label-click bridge inside [`src/audio/soundscape.ts`](file:///home/antigravity/patrickdomnick/mobile-game/src/audio/soundscape.ts), firing real native Taptic Engine clicks synchronously on tile taps and button presses in standalone Safari PWA mode.
+   - Supplement `navigator.vibrate()` (unsupported in WebKit/iOS Safari) with the iOS 17.4+/18+/26+ Safari `<input type="checkbox" switch>` label-click bridge inside [`src/audio/soundscape.ts`](../../src/audio/soundscape.ts), firing real native Taptic Engine clicks synchronously on tile taps and button presses in standalone Safari PWA mode.
 
 ---
 
@@ -167,13 +167,13 @@ Informed by real-device standalone PWA playtesting of v2.6:
    - Load JSON levels dynamically into WASM via a zero-alloc flat staging buffer (`sim_custom_level_ptr` / `sim_load_custom_level`) so new or updated levels can be pushed to the server without rebuilding or updating the app binary.
    - Gallery UI, Chapter counts, and Journey progression react dynamically to the loaded catalog.
 5. **200-Level 4-Campaign Architecture Plan (Plan Only — Not Yet Built)**:
-   - Captured in [`docs/specs/03-campaign-200-plan.md`](file:///home/antigravity/patrickdomnick/mobile-game/docs/specs/03-campaign-200-plan.md) for review before authoring all 200 levels.
+   - Captured in [`docs/specs/03-campaign-200-plan.md`](./03-campaign-200-plan.md) for review before authoring all 200 levels.
 
 ---
 
 ## 9. Pearl Loom v2.8 Design Delta — Campaign Testrun (`Status: Locked`)
 
-Validating the core **4-Campaign Progressive Philosophy** before generating the full 200-level catalog (see [`docs/specs/03-campaign-200-plan.md`](file:///home/antigravity/patrickdomnick/mobile-game/docs/specs/03-campaign-200-plan.md)):
+Validating the core **4-Campaign Progressive Philosophy** before generating the full 200-level catalog (see [`docs/specs/03-campaign-200-plan.md`](./03-campaign-200-plan.md)):
 
 1. **4 Independent Campaigns × 13 Levels = 52 Curated Levels (Testrun)**:
    - All 4 themed campaigns (**Jewel Atelier**, **Cyber Arcade**, **Pop Studio**, **Cathedral Glass**) are unlocked from Day 1 with independent progress.
@@ -220,7 +220,7 @@ Elevating end-of-puzzle momentum and making Hints genuinely trustworthy on hard 
 
 1. **Final-Color Victory Rush Mode (`finalColorMode`)**:
    - Automatically engages when strictly **1 hoop color remains** (`remainingColors == 1 && Phase == Playing`) — the win is effectively in hand, so the game shifts into a snappy, effortless victory lap:
-   - **Upbeat Rush Music**: Shifts [`ProceduralSoundscape`](file:///home/antigravity/patrickdomnick/mobile-game/src/audio/soundscape.ts) from calm atelier droplets into a bright, rhythmic Lydian victory-stretch arpeggio groove (auto-reverting on completion, reset, undo back to 2+ colors, or Start Menu).
+   - **Upbeat Rush Music**: Shifts [`ProceduralSoundscape`](../../src/audio/soundscape.ts) from calm atelier droplets into a bright, rhythmic Lydian victory-stretch arpeggio groove (auto-reverting on completion, reset, undo back to 2+ colors, or Start Menu).
    - **Zero Jiggles & Zero Gem Highlights**: Immediately clears and suppresses all `ColorGlowT` gem highlights, load/unlock wiggles, and periodic active/rainbow wiggles — only 1 color is left, so the board stays calm and crystal-clear.
    - **Snappier Motion & UI**: Nearly 2× faster pearl flight (`0.16s`), tighter tray cascade stagger (`0.03s`), faster hoop bloom (`9.5/s`), faster rolling score ticker, snappier floating callouts, and `FINISH` HUD caption.
    - **Zero-Error Auto-Resolve Tap Queue**: Tapping any blocked or locked gem in Final-Color Mode produces **zero error** (no red blocker flash, no error buzz, no error shake) and instead **queues** the gem (`AutoQueue`, confirmed with a crisp queue tick chime & subtle queued tile border). The moment its path/locks clear, queued gems automatically cascade into the hoop in rapid domino rhythm (`~55ms` beat).

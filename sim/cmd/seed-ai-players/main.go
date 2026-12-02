@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/patrickdomnick/mobile-game/sim"
+	"github.com/patrickdomnick/pearl-loom/sim"
 )
 
 func computeLevelMaxScore(art sim.ArtworkDef) uint32 {

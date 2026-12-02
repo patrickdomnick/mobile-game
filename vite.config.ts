@@ -88,7 +88,7 @@ function emitVersionJsonPlugin(): Plugin {
 }
 
 export default defineConfig({
-  // Relative base so the same dist/ works at both http://localhost:4173/ and GitHub Pages (/mobile-game/)
+  // Relative base so the same dist/ works at http://localhost:4173/, https://pearl-loom.neuenfeldt.dev/, and GitHub Pages (/pearl-loom/)
   base: './',
   define: {
     __APP_BUILD_ID__: JSON.stringify(APP_BUILD_ID),

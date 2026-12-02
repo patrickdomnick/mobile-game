@@ -5,7 +5,7 @@ package main
 import (
 	"unsafe"
 
-	"github.com/patrickdomnick/mobile-game/sim"
+	"github.com/patrickdomnick/pearl-loom/sim"
 )
 
 var engine sim.Engine

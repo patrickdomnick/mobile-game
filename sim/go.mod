@@ -1,3 +1,3 @@
-module github.com/patrickdomnick/mobile-game/sim
+module github.com/patrickdomnick/pearl-loom/sim
 
 go 1.26
