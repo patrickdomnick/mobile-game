@@ -363,7 +363,7 @@ func (e *Engine) Reset() {
 		e.LoadDaily(e.LastSeed)
 		return
 	}
-	if e.Mode == 0 && e.hasCustomLevel {
+	if (e.Mode == 0 || e.Mode == 4) && e.hasCustomLevel {
 		e.loadArtwork(e.lastCustomArt)
 		return
 	}
@@ -373,7 +373,7 @@ func (e *Engine) Reset() {
 	e.LoadCuratedLevel(e.LevelIndex)
 }
 
-// SetTheme switches the active visual theme (0..3) immediately (retained for diagnostics/tests).
+// SetTheme switches the active visual theme (0..4) immediately (retained for diagnostics/tests).
 func (e *Engine) SetTheme(idx int) {
 	if idx < 0 {
 		idx = 0
@@ -398,9 +398,9 @@ func (e *Engine) LoadCuratedLevel(idx int) {
 	e.loadArtwork(CuratedArtworks[idx])
 }
 
-// LoadCustomLevel loads a curated level parsed from remote/cached levels.json via CustomLevelBuf.
+// LoadCustomLevel loads a curated or seasonal event level parsed from remote/cached levels.json via CustomLevelBuf.
 // Staging layout (14-float header):
-// [id, chapter, theme, cols, rows, difficulty, seedLo, seedHi, flags(bit0=noBlockers), maxHearts, maxRainbows, maxHidden, maxLocked, boardShape, ...stitches(x,z,color,layer)].
+// [id, chapter, theme, cols, rows, difficulty, seedLo, seedHi, flags(bit0=noBlockers, bit1=seasonalEvent), maxHearts, maxRainbows, maxHidden, maxLocked, boardShape, ...stitches(x,z,color,layer)].
 func (e *Engine) LoadCustomLevel(stitchCount int) bool {
 	if stitchCount < 1 || stitchCount > MaxHoopPearls {
 		return false
@@ -476,7 +476,11 @@ func (e *Engine) LoadCustomLevel(stitchCount int) bool {
 		Stitches:    stitches,
 	}
 	e.LevelIndex = id
-	e.Mode = 0
+	if (flags & 2) != 0 {
+		e.Mode = 4
+	} else {
+		e.Mode = 0
+	}
 	e.LastSeed = seed
 	e.hasCustomLevel = true
 	e.lastCustomArt = art

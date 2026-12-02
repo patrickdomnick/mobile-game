@@ -49,6 +49,20 @@
   --primary-ink: #ffffff;
 }
 
+[data-theme='4'] {
+  --hud-bg: rgba(11, 30, 21, 0.84);
+  --hud-bg-elevated: rgba(16, 42, 30, 0.94);
+  --hud-border: rgba(245, 200, 96, 0.50);
+  --hud-shadow: rgba(4, 14, 9, 0.52);
+  --ink: #fdf9f0;
+  --ink-muted: rgba(232, 224, 208, 0.82);
+  --accent: #f7c948;
+  --accent-2: #e0203a;
+  --modal-bg: rgba(10, 26, 19, 0.94);
+  --primary-grad: linear-gradient(135deg, #c91832 0%, #e02a3d 48%, #f5be36 100%);
+  --primary-ink: #ffffff;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -2092,6 +2106,81 @@ html.is-standalone #app {
   background:
     radial-gradient(circle at 50% 6%, rgba(190, 92, 255, 0.24), transparent 48%),
     linear-gradient(180deg, #120d26 0%, #0e0a1e 100%);
+}
+
+.sheet-themed[data-view-theme='4'] {
+  --hud-bg: rgba(11, 31, 22, 0.92);
+  --hud-bg-elevated: rgba(17, 45, 32, 0.97);
+  --hud-border: rgba(247, 201, 72, 0.46);
+  --ink: #fdf9f0;
+  --ink-muted: rgba(232, 224, 208, 0.82);
+  --accent: #f7c948;
+  --primary-grad: linear-gradient(135deg, #c91832 0%, #e02a3d 48%, #f5be36 100%);
+  --primary-ink: #ffffff;
+  background:
+    radial-gradient(circle at 86% 8%, rgba(224, 32, 58, 0.24), transparent 44%),
+    radial-gradient(circle at 14% 20%, rgba(247, 201, 72, 0.20), transparent 44%),
+    linear-gradient(180deg, #0b2419 0%, #071911 100%);
+}
+
+.sheet-themed[data-view-theme='4'] .square-level-card.is-stars-3 {
+  border-color: rgba(247, 201, 72, 0.88);
+  box-shadow: 0 0 0 1px rgba(247, 201, 72, 0.32), 0 12px 26px rgba(224, 32, 58, 0.22);
+}
+
+.mode-btn-christmas {
+  min-height: 58px;
+  padding: 10px 15px;
+  background: linear-gradient(135deg, #b8142c 0%, #146c3e 62%, #0f4f2d 100%);
+  color: #fdf9f0;
+  border: 2px solid rgba(247, 201, 72, 0.82);
+  box-shadow: 0 5px 0 rgba(8, 42, 24, 0.72), 0 12px 26px rgba(184, 20, 44, 0.36);
+}
+
+.mode-btn-christmas .mode-btn-badge {
+  color: #ffe382;
+  opacity: 1;
+}
+
+.mode-btn-christmas .mode-btn-main {
+  font-size: 16.5px;
+}
+
+.events-banner {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  border-color: rgba(247, 201, 72, 0.52);
+  background:
+    radial-gradient(circle at 92% 16%, rgba(224, 32, 58, 0.22), transparent 52%),
+    var(--hud-bg-elevated);
+}
+
+.events-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.events-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(247, 201, 72, 0.16);
+  border: 1px solid rgba(247, 201, 72, 0.44);
+  color: #ffe48a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.events-status-pill.is-offseason {
+  background: rgba(56, 199, 245, 0.16);
+  border-color: rgba(56, 199, 245, 0.44);
+  color: #b7ecff;
 }
 
 /* ========================================================================= */

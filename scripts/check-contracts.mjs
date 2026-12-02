@@ -222,6 +222,16 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
     );
   }
 
+  const goEvents = readText('sim/events.go');
+  const expectedChristmasDays = extractConst(goEvents, 'ChristmasEventDays') ?? 24;
+  const exportedEvents = Array.isArray(levelsJson.events) ? levelsJson.events : [];
+  const christmasEv = exportedEvents.find((ev) => ev?.id === 'christmas');
+  if (!christmasEv || !Array.isArray(christmasEv.levels) || christmasEv.levels.length !== expectedChristmasDays) {
+    errors.push(
+      `Catalog parity: public/levels.json seasonal event "christmas" has ${christmasEv?.levels?.length ?? 0} levels != sim/events.go ChristmasEventDays (${expectedChristmasDays}). Re-run "cd sim && go run ./cmd/export-levels".`,
+    );
+  }
+
   // -------------------------------------------------------------------------
   // 7. Cloudflare Leaderboard API Contract & Bounds Parity Guard
   // -------------------------------------------------------------------------
@@ -229,6 +239,7 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
   const workerSrc = readText('workers/leaderboard/src/index.ts');
   const seedBounds = readText('workers/leaderboard/seed-bounds.sql');
   const requiredRoutes = [
+    '/api/health',
     '/api/auth/anon',
     '/api/auth/sync-code',
     '/api/auth/link',
@@ -246,36 +257,38 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
       errors.push(`API contract: Worker workers/leaderboard/src/index.ts missing handler for "${route}".`);
     }
   }
-  if (!workerSrc.includes('/api/health')) {
-    errors.push('API contract: Worker workers/leaderboard/src/index.ts missing /api/health probe.');
-  }
   const boundMatches = [
     ...seedBounds.matchAll(
-      /^INSERT OR REPLACE INTO level_bounds \(board_key, pearls, max_score\) VALUES \('curated:(\d+)',\s*(\d+),\s*(\d+)\);$/gm,
+      /^INSERT OR REPLACE INTO level_bounds \(board_key, pearls, max_score\) VALUES \('([^']+)',\s*(\d+),\s*(\d+)\);$/gm,
     ),
   ];
-  if (boundMatches.length !== expectedTotal) {
+  const expectedEventTotal = exportedEvents.reduce(
+    (sum, ev) => sum + (Array.isArray(ev?.levels) ? ev.levels.length : 0),
+    0,
+  );
+  const expectedBoundsTotal = expectedTotal + expectedEventTotal;
+  if (boundMatches.length !== expectedBoundsTotal) {
     errors.push(
-      `Backend bounds parity: workers/leaderboard/seed-bounds.sql has ${boundMatches.length} rows != Go total (${expectedTotal}). Re-run "pnpm lb:export-sql".`,
+      `Backend bounds parity: workers/leaderboard/seed-bounds.sql has ${boundMatches.length} rows != expected total (${expectedTotal} curated + ${expectedEventTotal} seasonal = ${expectedBoundsTotal}). Re-run "pnpm lb:export-sql".`,
     );
-  } else if (Array.isArray(levelsJson.levels)) {
-    const boundsById = new Map();
+  } else {
+    const boundsByKey = new Map();
     for (const m of boundMatches) {
-      boundsById.set(Number(m[1]), { pearls: Number(m[2]), maxScore: Number(m[3]) });
+      boundsByKey.set(m[1], { pearls: Number(m[2]), maxScore: Number(m[3]) });
     }
-    for (const lvl of levelsJson.levels) {
-      const row = boundsById.get(lvl.id);
+    const validateBoundRow = (boardKey, lvl) => {
+      const row = boundsByKey.get(boardKey);
       if (!row) {
-        errors.push(`Backend bounds parity: missing curated:${lvl.id} in workers/leaderboard/seed-bounds.sql.`);
-        continue;
+        errors.push(`Backend bounds parity: missing ${boardKey} in workers/leaderboard/seed-bounds.sql.`);
+        return false;
       }
       const stitches = Array.isArray(lvl.stitches) ? lvl.stitches : [];
       const expectedPearls = stitches.length;
       if (row.pearls !== expectedPearls) {
         errors.push(
-          `Backend bounds parity: curated:${lvl.id} has pearls=${row.pearls} in seed-bounds.sql != stitches.length (${expectedPearls}). Re-run "pnpm lb:export-sql".`,
+          `Backend bounds parity: ${boardKey} has pearls=${row.pearls} in seed-bounds.sql != stitches.length (${expectedPearls}). Re-run "pnpm lb:export-sql".`,
         );
-        break;
+        return false;
       }
       const colorSet = new Set();
       const layerSet = new Set();
@@ -297,15 +310,28 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
         125 * multSum + colors * 500 + layers * 750 + 2250 + hearts * 600 + rainbows * 250;
       if (row.maxScore < theoreticalCeiling) {
         errors.push(
-          `Backend bounds parity: curated:${lvl.id} max_score (${row.maxScore}) < sim/gameplay.go theoretical 125x ceiling (${theoreticalCeiling}). Re-run "pnpm lb:export-sql".`,
+          `Backend bounds parity: ${boardKey} max_score (${row.maxScore}) < sim/gameplay.go theoretical 125x ceiling (${theoreticalCeiling}). Re-run "pnpm lb:export-sql".`,
         );
-        break;
+        return false;
       }
       if (row.maxScore > theoreticalCeiling * 2) {
         errors.push(
-          `Backend bounds parity: curated:${lvl.id} max_score (${row.maxScore}) unexpectedly exceeds 2x theoretical ceiling (${theoreticalCeiling}).`,
+          `Backend bounds parity: ${boardKey} max_score (${row.maxScore}) unexpectedly exceeds 2x theoretical ceiling (${theoreticalCeiling}).`,
         );
-        break;
+        return false;
+      }
+      return true;
+    };
+
+    if (Array.isArray(levelsJson.levels)) {
+      for (const lvl of levelsJson.levels) {
+        if (!validateBoundRow(`curated:${lvl.id}`, lvl)) break;
+      }
+    }
+    for (const ev of exportedEvents) {
+      if (!Array.isArray(ev?.levels)) continue;
+      for (const lvl of ev.levels) {
+        if (!validateBoundRow(`event:${ev.id}:${lvl.id}`, lvl)) break;
       }
     }
   }
@@ -319,4 +345,6 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log('✓ Contract guard passed (Go/TS/WGSL ABI parity, WGSL keywords, linear PBR, zero-spoiler, clean CSS, PWA subpath, 220-level catalog & Cloudflare API parity)');
+console.log(
+  '✓ Contract guard passed (Go/TS/WGSL ABI parity, WGSL keywords, linear PBR, zero-spoiler, clean CSS, PWA subpath, 220-level + seasonal catalog & Cloudflare API parity)',
+);

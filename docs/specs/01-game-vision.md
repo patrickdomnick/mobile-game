@@ -370,7 +370,27 @@ Rewarding spatial board-clearing moments with immediate, cohesive color-matched 
 
 ---
 
-## 18. Iteration Log
+## 18. Pearl Loom v3.7 Design Delta — Seasonal Events & Winter Advent (Christmas 1–24) (`Status: Locked`)
+
+Introducing an extensible **Seasonal Events** framework starting with **Winter Advent (Christmas, Days 1–24)**, designed to scale cleanly to future yearly editions and additional holiday events:
+
+1. **Advent Calendar Gating & Cloudflare Edge Time Sync (`src/events.ts`, `workers/leaderboard/`)**:
+   - **Cloudflare Authoritative Clock**: Every Worker response exposes `X-Server-Time` (`Access-Control-Expose-Headers`) and `/api/health` returns `serverTimeMs`, syncing a persisted `clockOffsetMs` so Advent door unlocks follow true Cloudflare time rather than mutable local clocks (with graceful offline fallback).
+   - **December (In-Season)**: Directly accessible from a festive **Winter Advent** button on the Start Menu. Each Advent day unlocks one door without requiring prior days to be beaten (`Dec 1` → Day 1; `Dec 2` → Days 1–2; ... `Dec 24–31` → all 24 days).
+   - **Outside December (Jan–Nov Off-Season)**: Hidden from the Start Menu and tucked cleanly inside **Settings → Advanced → Seasonal Events**, where all 24 Advent levels are unlocked and playable anytime.
+2. **Dedicated WebGPU Christmas World (`Theme 4 — Winter Advent`, `src/renderer/raytrace.wgsl`)**:
+   - Deep evergreen pine & winter-night velvet desk with softly drifting golden fairy-light & snow sparkles, candy-cane & antique gold embroidery hoop rim over warm cream winter linen, holly-velvet tray & board frame, frost-kissed ivory tiles, warm candlelight locked clasps, and glossy Christmas bauble pearls in a 6-color holiday jewel palette (*Holly Crimson*, *Evergreen Pine*, *Tinsel Gold*, *Glacier Ice*, *Sugarplum Berry*, *Snowflake Ivory*).
+   - Core worlds (`0..3`) remain unchanged for Daily Stitch and Random Studio (`NumCoreThemes = 4`).
+3. **Festive Procedural Holiday Music (`src/audio/soundscape.ts`)**:
+   - Switches smoothly into a warm 3/4 **Winter Music Box & Celesta** waltz with gentle sleigh-bell shimmer and holiday carillon completion fanfare while browsing or playing Christmas Advent levels.
+4. **24 Progressive, 3-Star Verified Advent Levels (`sim/events.go`, `sim/artworks_shapes.go`)**:
+   - Mirrors the core campaign's difficulty curve & gradual Special Pearl rollout (`Day 1` warm-up → `Day 2 ♥` → `Day 9 🌈` → `Day 13 ?` → `Day 17 🔒` → `Day 24` Grand `8×8` Christmas Eve finale), accented by 6 sculpted Christmas pixel-art board shapes (*Christmas Tree*, *Gift Box*, *Snowflake*, *Bell*, *Advent Wreath*, *Bethlehem Star*).
+5. **Future-Proof Yearly Leaderboards & Multi-Device Cloud Sync**:
+   - Year-scoped keys (`event:christmas-<YYYY>:1..24`) validated by the Worker against template physics bounds (`event:christmas:1..24` in `seed-bounds.sql`) so future December editions work automatically with zero manual SQL re-seeding, full Rank Pills, Level Complete Rank Spotlight, Top-3 Podium, and bi-directional **Highest Score Wins** sync across devices.
+
+---
+
+## 19. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
@@ -396,4 +416,5 @@ Rewarding spatial board-clearing moments with immediate, cohesive color-matched 
 | 2026-11-30 | **Pearl Loom v3.4 — Level & Daily Leaderboards (Visual Showcase + Mock Data)** | **Shipped & Verified** | Backend-ready `LeaderboardProvider` + physics-calibrated deterministic `MockLeaderboardProvider` across all 220 Campaign levels & Daily Stitch; Level Complete Compact Rank Spotlight + Neighbor Rivals (`#Rank · Top X%`, `▲ +N` climbs); Level Select & Daily Library non-nested `👑 #1 / 🏆 #N / 🏆 Ranks` pills with scroll preservation; full theme-synced Top-3 Podium + Top-50 sheet with 3D pearl avatars & inline editable Player Name (`pearl-loom-v24`). |
 | 2026-11-30 | **Pearl Loom v3.5 — Cross-Platform Cloudflare Workers + D1 Backend, Offline Resilience & Safari/PC/Tablet Polish** | **Shipped & Verified** | Self-contained \$0/mo Cloudflare Worker + D1 edge backend (`workers/leaderboard/`) with Tier 1 physics ceiling & rate-limit guards, 220-level bounds + 2,048-score local D1 mock SQL seeds; zero-throw `CloudflareLeaderboardProvider` with `3.5s` timeouts, exponential circuit breaker, local rank/board cache, and auto-flushing offline outbox; Safari-native 8-char Sync Code cross-device linking; 16px Safari anti-zoom inputs, centered `460px` desktop/tablet sheets, `Escape` key dismissal & `Open Spot` podium slots (`pearl-loom-v25`). |
 | 2026-12-01 | **Pearl Loom v3.6 — Directional Row & Column Clear Glow Trail, Text, Sound & Haptics** | **Shipped & Verified** | Axis-matched Row (Left/Right) & Column (Up/Down) Clear detection (`1,256`-float ABI, `74`-float telemetry, bit `16` flying aura, clean Undo reset); linear-space WebGPU sweeping color-matched comet ribbon + soft lane afterglow + exit rim glint + flying-pearl desk glow pool across all 4 themes; color-matched directional floating badges (`← ROW CLEAR!`, `ROW CLEAR! →`, `↑ COLUMN CLEAR!`, `↓ COLUMN CLEAR!`) with contrast-adaptive ink; stereo-panned bandpass swish + tactile sub-bass thump + color-harmonized 3-note chime + rolling haptics (`pearl-loom-v29`). |
+| 2026-12-01 | **Pearl Loom v3.7 — Seasonal Events & Winter Advent (Christmas 1–24)** | **Shipped & Verified** | Extensible Seasonal Events framework starting with 24-day **Winter Advent** (100% 3-star solver-verified progression + 6 sculpted Christmas shapes); dedicated WebGPU `Theme 4` Christmas world (candy-cane spiral hoop, tartan velvet desk with golden fairy-light & snow bokeh, holly tray, frost tiles, glossy bauble pearls) + festive 3/4 Winter Music Box & Celesta procedural music; authoritative Cloudflare Edge clock sync (`X-Server-Time` + `/api/health`); December Start Menu banner with date-gated Advent doors (no prior-clear requirement) + Off-Season **Settings → Advanced → Seasonal Events** archive (all 24 open); future-proof yearly leaderboard keys (`event:christmas-<YYYY>:1..24`) backed by template bounds (`event:christmas:1..24`, 244 total D1 rows) + full Highest-Score-Wins multi-device sync (`pearl-loom-v30`). |
 

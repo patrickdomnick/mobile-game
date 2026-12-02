@@ -67,9 +67,9 @@ fn toLinear(srgb: vec3<f32>) -> vec3<f32> {
   return c * c;
 }
 
-// 4 vivid native themes: 0 = Jewel Atelier, 1 = Cyber Arcade, 2 = Pop Studio, 3 = Cathedral Glass
+// 5 vivid native themes: 0 = Jewel Atelier, 1 = Cyber Arcade, 2 = Pop Studio, 3 = Cathedral Glass, 4 = Winter Advent (Christmas)
 fn getTheme() -> u32 {
-  return min(u32(max(scene.themeSolar.x + 0.5, 0.0)), 3u);
+  return min(u32(max(scene.themeSolar.x + 0.5, 0.0)), 4u);
 }
 
 fn getPaletteLinear(idxF: f32) -> vec4<f32> {
@@ -128,6 +128,9 @@ fn skyReflection(rd: vec3<f32>, theme: u32) -> vec3<f32> {
   } else if (theme == 3u) {
     warmSky = vec3<f32>(0.20, 0.12, 0.44) + sunLin * 0.22;
     deepSky = vec3<f32>(0.02, 0.03, 0.10);
+  } else if (theme == 4u) {
+    warmSky = toLinear(vec3<f32>(0.26, 0.36, 0.34)) + toLinear(vec3<f32>(1.0, 0.82, 0.44)) * 0.28;
+    deepSky = toLinear(vec3<f32>(0.04, 0.12, 0.10));
   }
   var col = mix(warmSky, deepSky, sqrt(t));
   let sunAmt = max(dot(rd, sunDir), 0.0);
@@ -157,8 +160,8 @@ fn shadePearl(
 
   var albedo = baseColorLin;
 
-  // Delicate pearlescent thin-film luster at grazing angles (Jewel & Cathedral Glass)
-  if (theme == 0u || theme == 3u) {
+  // Delicate pearlescent thin-film luster at grazing angles (Jewel, Cathedral Glass & Winter Baubles)
+  if (theme == 0u || theme == 3u || theme == 4u) {
     let phase = (1.0 - ndotv) * 4.5 + pos.x * 0.35;
     let irid = toLinear(0.5 + 0.5 * vec3<f32>(sin(phase), sin(phase + 2.094), sin(phase + 4.188)));
     albedo = mix(albedo, mix(albedo, irid, 0.22), (1.0 - ndotv) * (1.0 - ndotv) * iridescence * 0.45);
@@ -174,7 +177,7 @@ fn shadePearl(
 
   // Smooth upper-left glossy specular sheen
   let hVec = normalize(keyDir + v);
-  let specPow = select(44.0, 56.0, theme == 1u || theme == 3u);
+  let specPow = select(44.0, 58.0, theme == 1u || theme == 3u || theme == 4u);
   let spec = pow(max(dot(n, hVec), 0.0), specPow) * (0.62 + 0.40 * scene.sunDir.w);
 
   // Soft studio rim fill light for 3D volume
@@ -226,13 +229,19 @@ fn shadePearl(
     col = albedo * cel + mix(albedo, vec3<f32>(1.0), 0.32) * softCrescent + candleTint * candleDiff * 0.14;
     let inkRim = smoothstep(0.24, 0.12, ndotv);
     col = mix(col, vec3<f32>(0.005, 0.005, 0.008), inkRim);
-  } else {
+  } else if (theme == 3u) {
     // Cathedral Glass (Theme 3): calm faceted stained-glass prism (zero constant glowing!)
     let innerDepth = ndotv * sqrt(ndotv) * 0.24 + 0.10;
     col = albedo * innerDepth + col * 0.68;
     col = mix(col, envRefl, fresnel * 0.30);
     col += albedo * rimGlow * 0.26;
     col += vec3<f32>(1.0, 0.97, 0.92) * spec * 0.90;
+  } else {
+    // Winter Advent (Theme 4): glossy blown-glass Christmas bauble ornament with warm fireside & snowlight sheen!
+    col = mix(col, envRefl, fresnel * 0.34);
+    col += albedo * (rimGlow * 0.18);
+    col += vec3<f32>(1.0, 0.99, 0.95) * spec * 0.96;
+    col += candleTint * (candleSpec * 0.95 + rimGlow * 0.10);
   }
 
   // PURE ADDITIVE 3.5s DOUBLE-HEARTBEAT INTERIOR GLOW (default = ZERO glow & ZERO dimming!):
@@ -585,7 +594,7 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
     let dotMask = smoothstep(0.25 + aa * 2.4, 0.21 - aa * 2.4, length(cell));
     albedo = mix(popBg, popBg * 1.55 + vec3<f32>(0.04), dotMask * 0.55);
     roughness = 0.82;
-  } else {
+  } else if (theme == 3u) {
     let u = p.x * 1.35 + p.z * 1.35;
     let v = p.x * 1.35 - p.z * 1.35;
     let lead = max(smoothstep(0.92, 0.98, abs(cos(u * 3.14159))), smoothstep(0.92, 0.98, abs(cos(v * 3.14159))));
@@ -598,6 +607,38 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
     albedo = mix(glassCol * (0.45 + 0.65 * daylight), vec3<f32>(0.008, 0.007, 0.012), lead);
     metallic = mix(0.25, 0.78, lead);
     roughness = mix(0.24, 0.42, lead);
+  } else {
+    // Winter Advent (Theme 4): Deep evergreen velvet cloth + subtle holiday tartan weave + gentle golden fairy-light & snow sparkles!
+    let pineNight = toLinear(vec3<f32>(0.04, 0.14, 0.12));
+    let pineDay = toLinear(vec3<f32>(0.08, 0.26, 0.18));
+    let fireside = toLinear(vec3<f32>(0.28, 0.10, 0.14));
+    var pineCol = mix(pineNight, pineDay, daylight);
+    pineCol = mix(pineCol, fireside, horizon * 0.52);
+    let tartanA = smoothstep(0.94, 0.99, abs(cos((p.x + p.z) * 2.2)));
+    let tartanB = smoothstep(0.94, 0.99, abs(cos((p.x - p.z) * 2.2)));
+    let weave = 0.92 + 0.08 * sin(p.x * 22.0) * sin(p.z * 22.0);
+    pineCol = mix(pineCol, toLinear(vec3<f32>(0.42, 0.08, 0.12)), tartanA * 0.22);
+    pineCol = mix(pineCol, toLinear(vec3<f32>(0.76, 0.58, 0.18)), tartanB * 0.12);
+    albedo = pineCol * weave * clamp(1.16 - deskDist * 0.34, 0.48, 1.16);
+    roughness = 0.56;
+
+    // Softly breathing golden fairy-light & frost snow bokeh motes on the winter cloth
+    let cellIdA = floor(p.xz * 1.15);
+    let hashA = fract(sin(dot(cellIdA, vec2<f32>(127.1, 311.7))) * 43758.5453);
+    let centerA = vec2<f32>(0.2 + 0.6 * hashA, 0.2 + 0.6 * fract(hashA * 17.3));
+    let dSparkA = length(fract(p.xz * 1.15) - centerA);
+    let twinkleA = 0.45 + 0.55 * sin(renderU.time * 1.6 + hashA * 6.283);
+    let bokehGold = exp(-(dSparkA / 0.11) * (dSparkA / 0.11)) * twinkleA;
+
+    let cellIdB = floor(p.xz * 1.75 + vec2<f32>(3.1, 7.4));
+    let hashB = fract(sin(dot(cellIdB, vec2<f32>(269.5, 183.3))) * 43758.5453);
+    let centerB = vec2<f32>(0.2 + 0.6 * hashB, 0.2 + 0.6 * fract(hashB * 23.7));
+    let dSparkB = length(fract(p.xz * 1.75 + vec2<f32>(3.1, 7.4)) - centerB);
+    let twinkleB = 0.50 + 0.50 * cos(renderU.time * 1.2 + hashB * 6.283);
+    let snowMote = exp(-(dSparkB / 0.075) * (dSparkB / 0.075)) * twinkleB;
+
+    emissive += toLinear(vec3<f32>(1.0, 0.84, 0.36)) * bokehGold * 0.42;
+    emissive += toLinear(vec3<f32>(0.88, 0.96, 1.0)) * snowMote * 0.34;
   }
 
   let hpLocal = p.xz - hoopC;
@@ -650,10 +691,15 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
         clothEmissive += toLinear(vec3<f32>(0.04, 0.72, 1.0)) * mesh * 0.14;
       } else if (theme == 2u) {
         clothCol = toLinear(vec3<f32>(0.98, 0.97, 0.93));
-      } else {
+      } else if (theme == 3u) {
         clothCol = mix(toLinear(vec3<f32>(0.14, 0.16, 0.30)), toLinear(vec3<f32>(0.26, 0.24, 0.38)), daylight) * aida;
         let spokes = smoothstep(0.96, 0.992, abs(cos(atan2(hpLocal.y, hpLocal.x) * 6.0)));
         clothCol = mix(clothCol, vec3<f32>(0.012, 0.010, 0.016), spokes * 0.65);
+      } else {
+        // Winter Advent: warm snow-cream linen with subtle gilded starlight edge flourish
+        clothCol = mix(toLinear(vec3<f32>(0.84, 0.80, 0.74)), toLinear(vec3<f32>(0.98, 0.95, 0.88)), daylight) * aida;
+        let starTrim = smoothstep(0.94, 0.995, abs(cos(atan2(hpLocal.y, hpLocal.x) * 6.0))) * smoothstep(hoopR * 0.55, hoopR * 0.90, hpDist);
+        clothCol = mix(clothCol, toLinear(vec3<f32>(0.94, 0.80, 0.42)), starTrim * 0.32);
       }
       let innerEdge = smoothstep(hoopR - 0.055, hoopR - 0.18, hpDist);
       clothCol *= mix(0.74, 1.0, innerEdge);
@@ -730,6 +776,15 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
         rimCol = toLinear(vec3<f32>(0.80, 0.58, 0.28)) * brush;
         rimMet = 0.84;
         rimRough = 0.24;
+      } else if (theme == 4u) {
+        // Festive Candy-Cane Crimson & Champagne Gold spiral ribbon hoop!
+        let angHoop = atan2(hpLocal.y, hpLocal.x);
+        let stripe = smoothstep(-0.18, 0.18, sin(angHoop * 14.0 + profile * 2.2));
+        let goldBand = toLinear(vec3<f32>(0.98, 0.80, 0.32)) * brush;
+        let hollyBand = toLinear(vec3<f32>(0.88, 0.09, 0.18));
+        rimCol = mix(hollyBand, goldBand, stripe);
+        rimMet = mix(0.28, 0.90, stripe);
+        rimRough = mix(0.22, 0.16, stripe);
       }
       let rimCelebrate = max(celebrate, max(layerBurstT, colorBurstT * 0.85));
       if (rimCelebrate > 0.01) {
@@ -755,6 +810,8 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
       } else if (theme == 2u) {
         let cInk = smoothstep(-0.020 - aa, -0.020 + aa, claspD);
         claspCol = mix(toLinear(vec3<f32>(0.98, 0.14, 0.18)), vec3<f32>(0.004), cInk);
+      } else if (theme == 4u) {
+        claspCol = toLinear(vec3<f32>(0.96, 0.78, 0.30));
       }
       albedo = mix(albedo, claspCol, claspMask);
       emissive = emissive * (1.0 - claspMask) + claspEmiss * claspMask;
@@ -788,6 +845,8 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
           trayCol = toLinear(vec3<f32>(1.0, 0.86, 0.08));
         } else if (theme == 3u) {
           trayCol = mix(toLinear(vec3<f32>(0.12, 0.10, 0.22)), toLinear(vec3<f32>(0.22, 0.18, 0.34)), bevel);
+        } else if (theme == 4u) {
+          trayCol = mix(toLinear(vec3<f32>(0.34, 0.06, 0.10)), toLinear(vec3<f32>(0.48, 0.10, 0.15)), bevel);
         }
         var trayMet = 0.08;
         var trayRough = 0.32;
@@ -851,6 +910,8 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
           boardCol = toLinear(vec3<f32>(0.98, 0.16, 0.44));
         } else if (theme == 3u) {
           boardCol = toLinear(vec3<f32>(0.07, 0.08, 0.16));
+        } else if (theme == 4u) {
+          boardCol = mix(toLinear(vec3<f32>(0.04, 0.13, 0.09)), toLinear(vec3<f32>(0.07, 0.19, 0.13)), daylight);
         }
         var boardMet = 0.08;
         var boardRough = 0.62;
@@ -960,7 +1021,7 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
             borderCol = vec3<f32>(0.004, 0.004, 0.006);
             arrowCol = vec3<f32>(0.004, 0.004, 0.006);
             tRough = 0.72;
-          } else {
+          } else if (theme == 3u) {
             tileCol = toLinear(vec3<f32>(0.12, 0.13, 0.22));
             borderCol = toLinear(vec3<f32>(0.84, 0.64, 0.32));
             arrowCol = toLinear(vec3<f32>(1.0, 0.88, 0.48));
@@ -970,6 +1031,13 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
               emissive += pal * caustic * 0.45 * tileMask;
             }
             tRough = 0.20;
+          } else {
+            // Winter Advent: frost-kissed snow-ivory cards with warm gold & holiday jewel border + pine ink chevron
+            let snowCard = mix(toLinear(vec3<f32>(0.84, 0.86, 0.84)), toLinear(vec3<f32>(0.97, 0.96, 0.92)), daylight);
+            tileCol = mix(snowCard, pal, 0.05);
+            borderCol = mix(pal, toLinear(vec3<f32>(0.96, 0.78, 0.32)), 0.46);
+            arrowCol = toLinear(vec3<f32>(0.06, 0.22, 0.14));
+            tRough = 0.22;
           }
 
           if (isHiddenTile) {
@@ -1039,6 +1107,13 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
               lockGlowCol = toLinear(vec3<f32>(1.0, 0.72, 0.16));
               claspHi = toLinear(vec3<f32>(1.0, 0.97, 0.82));
               glowBoost = 1.28;
+            } else if (theme == 4u) {
+              vaultCol = toLinear(vec3<f32>(0.14, 0.26, 0.22));
+              vaultMix = 0.54;
+              rimMetal = toLinear(vec3<f32>(1.0, 0.84, 0.40));
+              lockGlowCol = toLinear(vec3<f32>(1.0, 0.74, 0.14));
+              claspHi = toLinear(vec3<f32>(1.0, 0.98, 0.84));
+              glowBoost = 1.32;
             }
 
             // Calm luminous breathing pulse strictly on the side lock glow (zero pearl wiggle!)
@@ -1049,7 +1124,7 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
             tMet = mix(tMet, 0.42, 0.55);
             tRough = mix(tRough, 0.32, 0.45);
             // Brighten arrow ink slightly on darkened vault tiles so directional chevron stays razor-sharp
-            if (theme == 0u || theme == 2u) {
+            if (theme == 0u || theme == 2u || theme == 4u) {
               arrowCol = mix(arrowCol, toLinear(vec3<f32>(0.96, 0.97, 1.0)), 0.72);
             }
 

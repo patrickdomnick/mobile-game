@@ -92,7 +92,7 @@ test('Cloudflare Worker API executes end-to-end against real SQLite D1: health, 
   assert.equal(health.data.ok, true);
   assert.equal(health.data.db, 'ok');
   assert.equal(health.data.apiVersion, 1);
-  assert.equal(health.data.boundsCount, 220);
+  assert.equal(health.data.boundsCount, 244);
 
   // 2. Anonymous auth registers user and stores ONLY SHA-256 hash of token (never plaintext!)
   const authA = await reqJson(env, 'POST', '/api/auth/anon', {
@@ -299,5 +299,76 @@ test('Cloudflare Worker bi-directional sync (POST /api/me/sync & /api/auth/link)
 
   db.close();
 });
+
+test('Cloudflare Worker emits X-Server-Time and validates future-proof yearly seasonal event keys via template bounds', async () => {
+  const { db, d1 } = createSqliteD1();
+  const env = { DB: d1, ALLOWED_ORIGINS: 'https://patrickdomnick.github.io' };
+
+  // 1. /api/health returns serverTimeMs, 244 bounds rows (220 curated + 24 seasonal), and X-Server-Time header
+  const healthReq = new Request('https://lb.example.test/api/health', {
+    method: 'GET',
+    headers: { Origin: 'https://patrickdomnick.github.io' },
+  });
+  const healthRes = await worker.fetch(healthReq, env);
+  assert.equal(healthRes.status, 200);
+  const serverTimeHeader = Number(healthRes.headers.get('X-Server-Time'));
+  assert.ok(Number.isFinite(serverTimeHeader) && serverTimeHeader > 1_700_000_000_000);
+  assert.match(healthRes.headers.get('Access-Control-Expose-Headers') ?? '', /X-Server-Time/);
+  const healthData = await healthRes.json();
+  assert.equal(healthData.boundsCount, 244);
+  assert.ok(Number.isFinite(healthData.serverTimeMs));
+
+  // 2. Register user & submit score on event:christmas-2026:1 (resolved via template bound event:christmas:1)
+  const auth = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: { displayName: 'SantaLoom', platform: 'ios-pwa' },
+  });
+  assert.equal(auth.status, 201);
+
+  const sub2026 = await reqJson(env, 'POST', '/api/scores', {
+    token: auth.data.token,
+    body: { boardKey: 'event:christmas-2026:1', score: 15_400, stars: 3, maxStreak: 14, cleanPct: 100, durationMs: 12_000 },
+  });
+  assert.equal(sub2026.status, 200);
+  assert.equal(sub2026.data.userEntry.rank, 1);
+  assert.equal(sub2026.data.userEntry.score, 15_400);
+
+  // 3. Future-proof next-year edition (2027 Day 24 8x8 finale) validates cleanly with ZERO new SQL rows!
+  db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(auth.data.userId);
+  const sub2027 = await reqJson(env, 'POST', '/api/scores', {
+    token: auth.data.token,
+    body: { boardKey: 'event:christmas-2027:24', score: 82_000, stars: 3, maxStreak: 58, cleanPct: 97, durationMs: 36_000 },
+  });
+  assert.equal(sub2027.status, 200);
+  assert.equal(sub2027.data.userEntry.score, 82_000);
+
+  // 4. Tampered impossible score on event:christmas-2026:1 is rejected using exact template ceiling!
+  db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(auth.data.userId);
+  const tampered = await reqJson(env, 'POST', '/api/scores', {
+    token: auth.data.token,
+    body: { boardKey: 'event:christmas-2026:1', score: 999_999, stars: 3, maxStreak: 14, cleanPct: 100, durationMs: 12_000 },
+  });
+  assert.equal(tampered.status, 400);
+  assert.equal(tampered.data.error, 'score_out_of_bounds');
+
+  // 5. Bulk /api/me/sync merges seasonal event scores cleanly via template bounds
+  const syncRes = await reqJson(env, 'POST', '/api/me/sync', {
+    token: auth.data.token,
+    body: {
+      scores: [
+        { boardKey: 'event:christmas-2026:2', score: 19_200, stars: 3, maxStreak: 16 },
+        { boardKey: 'event:christmas-2026:1', score: 17_800, stars: 3, maxStreak: 14 },
+      ],
+    },
+  });
+  assert.equal(syncRes.status, 200);
+  assert.equal(syncRes.data.rejectedCount, 0);
+  const byKey = new Map(syncRes.data.scores.map((s) => [s.boardKey, s]));
+  assert.equal(byKey.get('event:christmas-2026:1').score, 17_800);
+  assert.equal(byKey.get('event:christmas-2026:2').score, 19_200);
+  assert.equal(byKey.get('event:christmas-2027:24').score, 82_000);
+
+  db.close();
+});
+
 
 

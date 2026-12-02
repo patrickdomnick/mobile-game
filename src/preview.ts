@@ -60,6 +60,16 @@ const HOOP_THEME_VISUALS: readonly HoopThemeVisual[] = [
     gridStroke: 'rgba(216, 182, 255, 0.15)',
     beadStroke: 'rgba(14, 10, 28, 0.55)',
   },
+  // 4: Winter Advent — snow-cream cloth with holly-crimson & champagne-gold candy-cane hoop
+  {
+    bgFill: '#efe8d8',
+    bgInner: '#fbf8f0',
+    rimOuter: '#c91832',
+    rimInner: '#f5c233',
+    rimAccent: '#0f4f2d',
+    gridStroke: 'rgba(15, 79, 45, 0.12)',
+    beadStroke: 'rgba(22, 34, 26, 0.34)',
+  },
 ];
 
 let previewUid = 0;
@@ -75,8 +85,8 @@ export function renderEmbroideryPreviewSvg(
   options: EmbroideryPreviewOptions = {},
 ): string {
   const tIdx = ((themeIndex % VISUAL_THEMES.length) + VISUAL_THEMES.length) % VISUAL_THEMES.length;
-  const theme = VISUAL_THEMES[tIdx];
-  const hoop = HOOP_THEME_VISUALS[tIdx];
+  const theme = VISUAL_THEMES[tIdx] ?? VISUAL_THEMES[0];
+  const hoop = HOOP_THEME_VISUALS[tIdx] ?? HOOP_THEME_VISUALS[0];
   const uid = `ep${++previewUid}`;
   const locked = Boolean(options.locked);
   const count = stitches?.length ?? 0;
@@ -201,7 +211,7 @@ function getThemeSpriteAtlas(tIdx: number): ThemeSpriteAtlas | null {
   if (typeof document === 'undefined') return null;
 
   const theme = VISUAL_THEMES[tIdx];
-  const hoop = HOOP_THEME_VISUALS[tIdx];
+  const hoop = HOOP_THEME_VISUALS[tIdx] ?? HOOP_THEME_VISUALS[0];
 
   // 1. Pre-bake the entire embroidery hoop background + shadow + clasp + guide rings ONCE per theme!
   const hoopBase = document.createElement('canvas');

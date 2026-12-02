@@ -25,6 +25,12 @@ const (
 	BoardShapeHeart8     uint8 = 18 // 8x8 Cyber Arcade: Extra Life Heart (40 tiles)
 	BoardShapeHi8        uint8 = 19 // 8x8 Pop Studio: Pop Hello "HI" (26 tiles)
 	BoardShapeRose8      uint8 = 20 // 8x8 Cathedral Glass: Sanctuary Rose (32 tiles)
+	BoardShapeTree6      uint8 = 21 // 6x6 Winter Advent: St. Nicholas Pine (20 tiles)
+	BoardShapeGift6      uint8 = 22 // 6x6 Winter Advent: Ribbon Gift Box (28 tiles)
+	BoardShapeSnowflake7 uint8 = 23 // 7x7 Winter Advent: Frost Snowflake (25 tiles)
+	BoardShapeBell8      uint8 = 24 // 8x8 Winter Advent: Yuletide Bell (40 tiles)
+	BoardShapeWreath8    uint8 = 25 // 8x8 Winter Advent: Advent Wreath (36 tiles)
+	BoardShapeXmasStar8  uint8 = 26 // 8x8 Winter Advent: Bethlehem Star (38 tiles)
 )
 
 // Hoop embroidery silhouette archetypes (10 distinct artistic forms).
@@ -234,6 +240,61 @@ var sculptedBoardPatterns = map[uint8][]string{
 		"X..XX..X",
 		".X....X.",
 		"..XXXX..",
+	},
+	BoardShapeTree6: {
+		"..XX..",
+		".XXXX.",
+		"..XX..",
+		".XXXX.",
+		"XXXXXX",
+		"..XX..",
+	},
+	BoardShapeGift6: {
+		".X..X.",
+		"XXXXXX",
+		"X.XX.X",
+		"XXXXXX",
+		"X.XX.X",
+		"XXXXXX",
+	},
+	BoardShapeSnowflake7: {
+		"X..X..X",
+		".X.X.X.",
+		"..XXX..",
+		"XXXXXXX",
+		"..XXX..",
+		".X.X.X.",
+		"X..X..X",
+	},
+	BoardShapeBell8: {
+		"...XX...",
+		"..XXXX..",
+		".XXXXXX.",
+		".XXXXXX.",
+		"XXXXXXXX",
+		"XXXXXXXX",
+		"..XXXX..",
+		"...XX...",
+	},
+	BoardShapeWreath8: {
+		"..XXXX..",
+		".XXXXXX.",
+		"XX....XX",
+		"XX....XX",
+		"XX....XX",
+		"XX....XX",
+		".XXXXXX.",
+		"..XXXX..",
+	},
+	BoardShapeXmasStar8: {
+		"...XX...",
+		"...XX...",
+		".XXXXXX.",
+		"XXXXXXXX",
+		"XXXXXXXX",
+		".XXXXXX.",
+		"..X..X..",
+		".X....X.",
 	},
 }
 

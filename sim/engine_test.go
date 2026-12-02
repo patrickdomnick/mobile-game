@@ -543,10 +543,13 @@ func TestDailyStitchAndEndlessMandalaRotate4ThemesAndThreeStar100Pct(t *testing.
 		}
 	}
 
-	for th := 0; th < NumThemes; th++ {
+	for th := 0; th < NumCoreThemes; th++ {
 		if !seenDaily[th] || !seenMandala[th] {
-			t.Fatalf("Theme %d missed in Daily/Endless rotation", th)
+			t.Fatalf("Core theme %d missed in Daily/Endless rotation", th)
 		}
+	}
+	if seenDaily[ThemeChristmas] || seenMandala[ThemeChristmas] {
+		t.Fatalf("Seasonal ThemeChristmas must stay isolated from Daily/Endless core theme rotation")
 	}
 }
 
@@ -1421,5 +1424,74 @@ func TestDirectionalRowAndColumnClearFeedback(t *testing.T) {
 			e.LineClearEvents, e.LineClearKind, e.LineClearDir, e.LineClearColor, e.LineClearStartZ, e.LineClearEndZ)
 	}
 }
+
+func TestChristmasAdvent24LevelsProgressionAndThreeStar(t *testing.T) {
+	if len(SeasonalEvents) < 1 || SeasonalEvents[0].ID != "christmas" {
+		t.Fatalf("expected SeasonalEvents[0] to be christmas")
+	}
+	ev := SeasonalEvents[0]
+	if ev.ActiveMonth != 12 || ev.Theme != ThemeChristmas || len(ev.Artworks) != ChristmasEventDays {
+		t.Fatalf("unexpected christmas event metadata: month=%d theme=%d count=%d", ev.ActiveMonth, ev.Theme, len(ev.Artworks))
+	}
+
+	var e Engine
+	for dayIdx, art := range ev.Artworks {
+		if art.ID != dayIdx+1 || art.Theme != ThemeChristmas {
+			t.Fatalf("day %d: unexpected id=%d theme=%d", dayIdx+1, art.ID, art.Theme)
+		}
+		if !e.LoadEventLevel(0, dayIdx) {
+			t.Fatalf("LoadEventLevel(0, %d) failed", dayIdx)
+		}
+		if e.Mode != 4 || e.ThemeIndex != ThemeChristmas {
+			t.Fatalf("day %d: expected Mode=4 and ThemeIndex=%d, got mode=%d theme=%d", dayIdx+1, ThemeChristmas, e.Mode, e.ThemeIndex)
+		}
+
+		// Verify gradual special pearl progression:
+		// Day 1 has zero blockers & zero specials; Day 2 introduces Hearts; Day 9 Rainbows; Day 13 Hidden; Day 17 Locked; Day 24 full 8x8!
+		if dayIdx == 0 && (!art.NoBlockers || art.MaxHearts != 0 || art.MaxRainbows != 0 || art.MaxHidden != 0 || art.MaxLocked != 0) {
+			t.Fatalf("day 1 should be pure zero-blocker warm-up")
+		}
+		if dayIdx == 1 && art.MaxHearts == 0 {
+			t.Fatalf("day 2 should introduce Heart pearls")
+		}
+		if dayIdx == 8 && art.MaxRainbows == 0 {
+			t.Fatalf("day 9 should introduce Rainbow pearls")
+		}
+		if dayIdx == 12 && art.MaxHidden == 0 {
+			t.Fatalf("day 13 should introduce Hidden pearls")
+		}
+		if dayIdx == 16 && art.MaxLocked == 0 {
+			t.Fatalf("day 17 should introduce Locked pearls")
+		}
+		if dayIdx == 23 && (art.Cols != 8 || art.Rows != 8 || art.Difficulty < 10) {
+			t.Fatalf("day 24 should be an 8x8 grand finale (got %dx%d diff=%d)", art.Cols, art.Rows, art.Difficulty)
+		}
+
+		// Mathematically verify 100% 3-star achievability on EVERY Advent day!
+		st := solverState{
+			aliveMask: fullMask(e.TileCount),
+			remain:    e.Remain,
+			active:    e.Active,
+			queue:     e.ColorQueue,
+			queueLen:  e.QueueLen,
+			queuePos:  e.QueuePos,
+		}
+		starLimit := ThreeStarTrayLimit(e.HoopCount)
+		if ok, mv := solveWithTrayBudget(e.Tiles[:e.TileCount], e.GridCols, e.GridRows, st, starLimit, 20000); !ok || mv < 0 {
+			t.Fatalf("christmas advent day %d (%s, %dx%d, diff=%d) failed 3-star budget (%d) verification",
+				dayIdx+1, art.Name, art.Cols, art.Rows, art.Difficulty, starLimit)
+		}
+	}
+
+	// Verify Reset() cleanly reloads the active seasonal event level instead of falling back to curated level 0!
+	e.LoadEventLevel(0, 5)
+	e.TapTile(0)
+	e.Reset()
+	if e.Mode != 4 || e.LevelIndex != 5 || e.ThemeIndex != ThemeChristmas {
+		t.Fatalf("expected Reset() to preserve seasonal event day 6, got mode=%d idx=%d theme=%d", e.Mode, e.LevelIndex, e.ThemeIndex)
+	}
+	t.Logf("All 24 Winter Advent Christmas levels mathematically verified 100%% 3-STAR achievable!")
+}
+
 
 

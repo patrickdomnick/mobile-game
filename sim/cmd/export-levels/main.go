@@ -36,14 +36,50 @@ type levelJSON struct {
 	Stitches    [][4]float64 `json:"stitches"`
 }
 
+type seasonalEventJSON struct {
+	Index       int         `json:"index"`
+	ID          string      `json:"id"`
+	Name        string      `json:"name"`
+	ShortName   string      `json:"shortName"`
+	Subtitle    string      `json:"subtitle"`
+	ThemeID     int         `json:"themeId"`
+	ActiveMonth int         `json:"activeMonth"`
+	Levels      []levelJSON `json:"levels"`
+}
+
 type catalogJSON struct {
-	Version  int           `json:"version"`
-	Chapters []chapterJSON `json:"chapters"`
-	Levels   []levelJSON   `json:"levels"`
+	Version  int                 `json:"version"`
+	Chapters []chapterJSON       `json:"chapters"`
+	Levels   []levelJSON         `json:"levels"`
+	Events   []seasonalEventJSON `json:"events"`
 }
 
 func round3(v float32) float64 {
 	return math.Round(float64(v)*1000) / 1000
+}
+
+func artworkToJSON(art sim.ArtworkDef) levelJSON {
+	st := make([][4]float64, len(art.Stitches))
+	for i, sp := range art.Stitches {
+		st[i] = [4]float64{round3(sp.X), round3(sp.Z), float64(sp.Color), float64(sp.Layer)}
+	}
+	return levelJSON{
+		ID:          art.ID,
+		Chapter:     art.Chapter,
+		Theme:       art.Theme,
+		Name:        art.Name,
+		Cols:        art.Cols,
+		Rows:        art.Rows,
+		Difficulty:  art.Difficulty,
+		Seed:        art.Seed,
+		NoBlockers:  art.NoBlockers,
+		MaxHearts:   art.MaxHearts,
+		MaxRainbows: art.MaxRainbows,
+		MaxHidden:   art.MaxHidden,
+		MaxLocked:   art.MaxLocked,
+		BoardShape:  art.BoardShape,
+		Stitches:    st,
+	}
 }
 
 func main() {
@@ -56,29 +92,29 @@ func main() {
 			{ID: 3, Roman: "IV", Name: "Cathedral Glass", ShortName: "Prism", ThemeID: 3, Subtitle: "Grand rose windows & glowing glass"},
 		},
 		Levels: make([]levelJSON, 0, len(sim.CuratedArtworks)),
+		Events: make([]seasonalEventJSON, 0, len(sim.SeasonalEvents)),
 	}
 
 	for _, art := range sim.CuratedArtworks {
-		st := make([][4]float64, len(art.Stitches))
-		for i, sp := range art.Stitches {
-			st[i] = [4]float64{round3(sp.X), round3(sp.Z), float64(sp.Color), float64(sp.Layer)}
+		cat.Levels = append(cat.Levels, artworkToJSON(art))
+	}
+
+	eventLevelTotal := 0
+	for _, ev := range sim.SeasonalEvents {
+		evLevels := make([]levelJSON, 0, len(ev.Artworks))
+		for _, art := range ev.Artworks {
+			evLevels = append(evLevels, artworkToJSON(art))
 		}
-		cat.Levels = append(cat.Levels, levelJSON{
-			ID:          art.ID,
-			Chapter:     art.Chapter,
-			Theme:       art.Theme,
-			Name:        art.Name,
-			Cols:        art.Cols,
-			Rows:        art.Rows,
-			Difficulty:  art.Difficulty,
-			Seed:        art.Seed,
-			NoBlockers:  art.NoBlockers,
-			MaxHearts:   art.MaxHearts,
-			MaxRainbows: art.MaxRainbows,
-			MaxHidden:   art.MaxHidden,
-			MaxLocked:   art.MaxLocked,
-			BoardShape:  art.BoardShape,
-			Stitches:    st,
+		eventLevelTotal += len(evLevels)
+		cat.Events = append(cat.Events, seasonalEventJSON{
+			Index:       ev.Index,
+			ID:          ev.ID,
+			Name:        ev.Name,
+			ShortName:   ev.ShortName,
+			Subtitle:    ev.Subtitle,
+			ThemeID:     ev.Theme,
+			ActiveMonth: ev.ActiveMonth,
+			Levels:      evLevels,
 		})
 	}
 
@@ -92,5 +128,6 @@ func main() {
 		fmt.Fprintf(os.Stderr, "write failed: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("Exported %d curated levels across %d chapters to %s (%d bytes)\n", len(cat.Levels), len(cat.Chapters), outPath, len(data))
+	fmt.Printf("Exported %d curated levels across %d chapters + %d seasonal event levels (%d events) to %s (%d bytes)\n",
+		len(cat.Levels), len(cat.Chapters), eventLevelTotal, len(cat.Events), outPath, len(data))
 }

@@ -22,11 +22,20 @@ interface ScoreRow {
 }
 
 const API_VERSION = 1;
-const BOARD_KEY_RE = /^(?:curated:(?:[0-9]|[1-9][0-9]|1[0-9]{2}|2[0-1][0-9])|daily:20[2-9][0-9](?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))$/;
+const BOARD_KEY_RE =
+  /^(?:curated:(?:[0-9]|[1-9][0-9]|1[0-9]{2}|2[0-1][0-9])|daily:20[2-9][0-9](?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])|event:[a-z0-9_]{2,16}(?:-20[2-9][0-9])?:(?:[1-9]|[1-9][0-9]))$/;
+const EVENT_YEAR_KEY_RE = /^event:([a-z0-9_]{2,16})-20[2-9][0-9]:(\d+)$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const SYNC_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Excludes ambiguous 0/O/1/I
 const SYNC_CODE_TTL_MS = 15 * 60 * 1000;
 const RATE_LIMIT_MS = 2_500;
+
+/** Resolves a yearly seasonal board key (e.g. `event:christmas-2026:1`) to its template bounds key (`event:christmas:1`). */
+function resolveTemplateBoardKey(boardKey: string): string | null {
+  const m = EVENT_YEAR_KEY_RE.exec(boardKey);
+  if (!m) return null;
+  return `event:${m[1]}:${m[2]}`;
+}
 
 /** Emits compact PII-free structured JSON telemetry visible in Cloudflare Workers Logs / `wrangler tail`. */
 function logEvent(event: string, fields: Record<string, string | number | boolean | null> = {}): void {
@@ -107,18 +116,21 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Version',
+    'Access-Control-Expose-Headers': 'X-Server-Time, X-API-Version',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
 }
 
 function json(request: Request, env: Env, data: unknown, status = 200): Response {
+  const now = Date.now();
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-API-Version': String(API_VERSION),
+      'X-Server-Time': String(now),
       ...corsHeaders(request, env),
     },
   });
@@ -285,7 +297,7 @@ async function buildBoardPayload(env: Env, boardKey: string, currentUserId: stri
 
 const DAILY_BOUNDS = { pearls: 36, maxScore: 68_000 };
 const DEFAULT_FALLBACK_BOUNDS = { pearls: 64, maxScore: 125_000 };
-const MAX_SYNC_SCORES = 320;
+const MAX_SYNC_SCORES = 400;
 const D1_BATCH_CHUNK = 40;
 
 interface IncomingScoreItem {
@@ -314,6 +326,16 @@ async function getBoardBounds(env: Env, boardKey: string): Promise<{ pearls: num
     .first<{ pearls: number; max_score: number }>();
   if (bound) {
     return { pearls: bound.pearls, maxScore: bound.max_score };
+  }
+  // Future-proof seasonal event fallback: event:christmas-2027:1 -> event:christmas:1
+  const templateKey = resolveTemplateBoardKey(boardKey);
+  if (templateKey) {
+    const tpl = await env.DB.prepare(`SELECT pearls, max_score FROM level_bounds WHERE board_key = ?1`)
+      .bind(templateKey)
+      .first<{ pearls: number; max_score: number }>();
+    if (tpl) {
+      return { pearls: tpl.pearls, maxScore: tpl.max_score };
+    }
   }
   return DEFAULT_FALLBACK_BOUNDS;
 }
@@ -389,9 +411,10 @@ async function buildBulkUpsertStatements(
     const stars = Math.floor(Number(raw.stars));
     const maxStreak = Math.floor(Number(raw.maxStreak));
     const cleanPct = Math.max(0, Math.min(100, Math.floor(Number(raw.cleanPct ?? 90))));
+    const templateKey = resolveTemplateBoardKey(raw.boardKey);
     const bounds = raw.boardKey.startsWith('daily:')
       ? DAILY_BOUNDS
-      : (boundsMap.get(raw.boardKey) ?? DEFAULT_FALLBACK_BOUNDS);
+      : (boundsMap.get(raw.boardKey) ?? (templateKey ? boundsMap.get(templateKey) : undefined) ?? DEFAULT_FALLBACK_BOUNDS);
     if (!Number.isFinite(score) || score <= 0 || score > bounds.maxScore) {
       rejected.push({ boardKey: raw.boardKey, reason: 'score_out_of_bounds' });
       continue;
@@ -504,8 +527,9 @@ export default {
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
     try {
-      // 1. Deep liveness & D1 health probe
+      // 1. Deep liveness & D1 health probe (also authoritative Cloudflare clock source for Seasonal Events)
       if (request.method === 'GET' && path === '/api/health') {
+        const now = Date.now();
         try {
           const row = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM level_bounds`).first<{ cnt: number }>();
           return json(request, env, {
@@ -514,14 +538,22 @@ export default {
             apiVersion: API_VERSION,
             boundsCount: Number(row?.cnt ?? 0),
             service: 'pearl-loom-leaderboard',
-            ts: Date.now(),
+            serverTimeMs: now,
+            ts: now,
           });
         } catch {
           logEvent('health_db_error');
           return json(
             request,
             env,
-            { ok: false, db: 'error', apiVersion: API_VERSION, service: 'pearl-loom-leaderboard', ts: Date.now() },
+            {
+              ok: false,
+              db: 'error',
+              apiVersion: API_VERSION,
+              service: 'pearl-loom-leaderboard',
+              serverTimeMs: now,
+              ts: now,
+            },
             503,
           );
         }

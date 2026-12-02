@@ -24,6 +24,14 @@ func simLoadLevel(idx uint32) {
 	engine.LoadCuratedLevel(int(idx))
 }
 
+//go:wasmexport sim_load_event_level
+func simLoadEventLevel(eventIdx uint32, dayIdx uint32) uint32 {
+	if engine.LoadEventLevel(int(eventIdx), int(dayIdx)) {
+		return 1
+	}
+	return 0
+}
+
 //go:wasmexport sim_load_mandala
 func simLoadMandala(seed uint32) {
 	engine.LoadMandala(seed)

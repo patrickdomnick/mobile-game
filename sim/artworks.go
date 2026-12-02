@@ -15,14 +15,16 @@ const (
 	ThemeCyberNeon    = 1
 	ThemePopArt       = 2
 	ThemeStainedGlass = 3
-	NumThemes         = 4
+	ThemeChristmas    = 4
+	NumCoreThemes     = 4
+	NumThemes         = 5
 
 	NumChapters      = 4
 	LevelsPerChapter = 55
 )
 
-// ThemePalettes defines 4 vibrant, unmistakable high-pop 6-color themes with maximum hue separation.
-// 4th channel encodes iridescence / emissive luster.
+// ThemePalettes defines 5 vibrant, unmistakable high-pop 6-color themes with maximum hue separation
+// (4 core worlds + Winter Advent seasonal theme). 4th channel encodes iridescence / emissive luster.
 var ThemePalettes = [NumThemes][NumColors][4]float32{
 	// 0: Jewel Atelier (Rich, sharply separated gemstones on deep sunlit slate-walnut)
 	{
@@ -59,6 +61,15 @@ var ThemePalettes = [NumThemes][NumColors][4]float32{
 		{1.00, 0.76, 0.04, 0.84}, // 3: Sun Gold
 		{0.64, 0.18, 0.98, 0.86}, // 4: Royal Violet
 		{0.94, 0.97, 1.00, 0.90}, // 5: Pearl White
+	},
+	// 4: Winter Advent (Festive glossy Christmas baubles on evergreen velvet & snowlight)
+	{
+		{0.95, 0.08, 0.18, 0.74}, // 0: Holly Crimson
+		{0.06, 0.78, 0.34, 0.70}, // 1: Evergreen Pine
+		{1.00, 0.80, 0.08, 0.82}, // 2: Tinsel Gold
+		{0.10, 0.82, 0.98, 0.84}, // 3: Glacier Ice
+		{0.72, 0.18, 0.96, 0.78}, // 4: Sugarplum Berry
+		{0.94, 0.97, 1.00, 0.88}, // 5: Snowflake Ivory
 	},
 }
 

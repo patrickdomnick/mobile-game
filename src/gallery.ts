@@ -1,3 +1,4 @@
+import { formatEventBoardKey, formatEventStorageKey, parseEventBoardKey } from './events';
 import { CHAPTERS, CURATED_LEVELS, generateRandomSeed, type SeedDifficultyTier } from './wasmBridge';
 
 const GALLERY_STORAGE_KEY = 'pearl-loom-gallery-v2';
@@ -73,6 +74,7 @@ export interface UserSettings {
 export interface GalleryProgress {
   catalogVersion: number;
   completedCurated: Record<number, CuratedCompletionRecord>;
+  completedEvents: Record<string, CuratedCompletionRecord>;
   completedDailyDates: string[];
   dailyHistory: DailyCompletionRecord[];
   randomHistory: RandomCompletionRecord[];
@@ -128,6 +130,7 @@ function emptyProgress(): GalleryProgress {
   return {
     catalogVersion: CURRENT_CATALOG_VERSION,
     completedCurated: {},
+    completedEvents: {},
     completedDailyDates: [],
     dailyHistory: [],
     randomHistory: [],
@@ -247,9 +250,19 @@ export class EmbroideryGalleryStore {
         ? parsed.customHistory.slice(0, 80)
         : [];
 
+      const rawCompletedEvents =
+        parsed.completedEvents && typeof parsed.completedEvents === 'object' ? parsed.completedEvents : {};
+      const completedEvents: Record<string, CuratedCompletionRecord> = {};
+      for (const [k, rec] of Object.entries(rawCompletedEvents)) {
+        if (typeof k === 'string' && k.includes(':') && rec && typeof rec.bestScore === 'number') {
+          completedEvents[k] = rec;
+        }
+      }
+
       const loaded: GalleryProgress = {
         catalogVersion: CURRENT_CATALOG_VERSION,
         completedCurated,
+        completedEvents,
         completedDailyDates: Array.isArray(parsed.completedDailyDates) ? parsed.completedDailyDates : [],
         dailyHistory,
         randomHistory,
@@ -515,7 +528,50 @@ export class EmbroideryGalleryStore {
     };
   }
 
-  /** Exports all completed Curated (up to 220) and Daily (up to 90) scores for bi-directional cloud sync. */
+  recordEventCompletion(
+    eventId: string,
+    editionYear: number,
+    day: number,
+    score: number,
+    stars: number,
+    maxStreak: number,
+  ): CompletionRecordResult {
+    const key = formatEventStorageKey(eventId, editionYear, day);
+    const prev = this.data.completedEvents[key];
+    const previousBestScore = prev ? prev.bestScore : null;
+    const isNewBest = !prev || score > prev.bestScore;
+    this.data.completedEvents[key] = {
+      bestScore: Math.max(prev?.bestScore ?? 0, score),
+      bestStars: Math.max(prev?.bestStars ?? 0, stars),
+      bestMaxStreak: Math.max(prev?.bestMaxStreak ?? 0, maxStreak),
+      completedAt: getTodayDateKey().label,
+    };
+    this.save();
+    return { previousBestScore, isNewBest };
+  }
+
+  getEventCompletion(eventId: string, editionYear: number, day: number): CuratedCompletionRecord | null {
+    return this.data.completedEvents[formatEventStorageKey(eventId, editionYear, day)] ?? null;
+  }
+
+  getEventProgress(
+    eventId: string,
+    editionYear: number,
+    totalDays: number,
+  ): { done: number; total: number; starsEarned: number; starsTotal: number } {
+    let done = 0;
+    let starsEarned = 0;
+    for (let day = 1; day <= totalDays; day++) {
+      const rec = this.getEventCompletion(eventId, editionYear, day);
+      if (rec) {
+        done++;
+        starsEarned += Math.max(1, Math.min(3, rec.bestStars));
+      }
+    }
+    return { done, total: totalDays, starsEarned, starsTotal: totalDays * 3 };
+  }
+
+  /** Exports all completed Curated (up to 220), Seasonal Event, and Daily (up to 90) scores for bi-directional cloud sync. */
   exportSyncableScores(): Array<{
     boardKey: string;
     score: number;
@@ -528,6 +584,17 @@ export class EmbroideryGalleryStore {
       if (!Number.isInteger(id) || id < 0 || id >= 220 || !rec || rec.bestScore <= 0) continue;
       out.push({
         boardKey: `curated:${id}`,
+        score: Math.round(rec.bestScore),
+        stars: Math.max(1, Math.min(3, Math.round(rec.bestStars || 1))),
+        maxStreak: Math.max(1, Math.round(rec.bestMaxStreak || 1)),
+      });
+    }
+    for (const [storageKey, rec] of Object.entries(this.data.completedEvents)) {
+      if (!rec || rec.bestScore <= 0) continue;
+      const parsed = parseEventBoardKey(`event:${storageKey}`);
+      if (!parsed || !parsed.editionYear) continue;
+      out.push({
+        boardKey: formatEventBoardKey(parsed.eventId, parsed.editionYear, parsed.day),
         score: Math.round(rec.bestScore),
         stars: Math.max(1, Math.min(3, Math.round(rec.bestStars || 1))),
         maxStreak: Math.max(1, Math.round(rec.bestMaxStreak || 1)),
@@ -548,7 +615,7 @@ export class EmbroideryGalleryStore {
   /**
    * Commutative CRDT merge of remote cloud scores into local progress:
    * - Highest Score Wins (monotonic MAX on bestScore, bestStars, bestMaxStreak).
-   * - Always Add Unplayed Levels (adds any Curated or Daily completion from another device, unlocking next campaign levels).
+   * - Always Add Unplayed Levels (adds any Curated, Seasonal Event, or Daily completion from another device).
    */
   mergeCloudScores(
     remoteScores: readonly {
@@ -563,12 +630,16 @@ export class EmbroideryGalleryStore {
     upgradedCurated: number;
     addedDaily: number;
     upgradedDaily: number;
+    addedEvent: number;
+    upgradedEvent: number;
     changed: boolean;
   } {
     let addedCurated = 0;
     let upgradedCurated = 0;
     let addedDaily = 0;
     let upgradedDaily = 0;
+    let addedEvent = 0;
+    let upgradedEvent = 0;
     const todayLabel = getTodayDateKey().label;
 
     for (const item of remoteScores) {
@@ -603,6 +674,33 @@ export class EmbroideryGalleryStore {
               bestMaxStreak: nextStreak,
             };
             upgradedCurated++;
+          }
+        }
+      } else if (item.boardKey.startsWith('event:')) {
+        const parsed = parseEventBoardKey(item.boardKey);
+        if (!parsed || !parsed.editionYear) continue;
+        const storageKey = formatEventStorageKey(parsed.eventId, parsed.editionYear, parsed.day);
+        const prev = this.data.completedEvents[storageKey];
+        if (!prev) {
+          this.data.completedEvents[storageKey] = {
+            bestScore: score,
+            bestStars: stars,
+            bestMaxStreak: maxStreak,
+            completedAt: item.updatedAt ? new Date(item.updatedAt).toISOString().slice(0, 10) : todayLabel,
+          };
+          addedEvent++;
+        } else {
+          const nextScore = Math.max(prev.bestScore, score);
+          const nextStars = Math.max(prev.bestStars, stars);
+          const nextStreak = Math.max(prev.bestMaxStreak, maxStreak);
+          if (nextScore !== prev.bestScore || nextStars !== prev.bestStars || nextStreak !== prev.bestMaxStreak) {
+            this.data.completedEvents[storageKey] = {
+              ...prev,
+              bestScore: nextScore,
+              bestStars: nextStars,
+              bestMaxStreak: nextStreak,
+            };
+            upgradedEvent++;
           }
         }
       } else if (item.boardKey.startsWith('daily:')) {
@@ -652,11 +750,17 @@ export class EmbroideryGalleryStore {
       }
     }
 
-    const changed = addedCurated > 0 || upgradedCurated > 0 || addedDaily > 0 || upgradedDaily > 0;
+    const changed =
+      addedCurated > 0 ||
+      upgradedCurated > 0 ||
+      addedDaily > 0 ||
+      upgradedDaily > 0 ||
+      addedEvent > 0 ||
+      upgradedEvent > 0;
     if (changed) {
       this.save();
     }
-    return { addedCurated, upgradedCurated, addedDaily, upgradedDaily, changed };
+    return { addedCurated, upgradedCurated, addedDaily, upgradedDaily, addedEvent, upgradedEvent, changed };
   }
 
   getDailyHistory(): readonly DailyCompletionRecord[] {
@@ -757,6 +861,7 @@ export class EmbroideryGalleryStore {
     return {
       catalogVersion: this.data.catalogVersion,
       completedCurated: { ...this.data.completedCurated },
+      completedEvents: { ...this.data.completedEvents },
       completedDailyDates: [...this.data.completedDailyDates],
       dailyHistory: this.data.dailyHistory.map((d) => ({ ...d, stitches: [...d.stitches] })),
       randomHistory: this.data.randomHistory.map((r) => ({ ...r, stitches: [...r.stitches] })),

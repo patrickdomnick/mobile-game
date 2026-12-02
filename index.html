@@ -116,6 +116,13 @@
         </div>
 
         <div class="start-modes" aria-label="Game Modes">
+          <!-- Seasonal Event Banner (Shown directly on Start Menu only while in-season, e.g. December) -->
+          <button id="btn-mode-seasonal" class="mode-btn mode-btn-christmas hidden" type="button">
+            <span id="menu-seasonal-badge" class="mode-btn-badge">🎄 DECEMBER EVENT · ADVENT CALENDAR</span>
+            <span id="menu-seasonal-main" class="mode-btn-main">Winter Advent</span>
+            <span id="menu-seasonal-meta" class="mode-btn-sub">Day 1 of 24 open · Festive 1–24</span>
+          </button>
+
           <!-- Row 1: Primary Next Campaign Level Hero CTA -->
           <button id="btn-mode-journey" class="mode-btn mode-btn-primary" type="button">
             <span id="menu-journey-badge" class="mode-btn-badge">JEWEL ATELIER · LEVEL 1 OF 13</span>
@@ -420,6 +427,20 @@
             </div>
           </article>
         </div>
+
+        <!-- Advanced Archive: Seasonal Events (always accessible off-season with all 24 days open!) -->
+        <div class="settings-section-label">ADVANCED</div>
+        <div id="settings-events-card" class="settings-card">
+          <div class="settings-toggle-row">
+            <div>
+              <h3 class="settings-heading">🎄 Seasonal Events</h3>
+              <p id="settings-events-sub" class="settings-sub">Winter Advent (24 Levels) · All unlocked off-season</p>
+            </div>
+            <button id="btn-settings-events" class="toggle-chip is-on" type="button">
+              Open
+            </button>
+          </div>
+        </div>
       </section>
 
       <!-- =============================================================== -->
@@ -474,6 +495,48 @@
         <span aria-hidden="true">↑</span>
         <span>Top</span>
       </button>
+
+      <!-- =============================================================== -->
+      <!-- SEASONAL EVENTS · WINTER ADVENT (CHRISTMAS 1-24)                -->
+      <!-- =============================================================== -->
+      <section
+        id="overlay-events"
+        class="sheet-panel sheet-themed hidden"
+        data-view-theme="4"
+        role="dialog"
+        aria-label="Seasonal Events"
+      >
+        <div class="sheet-header">
+          <div>
+            <p id="events-eyebrow" class="modal-eyebrow">🎄 DECEMBER EVENT · 24 DAYS</p>
+            <h2 id="events-title" class="sheet-title">Winter Advent</h2>
+          </div>
+          <button id="btn-close-events" class="pill pill-btn icon-pill" type="button" aria-label="Close Seasonal Events">
+            ✕
+          </button>
+        </div>
+
+        <div id="events-banner" class="chapter-banner campaign-banner events-banner">
+          <div class="campaign-banner-row">
+            <div>
+              <strong id="events-banner-title">Winter Advent 2026</strong>
+              <span id="events-banner-sub" class="gallery-meta">Evergreen baubles, candy-cane hoop &amp; celesta chimes</span>
+            </div>
+            <div class="campaign-banner-stats">
+              <span id="events-banner-progress" class="pill-value">0/24</span>
+              <span id="events-banner-stars" class="campaign-stars-pill">★ 0/72</span>
+            </div>
+          </div>
+          <div class="campaign-progress-track" aria-hidden="true">
+            <div id="events-progress-bar" class="campaign-progress-fill" style="width: 0%"></div>
+          </div>
+          <div class="events-status-row">
+            <span id="events-status-pill" class="events-status-pill">Day 1 of 24 open · Synced</span>
+          </div>
+        </div>
+
+        <div id="events-grid" class="gallery-grid-single" aria-label="Winter Advent Days 1 to 24"></div>
+      </section>
 
       <!-- =============================================================== -->
       <!-- DAILY STITCH LIBRARY (Completed Dailies Archive + Replay)       -->

@@ -1,6 +1,7 @@
+import type { SeasonalEventDef } from './events';
 import { CHAPTERS, CURATED_LEVELS, type ChapterDef } from './wasmBridge';
 
-const LEVELS_CACHE_KEY = 'pearl-loom-levels-catalog-v5';
+const LEVELS_CACHE_KEY = 'pearl-loom-levels-catalog-v6';
 
 export function getLevelTierLabel(lvl: {
   id?: number;
@@ -62,6 +63,25 @@ export interface LevelsCatalog {
   source: 'network' | 'cache' | 'builtin';
   chapters: readonly RemoteChapterDef[];
   levels: readonly RemoteLevelDef[];
+  events: readonly SeasonalEventDef[];
+}
+
+interface RawLevelEntry {
+  id: number;
+  chapter: number;
+  theme: number;
+  name: string;
+  cols: number;
+  rows: number;
+  difficulty: number;
+  seed: number;
+  noBlockers?: boolean;
+  maxHearts?: number;
+  maxRainbows?: number;
+  maxHidden?: number;
+  maxLocked?: number;
+  boardShape?: number;
+  stitches: RemoteStitchTuple[];
 }
 
 interface RawLevelsPayload {
@@ -74,23 +94,104 @@ interface RawLevelsPayload {
     themeId: number;
     subtitle: string;
   }>;
-  levels?: Array<{
-    id: number;
-    chapter: number;
-    theme: number;
+  levels?: RawLevelEntry[];
+  events?: Array<{
+    index?: number;
+    id: string;
     name: string;
-    cols: number;
-    rows: number;
-    difficulty: number;
-    seed: number;
-    noBlockers?: boolean;
-    maxHearts?: number;
-    maxRainbows?: number;
-    maxHidden?: number;
-    maxLocked?: number;
-    boardShape?: number;
-    stitches: RemoteStitchTuple[];
+    shortName?: string;
+    subtitle?: string;
+    themeId?: number;
+    activeMonth?: number;
+    levels?: RawLevelEntry[];
   }>;
+}
+
+function normalizeLevelEntry(item: RawLevelEntry): RemoteLevelDef | null {
+  if (
+    !item ||
+    typeof item.id !== 'number' ||
+    typeof item.cols !== 'number' ||
+    typeof item.rows !== 'number' ||
+    !Array.isArray(item.stitches) ||
+    item.stitches.length === 0
+  ) {
+    return null;
+  }
+  const colorSet = new Set<number>();
+  for (const st of item.stitches) {
+    if (Array.isArray(st) && typeof st[2] === 'number') {
+      colorSet.add(st[2]);
+    }
+  }
+  const colors = Array.from(colorSet).sort((a, b) => a - b);
+  return {
+    id: item.id,
+    chapter: item.chapter ?? 0,
+    theme: item.theme ?? 0,
+    name: String(item.name || `Pattern ${item.id + 1}`),
+    cols: item.cols,
+    rows: item.rows,
+    difficulty: item.difficulty ?? 1,
+    seed: (item.seed >>> 0) || (item.id + 1) * 1009,
+    noBlockers: Boolean(item.noBlockers),
+    maxHearts: typeof item.maxHearts === 'number' ? item.maxHearts : 0,
+    maxRainbows: typeof item.maxRainbows === 'number' ? item.maxRainbows : 0,
+    maxHidden: typeof item.maxHidden === 'number' ? item.maxHidden : 0,
+    maxLocked: typeof item.maxLocked === 'number' ? item.maxLocked : 0,
+    boardShape: typeof item.boardShape === 'number' ? item.boardShape : 0,
+    stitches: item.stitches,
+    grid: `${item.cols}×${item.rows}`,
+    pearls: item.stitches.length,
+    colors,
+  };
+}
+
+function buildBuiltinEvents(): SeasonalEventDef[] {
+  const names = [
+    'Advent Candle', 'Gingerbread Heart', 'Holly Berry', 'Tinsel Star', 'Mistletoe Ring',
+    'St. Nicholas Pine', 'Cinnamon Swirl', 'Sleigh Bells', 'Northern Aurora', 'Ribbon Gift Box',
+    'Candy Cane Lace', 'Frost Snowflake', 'Wrapped Presents', 'Fireside Glow', 'Starlight Garland',
+    'Winter Solstice', 'Nutcracker Vault', 'Yuletide Bell', 'Golden Reindeer', 'Silver Sleigh',
+    'Advent Wreath', 'Midnight Carol', 'Bethlehem Crown', 'Christmas Eve Star',
+  ];
+  const levels: RemoteLevelDef[] = names.map((name, idx) => {
+    const day = idx + 1;
+    const cols = day <= 5 ? 5 : day <= 10 ? 6 : day <= 16 ? 7 : 8;
+    const rows = day <= 5 ? 5 : day <= 8 ? 5 : day <= 11 ? 6 : day <= 16 ? 7 : day <= 20 ? 7 : 8;
+    const colorCount = day <= 3 ? 3 : day <= 8 ? 4 : day <= 15 ? 5 : 6;
+    return {
+      id: day,
+      chapter: 0,
+      theme: 4,
+      name,
+      cols,
+      rows,
+      difficulty: day <= 2 ? 0 : Math.min(11, Math.ceil(day / 2)),
+      seed: (0x12250000 + day * 257 + 31) >>> 0,
+      noBlockers: day <= 2,
+      maxHearts: day === 1 || day === 9 || day === 13 || day === 17 ? 0 : 2,
+      maxRainbows: day >= 9 && day !== 13 && day !== 17 ? 1 : 0,
+      maxHidden: day >= 13 && day !== 17 ? 2 : 0,
+      maxLocked: day >= 17 ? 2 : 0,
+      boardShape: 0,
+      grid: `${cols}×${rows}`,
+      pearls: Math.min(62, 12 + day * 2),
+      colors: [0, 1, 2, 3, 5, 4].slice(0, colorCount).sort((a, b) => a - b),
+    };
+  });
+  return [
+    {
+      index: 0,
+      id: 'christmas',
+      name: 'Winter Advent',
+      shortName: 'Advent',
+      subtitle: '24 festive patterns · Dec 1–24',
+      themeId: 4,
+      activeMonth: 12,
+      levels,
+    },
+  ];
 }
 
 function normalizePayload(raw: RawLevelsPayload, source: 'network' | 'cache'): LevelsCatalog | null {
@@ -100,43 +201,8 @@ function normalizePayload(raw: RawLevelsPayload, source: 'network' | 'cache'): L
 
   const levels: RemoteLevelDef[] = [];
   for (const item of raw.levels) {
-    if (
-      !item ||
-      typeof item.id !== 'number' ||
-      typeof item.cols !== 'number' ||
-      typeof item.rows !== 'number' ||
-      !Array.isArray(item.stitches) ||
-      item.stitches.length === 0
-    ) {
-      continue;
-    }
-    const colorSet = new Set<number>();
-    for (const st of item.stitches) {
-      if (Array.isArray(st) && typeof st[2] === 'number') {
-        colorSet.add(st[2]);
-      }
-    }
-    const colors = Array.from(colorSet).sort((a, b) => a - b);
-    levels.push({
-      id: item.id,
-      chapter: item.chapter ?? 0,
-      theme: item.theme ?? 0,
-      name: String(item.name || `Pattern ${item.id + 1}`),
-      cols: item.cols,
-      rows: item.rows,
-      difficulty: item.difficulty ?? 1,
-      seed: (item.seed >>> 0) || (item.id + 1) * 1009,
-      noBlockers: Boolean(item.noBlockers),
-      maxHearts: typeof item.maxHearts === 'number' ? item.maxHearts : 0,
-      maxRainbows: typeof item.maxRainbows === 'number' ? item.maxRainbows : 0,
-      maxHidden: typeof item.maxHidden === 'number' ? item.maxHidden : 0,
-      maxLocked: typeof item.maxLocked === 'number' ? item.maxLocked : 0,
-      boardShape: typeof item.boardShape === 'number' ? item.boardShape : 0,
-      stitches: item.stitches,
-      grid: `${item.cols}×${item.rows}`,
-      pearls: item.stitches.length,
-      colors,
-    });
+    const norm = normalizeLevelEntry(item);
+    if (norm) levels.push(norm);
   }
 
   if (levels.length === 0) return null;
@@ -157,11 +223,36 @@ function normalizePayload(raw: RawLevelsPayload, source: 'network' | 'cache'): L
     };
   });
 
+  const events: SeasonalEventDef[] = [];
+  if (Array.isArray(raw.events)) {
+    for (let i = 0; i < raw.events.length; i++) {
+      const ev = raw.events[i];
+      if (!ev || typeof ev.id !== 'string' || !Array.isArray(ev.levels) || ev.levels.length === 0) continue;
+      const evLevels: RemoteLevelDef[] = [];
+      for (const item of ev.levels) {
+        const norm = normalizeLevelEntry(item);
+        if (norm) evLevels.push(norm);
+      }
+      if (evLevels.length === 0) continue;
+      events.push({
+        index: typeof ev.index === 'number' ? ev.index : i,
+        id: ev.id,
+        name: String(ev.name || ev.id),
+        shortName: String(ev.shortName || ev.name || ev.id),
+        subtitle: String(ev.subtitle || ''),
+        themeId: typeof ev.themeId === 'number' ? ev.themeId : 4,
+        activeMonth: typeof ev.activeMonth === 'number' ? ev.activeMonth : 12,
+        levels: evLevels,
+      });
+    }
+  }
+
   return {
     version: typeof raw.version === 'number' ? raw.version : 1,
     source,
     chapters,
     levels,
+    events: events.length > 0 ? events : buildBuiltinEvents(),
   };
 }
 
@@ -203,6 +294,7 @@ export function getBuiltinLevelsCatalog(): LevelsCatalog {
     source: 'builtin',
     chapters,
     levels,
+    events: buildBuiltinEvents(),
   };
 }
 

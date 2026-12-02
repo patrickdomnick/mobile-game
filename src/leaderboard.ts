@@ -1,9 +1,11 @@
+import { formatEventBoardKey, type SeasonalEventDef } from './events';
 import type { RemoteLevelDef } from './levels';
 import { getThemePalette } from './wasmBridge';
 
 export type LeaderboardBoardKey =
   | { kind: 'curated'; levelId: number }
-  | { kind: 'daily'; dateKey: number };
+  | { kind: 'daily'; dateKey: number }
+  | { kind: 'event'; eventId: string; editionYear: number; day: number };
 
 export interface LeaderboardEntry {
   rank: number;
@@ -133,7 +135,9 @@ export interface LocalScoreMergeItem {
 }
 
 export function boardKeyToString(key: LeaderboardBoardKey): string {
-  return key.kind === 'curated' ? `curated:${key.levelId}` : `daily:${key.dateKey}`;
+  if (key.kind === 'curated') return `curated:${key.levelId}`;
+  if (key.kind === 'daily') return `daily:${key.dateKey}`;
+  return formatEventBoardKey(key.eventId, key.editionYear, key.day);
 }
 
 /**
@@ -150,6 +154,7 @@ export interface LeaderboardProvider {
   fetchBoardSnapshot(params: LeaderboardQueryParams): Promise<LeaderboardSnapshot>;
   submitRun(params: LeaderboardQueryParams, durationMs: number): Promise<LeaderboardSnapshot | null>;
   refreshMyRankSummaries(): Promise<boolean>;
+  syncServerClock(): Promise<boolean>;
   syncAllScores(
     localScores: readonly LocalScoreMergeItem[],
     opts?: { bypassCircuit?: boolean; displayName?: string },
@@ -206,6 +211,13 @@ function mulberry32(seed: number): () => number {
 function hashBoardKey(key: LeaderboardBoardKey): number {
   if (key.kind === 'curated') {
     return (0x9e3779b1 ^ Math.imul(key.levelId + 17, 0x85ebca6b)) >>> 0;
+  }
+  if (key.kind === 'event') {
+    let h = (0x1225c0de ^ Math.imul(key.editionYear, 0x9e3779b1) ^ Math.imul(key.day + 11, 0x85ebca6b)) >>> 0;
+    for (let i = 0; i < key.eventId.length; i++) {
+      h = (Math.imul(h ^ key.eventId.charCodeAt(i), 0x27d4eb2f) + 0x165667b1) >>> 0;
+    }
+    return h;
   }
   return (0xc2b2ae35 ^ Math.imul(key.dateKey + 31, 0x27d4eb2f)) >>> 0;
 }
@@ -316,6 +328,30 @@ export function buildDailyBoardMeta(
   };
 }
 
+/** Helper to build LeaderboardBoardMeta cleanly for a Seasonal Event level (e.g., Winter Advent Day 1..24). */
+export function buildEventBoardMeta(
+  ev: SeasonalEventDef,
+  editionYear: number,
+  lvl: RemoteLevelDef,
+  tierLabel: string,
+): LeaderboardBoardMeta {
+  const day = Math.max(1, lvl.id);
+  return {
+    boardKey: { kind: 'event', eventId: ev.id, editionYear, day },
+    eyebrow: `${ev.name.toUpperCase()} ${editionYear} · DAY ${String(day).padStart(2, '0')}`,
+    title: lvl.name,
+    subtitle: `${lvl.grid} · ${tierLabel} · ${lvl.pearls} pearls`,
+    themeId: lvl.theme,
+    grid: lvl.grid,
+    pearls: lvl.pearls,
+    colorCount: lvl.colors.length,
+    maxHearts: lvl.maxHearts ?? 0,
+    maxRainbows: lvl.maxRainbows ?? 0,
+    noBlockers: Boolean(lvl.noBlockers),
+    isHardcore: day >= 24,
+  };
+}
+
 /**
  * Deterministic, zero-latency local mock leaderboard provider.
  * Caches each board's generated rival field in memory so Level Select rendering
@@ -325,7 +361,9 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
   private readonly cache = new Map<string, CachedMockField>();
 
   private cacheId(key: LeaderboardBoardKey): string {
-    return key.kind === 'curated' ? `c:${key.levelId}` : `d:${key.dateKey}`;
+    if (key.kind === 'curated') return `c:${key.levelId}`;
+    if (key.kind === 'event') return `e:${key.eventId}:${key.editionYear}:${key.day}`;
+    return `d:${key.dateKey}`;
   }
 
   private getOrBuildField(meta: LeaderboardBoardMeta): CachedMockField {
@@ -594,6 +632,10 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
   }
 
   async refreshMyRankSummaries(): Promise<boolean> {
+    return false;
+  }
+
+  async syncServerClock(): Promise<boolean> {
     return false;
   }
 

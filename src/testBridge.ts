@@ -1,5 +1,14 @@
-import type { ProceduralSoundscape } from './audio/soundscape';
+import type { ProceduralSoundscape, SeasonalMusicMode } from './audio/soundscape';
 import type { GameConfig, LoadedGameConfig } from './config';
+import {
+  getEventEditionYear,
+  getServerClockInfo,
+  getTrustedNow,
+  getUnlockedEventDayCount,
+  isSeasonalEventInSeason,
+  setCalendarDateOverride,
+  type ServerClockInfo,
+} from './events';
 import { EmbroideryGalleryStore, getTodayDateKey, type SeenSpecialKind, type UserSettings } from './gallery';
 import type { LeaderboardConnectionState } from './leaderboard';
 import type { LevelsCatalog, RemoteLevelDef } from './levels';
@@ -39,6 +48,15 @@ export interface GameTestState extends SimSnapshot {
     version: number;
     count: number;
     chapters: number;
+    events: number;
+  };
+  seasonal: {
+    inSeason: boolean;
+    unlockedDays: number;
+    editionYear: number;
+    activeEventId: string | null;
+    activeEventDay: number | null;
+    serverClock: ServerClockInfo;
   };
   audio: {
     initialized: boolean;
@@ -46,9 +64,11 @@ export interface GameTestState extends SimSnapshot {
     notesScheduled: number;
     state?: string;
     finalRushMode: boolean;
+    seasonalMode: SeasonalMusicMode;
   };
   gallery: {
     completedCuratedIds: number[];
+    completedEventKeys: string[];
     mandalasCompleted: number;
     dailyCompletedToday: boolean;
     dailyHistoryCount: number;
@@ -71,6 +91,7 @@ export interface GameTestBridge {
   setTuning(paramId: number, value: number): void;
   reset(): void;
   loadLevel(levelIndex: number): void;
+  loadEventLevel(eventId: string, day: number): void;
   loadMandala(seed: number, diffTier?: SeedDifficultyTier, theme?: number): void;
   loadCustomSeed(raw: string, diffTier?: SeedDifficultyTier, theme?: number): number;
   loadCustomGenerated(opts: {
@@ -83,6 +104,7 @@ export interface GameTestBridge {
   }): void;
   loadDaily(dateKey?: number): void;
   setTimeOfDayOverride(hours: number | null): void;
+  setCalendarDateOverride(isoDate: string | null): void;
   setTheme(themeIndex: number): void;
   enterGame(): void;
   openStartMenu(): void;
@@ -126,6 +148,10 @@ export interface GameTestBridgeDeps {
   clearRunTracking: () => void;
   prepareRunStart: (isTutorial?: boolean) => void;
   loadCatalogLevelById: (levelId: number) => RemoteLevelDef;
+  launchEventLevel: (eventId: string, day: number) => void;
+  getActiveEventContext: () => { eventId: string; editionYear: number; day: number } | null;
+  openEventsSheet: () => void;
+  refreshAfterCalendarOverride: () => void;
   syncClock: () => void;
   updateHud: (snap: SimSnapshot) => void;
   wakeRenderer: () => void;
@@ -168,6 +194,10 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
     clearRunTracking,
     prepareRunStart,
     loadCatalogLevelById,
+    launchEventLevel,
+    getActiveEventContext,
+    openEventsSheet,
+    refreshAfterCalendarOverride,
     syncClock,
     updateHud,
     wakeRenderer,
@@ -187,6 +217,9 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
       const prog = gallery.getSnapshot();
       const settings = getSettings();
       const today = getTodayDateKey().label;
+      const ev = sheets.getPrimarySeasonalEvent();
+      const trustedNow = getTrustedNow();
+      const activeEv = getActiveEventContext();
       return {
         ready: getIsReady(),
         screen: getScreenMode(),
@@ -208,11 +241,21 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
           version: levelsCatalog.version,
           count: levelsCatalog.levels.length,
           chapters: levelsCatalog.chapters.length,
+          events: levelsCatalog.events.length,
+        },
+        seasonal: {
+          inSeason: ev ? isSeasonalEventInSeason(ev, trustedNow) : false,
+          unlockedDays: ev ? getUnlockedEventDayCount(ev, trustedNow) : 0,
+          editionYear: getEventEditionYear(trustedNow),
+          activeEventId: activeEv?.eventId ?? null,
+          activeEventDay: activeEv?.day ?? null,
+          serverClock: getServerClockInfo(),
         },
         ...sim.readState(getAspect()),
         audio: soundscape.getDiagnostics(),
         gallery: {
           completedCuratedIds: Object.keys(prog.completedCurated).map((k) => Number(k)),
+          completedEventKeys: Object.keys(prog.completedEvents),
           mandalasCompleted: prog.mandalasCompleted,
           dailyCompletedToday: prog.completedDailyDates.includes(today),
           dailyHistoryCount: prog.dailyHistory.length,
@@ -301,6 +344,9 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
       updateHud(sim.readState(getAspect()));
       wakeRenderer();
     },
+    loadEventLevel: (eventId: string, day: number) => {
+      launchEventLevel(eventId, day);
+    },
     loadMandala: (seed: number, diffTier?: SeedDifficultyTier, theme = -1) => {
       prepareRunStart(false);
       const tier = typeof diffTier === 'number' ? gallery.setSeedDifficulty(diffTier) : gallery.getSeedDifficulty();
@@ -346,6 +392,10 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
       updateHud(sim.readState(getAspect()));
       wakeRenderer();
     },
+    setCalendarDateOverride: (isoDate: string | null) => {
+      setCalendarDateOverride(isoDate);
+      refreshAfterCalendarOverride();
+    },
     setTheme: (themeIndex: number) => {
       sim.setTheme(themeIndex);
       updateHud(sim.readState(getAspect()));
@@ -372,6 +422,8 @@ export function installGameTestBridge(deps: GameTestBridgeDeps): GameTestBridge 
         sheets.renderGalleryUi();
         sheets.gallerySheet?.classList.remove('hidden');
         sheets.scrollGalleryToFrontier();
+      } else if (name === 'events') {
+        openEventsSheet();
       } else if (name === 'daily-library') {
         sheets.renderDailyLibraryUi();
         sheets.dailyLibrarySheet?.classList.remove('hidden');

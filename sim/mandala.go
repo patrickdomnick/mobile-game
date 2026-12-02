@@ -15,13 +15,13 @@ const (
 	SpecialMaskLocked  uint32 = 1 << 3
 )
 
-// ThemeForMandala deterministically picks one of the 4 vivid worlds purely from any uint32 seed.
+// ThemeForMandala deterministically picks one of the 4 core worlds purely from any uint32 seed.
 func ThemeForMandala(seed uint32) int {
 	h := seed ^ 0x5A17C3D1
 	h ^= h >> 15
 	h *= 0x85EBCA6B
 	h ^= h >> 13
-	return int(h % NumThemes)
+	return int(h % NumCoreThemes)
 }
 
 // ThemeForDaily uses the exact same seed hash as Endless so any YYYYMMDD date is just a shareable seed!

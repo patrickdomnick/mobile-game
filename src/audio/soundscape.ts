@@ -45,12 +45,15 @@ function midiToHz(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+export type SeasonalMusicMode = 'none' | 'christmas';
+
 export interface AudioDiagnostics {
   initialized: boolean;
   muted: boolean;
   notesScheduled: number;
   state?: string;
   finalRushMode: boolean;
+  seasonalMode: SeasonalMusicMode;
 }
 
 export interface SyncAudioContext {
@@ -98,7 +101,9 @@ export class ProceduralSoundscape {
   private muted = false;
   private rumbleScale = 1.0;
   private finalRushMode = false;
+  private seasonalMode: SeasonalMusicMode = 'none';
   private rushStep = 0;
+  private carolStep = 0;
   private timeOfDayHours = 12.0;
   private notesScheduled = 0;
   private ambientTimer: number | null = null;
@@ -122,6 +127,24 @@ export class ProceduralSoundscape {
 
   setRumbleIntensity(scale: number): void {
     this.rumbleScale = Math.max(0, Math.min(2.5, Number.isFinite(scale) ? scale : 1.0));
+  }
+
+  /** Switches between the standard solar atelier soundscape and cozy seasonal event music (e.g., Winter Advent celesta). */
+  setSeasonalMode(mode: SeasonalMusicMode): void {
+    if (this.seasonalMode === mode) return;
+    this.seasonalMode = mode;
+    this.carolStep = 0;
+    this.applySolarAtmosphere(this.timeOfDayHours);
+    if (mode === 'christmas' && this.ctx && !this.muted) {
+      // Gentle crystalline winter music-box greeting triad
+      const rootMidi = 65; // Warm F4
+      [0, 4, 7, 12].forEach((semi, idx) => {
+        this.playTone(midiToHz(rootMidi + 12 + semi), 0.72, 0.055, idx === 3 ? 'triangle' : 'sine', idx * 0.065, 0.006);
+      });
+    }
+    if (this.ctx) {
+      this.scheduleNextAmbientDroplet();
+    }
   }
 
   /** Shifts ambient music into an upbeat, sparkling Victory Rush arpeggio when only 1 color remains! */
@@ -153,6 +176,7 @@ export class ProceduralSoundscape {
       notesScheduled: this.notesScheduled,
       state: this.ctx ? this.ctx.state : 'uninitialized',
       finalRushMode: this.finalRushMode,
+      seasonalMode: this.seasonalMode,
     };
   }
 
@@ -518,9 +542,35 @@ export class ProceduralSoundscape {
       return;
     }
 
+    if (this.seasonalMode === 'christmas') {
+      // Cozy 3/4 Winter Music Box & Celesta Waltz (warm F-major bell melody + gentle sleigh-bell whisper)
+      const CAROL_PHRASE = [0, 4, 7, 12, 11, 7, 9, 5, 4, 2, 7, 4, 0, 7, 12, 14, 12, 7];
+      const CAROL_BASS = [0, 0, 0, -5, -5, -5, -7, -7, -7, -5, -5, -5, 0, 0, 0, -5, -5, -5];
+      this.ambientTimer = window.setTimeout(() => {
+        if (this.ctx && this.ctx.state === 'running' && !this.muted && !this.finalRushMode && this.seasonalMode === 'christmas') {
+          const idx = this.carolStep % CAROL_PHRASE.length;
+          const xmasRoot = 65; // Warm F4
+          const freq = midiToHz(xmasRoot + CAROL_PHRASE[idx]);
+          // Crystalline celesta fundamental + delicate music-box octave sparkle
+          this.playTone(freq, 1.35, 0.044, 'sine', 0, 0.008);
+          this.playTone(freq * 2.0, 0.62, 0.018, 'triangle', 0.012, 0.006);
+          if (idx % 3 === 0) {
+            // Soft warm harp bass on 3/4 bar downbeats
+            this.playTone(midiToHz(xmasRoot - 12 + CAROL_BASS[idx]), 1.75, 0.036, 'sine', 0, 0.025);
+          }
+          if (idx % 6 === 0) {
+            this.playSleighBellShimmer(0.022);
+          }
+          this.carolStep++;
+        }
+        this.scheduleNextAmbientDroplet();
+      }, 640);
+      return;
+    }
+
     const jitter = (Math.sin(this.melodyStep * 1.618) * 0.5 + 0.5) * 900;
     this.ambientTimer = window.setTimeout(() => {
-      if (this.ctx && this.ctx.state === 'running' && !this.muted && !this.finalRushMode) {
+      if (this.ctx && this.ctx.state === 'running' && !this.muted && !this.finalRushMode && this.seasonalMode === 'none') {
         const deg = SOLAR_SCALE_SEMITONES[this.melodyStep % 7];
         const freq = midiToHz(rootMidi + deg);
         const type: OscillatorType = daylight > 0.55 ? 'triangle' : 'sine';
@@ -529,6 +579,45 @@ export class ProceduralSoundscape {
       }
       this.scheduleNextAmbientDroplet();
     }, intervalMs + jitter);
+  }
+
+  /** Delicate filtered sleigh-bell shimmer for Winter Advent music & completion fanfare. */
+  private playSleighBellShimmer(peakGain = 0.026): void {
+    if (!this.ctx || !this.masterGain) return;
+    try {
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      if (!this.noiseBuf) {
+        const sr = Math.max(22050, ctx.sampleRate || 44100);
+        const len = Math.floor(sr * 0.20);
+        const buf = ctx.createBuffer(1, len, sr);
+        const data = buf.getChannelData(0);
+        let seed = 0x51a7c9d3;
+        for (let i = 0; i < len; i++) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          data[i] = (seed / 0xffffffff) * 2 - 1;
+        }
+        this.noiseBuf = buf;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(6400, now);
+      bp.Q.value = 3.2;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peakGain, now + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+      src.connect(bp);
+      bp.connect(env);
+      env.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + 0.145);
+      this.notesScheduled++;
+    } catch {
+      // non-fatal
+    }
   }
 
   /**
@@ -642,11 +731,21 @@ export class ProceduralSoundscape {
     if (events.completeEvents > prev.completeEvents) {
       vibratePattern(info.hapticsEnabled, [24, 40, 32, 40, 65], rScale);
       if (this.ctx && !this.muted) {
-        const chord = [0, 4, 7, 11, 12, 16, 19];
-        chord.forEach((semi, idx) => {
-          this.playTone(midiToHz(rootMidi + semi), 2.0, 0.12, 'sine', idx * 0.075, 0.012);
-          this.playTone(midiToHz(rootMidi + semi + 12), 1.3, 0.045, 'triangle', idx * 0.075 + 0.01, 0.008);
-        });
+        if (this.seasonalMode === 'christmas') {
+          const xmasRoot = 65; // Warm F4 Holiday Carillon
+          const carillon = [0, 4, 7, 12, 16, 19, 24];
+          carillon.forEach((semi, idx) => {
+            this.playTone(midiToHz(xmasRoot + semi), 2.1, 0.115, 'sine', idx * 0.072, 0.008);
+            this.playTone(midiToHz(xmasRoot + semi + 12), 1.4, 0.052, 'triangle', idx * 0.072 + 0.012, 0.006);
+          });
+          this.playSleighBellShimmer(0.042);
+        } else {
+          const chord = [0, 4, 7, 11, 12, 16, 19];
+          chord.forEach((semi, idx) => {
+            this.playTone(midiToHz(rootMidi + semi), 2.0, 0.12, 'sine', idx * 0.075, 0.012);
+            this.playTone(midiToHz(rootMidi + semi + 12), 1.3, 0.045, 'triangle', idx * 0.075 + 0.01, 0.008);
+          });
+        }
       }
       return;
     }
@@ -763,6 +862,9 @@ export class ProceduralSoundscape {
             delay + 0.005,
             0.005,
           );
+          if (this.seasonalMode === 'christmas') {
+            this.playTone(baseHz * 3.0, 0.24, 0.018, 'sine', delay + 0.01, 0.004);
+          }
           if (b === burstCount - 1 && info.streak >= 5) {
             this.playTone(baseHz * 1.5, 0.45, 0.055, 'sine', delay + 0.025, 0.006);
           }

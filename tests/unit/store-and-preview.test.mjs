@@ -614,14 +614,16 @@ test('EmbroideryGalleryStore.mergeCloudScores implements Highest Score Wins + Al
   assert.equal(store.exportSyncableScores().length, 5);
 });
 
-test('Cloudflare D1 SQL seed files cover all 220 curated level bounds and realistic local mock scores', () => {
+test('Cloudflare D1 SQL seed files cover all 220 curated + 24 seasonal level bounds and realistic local mock scores', () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const boundsSql = fs.readFileSync(path.join(root, 'workers/leaderboard/seed-bounds.sql'), 'utf8');
   const mockSql = fs.readFileSync(path.join(root, 'workers/leaderboard/seed-mock.sql'), 'utf8');
 
   const boundRows = boundsSql.match(/^INSERT OR REPLACE INTO level_bounds /gm) ?? [];
-  assert.equal(boundRows.length, 220, 'seed-bounds.sql must contain exact bounds for all 220 curated levels');
+  assert.equal(boundRows.length, 244, 'seed-bounds.sql must contain exact bounds for all 220 curated + 24 seasonal template levels');
   assert.match(boundsSql, /'curated:54', 64, \d{6}/, '8x8 64-pearl curated:54 must have exact 64-pearl 6-digit ceiling');
+  assert.match(boundsSql, /'event:christmas:1', \d+, \d+/, 'Christmas Day 1 template bound must be exported');
+  assert.match(boundsSql, /'event:christmas:24', 62, \d{6}/, 'Christmas Day 24 8x8 finale template bound must be exported');
 
   const mockUserRows = mockSql.match(/^INSERT OR REPLACE INTO users /gm) ?? [];
   const mockScoreRows = mockSql.match(/^INSERT OR REPLACE INTO scores /gm) ?? [];
@@ -802,6 +804,78 @@ test('classify-dependabot-pr.mjs auto-merges minor/patch/grouped/security update
   assert.equal(minorWithChangelogNoise.allowAutoMerge, true);
   assert.equal(minorWithChangelogNoise.reason, 'minor_or_patch');
 });
+
+test('Seasonal Events calendar gating, Cloudflare server clock sync, and yearly Advent storage work cleanly', async () => {
+  installMemoryStorage();
+  const eventsMod = await import('../../src/events.ts');
+  eventsMod.resetServerClockForTests();
+
+  const mockEvent = {
+    id: 'christmas',
+    activeMonth: 12,
+    levels: Array.from({ length: 24 }, (_, idx) => ({ id: idx + 1 })),
+  };
+
+  // 1. Dec 1: in-season, only Day 1 unlocked
+  const dec1 = new Date(2026, 11, 1, 12, 0, 0);
+  assert.equal(eventsMod.isSeasonalEventInSeason(mockEvent, dec1), true);
+  assert.equal(eventsMod.getUnlockedEventDayCount(mockEvent, dec1), 1);
+  assert.equal(eventsMod.isEventDayUnlocked(mockEvent, 1, dec1), true);
+  assert.equal(eventsMod.isEventDayUnlocked(mockEvent, 2, dec1), false);
+
+  // 2. Dec 2: Day 1 and Day 2 both unlocked without beating Day 1; Day 3 locked
+  const dec2 = new Date(2026, 11, 2, 12, 0, 0);
+  assert.equal(eventsMod.getUnlockedEventDayCount(mockEvent, dec2), 2);
+  assert.equal(eventsMod.isEventDayUnlocked(mockEvent, 2, dec2), true);
+  assert.equal(eventsMod.isEventDayUnlocked(mockEvent, 3, dec2), false);
+
+  // 3. Dec 25: all 24 doors unlocked
+  const dec25 = new Date(2026, 11, 25, 12, 0, 0);
+  assert.equal(eventsMod.getUnlockedEventDayCount(mockEvent, dec25), 24);
+
+  // 4. Off-season (July 15): NOT in-season (hidden from Start Menu), all 24 doors unlocked in Advanced Archive!
+  const jul15 = new Date(2026, 6, 15, 12, 0, 0);
+  assert.equal(eventsMod.isSeasonalEventInSeason(mockEvent, jul15), false);
+  assert.equal(eventsMod.getUnlockedEventDayCount(mockEvent, jul15), 24);
+
+  // 5. Cloudflare authoritative server clock offset shifts getTrustedNow() cleanly
+  const fakeLocalNow = Date.UTC(2026, 11, 20, 12, 0, 0); // user tampered device clock to Dec 20
+  const authoritativeServerNow = Date.UTC(2026, 11, 2, 12, 0, 0); // Cloudflare says Dec 2!
+  eventsMod.recordCloudflareServerTime(authoritativeServerNow, fakeLocalNow);
+  assert.equal(eventsMod.getServerClockInfo().source, 'cloudflare');
+  assert.equal(eventsMod.getServerClockInfo().offsetMs, authoritativeServerNow - fakeLocalNow);
+
+  // 6. Future-proof yearly board keys parse & round-trip across years (2026, 2027...)
+  assert.equal(eventsMod.formatEventBoardKey('christmas', 2026, 1), 'event:christmas-2026:1');
+  assert.equal(eventsMod.formatEventBoardKey('christmas', 2027, 24), 'event:christmas-2027:24');
+  assert.deepEqual(eventsMod.parseEventBoardKey('event:christmas-2027:24'), {
+    eventId: 'christmas',
+    editionYear: 2027,
+    day: 24,
+  });
+
+  // 7. Gallery store records, exports & CRDT-merges seasonal event scores (Highest Score Wins + Always Add Unplayed)
+  const store = new EmbroideryGalleryStore();
+  store.recordEventCompletion('christmas', 2026, 1, 16_500, 3, 14);
+  const prog1 = store.getEventProgress('christmas', 2026, 24);
+  assert.equal(prog1.done, 1);
+  assert.equal(prog1.starsEarned, 3);
+  assert.equal(prog1.starsTotal, 72);
+
+  const exported = store.exportSyncableScores();
+  assert.ok(exported.some((s) => s.boardKey === 'event:christmas-2026:1' && s.score === 16_500));
+
+  const mergeStats = store.mergeCloudScores([
+    { boardKey: 'event:christmas-2026:1', score: 12_000, stars: 2, maxStreak: 9 }, // lower -> ignored
+    { boardKey: 'event:christmas-2026:2', score: 19_800, stars: 3, maxStreak: 16 }, // unplayed -> added!
+  ]);
+  assert.equal(mergeStats.addedEvent, 1);
+  assert.equal(mergeStats.upgradedEvent, 0);
+  assert.equal(store.getEventCompletion('christmas', 2026, 1)?.bestScore, 16_500);
+  assert.equal(store.getEventCompletion('christmas', 2026, 2)?.bestScore, 19_800);
+  eventsMod.resetServerClockForTests();
+});
+
 
 
 

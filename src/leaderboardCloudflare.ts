@@ -1,4 +1,5 @@
 import type { LeaderboardConfig } from './config';
+import { recordCloudflareServerTime } from './events';
 import {
   MockLeaderboardProvider,
   boardKeyToString,
@@ -242,7 +243,20 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
         cache: 'no-store',
       });
 
+      const hdrTime = Number(resp.headers?.get?.('X-Server-Time') ?? NaN);
       const data = (await resp.json().catch(() => null)) as T | null;
+      const bodyObj = data as { serverTimeMs?: unknown; ts?: unknown } | null;
+      const bodyTime =
+        typeof bodyObj?.serverTimeMs === 'number'
+          ? bodyObj.serverTimeMs
+          : typeof bodyObj?.ts === 'number'
+            ? bodyObj.ts
+            : NaN;
+      const authoritativeMs = Number.isFinite(hdrTime) ? hdrTime : bodyTime;
+      if (Number.isFinite(authoritativeMs)) {
+        recordCloudflareServerTime(authoritativeMs);
+      }
+
       if (resp.status >= 500) {
         this.recordNetworkFailure();
         return { ok: false, status: resp.status, data, networkError: true };
@@ -257,6 +271,15 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Lightweight non-blocking sync of Cloudflare authoritative edge time via GET /api/health. */
+  async syncServerClock(): Promise<boolean> {
+    const res = await this.safeJsonFetch<{ ok?: boolean; serverTimeMs?: number; ts?: number }>('/api/health', {
+      method: 'GET',
+      timeoutMs: this.readTimeoutMs,
+    });
+    return res.ok;
   }
 
   private async ensureAuth(bypassCircuit = false): Promise<StoredAuth | null> {

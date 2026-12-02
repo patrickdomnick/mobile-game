@@ -1,6 +1,6 @@
 import { projectWorldToScreen } from './camera';
 
-export type GameMode = 'curated' | 'mandala' | 'daily' | 'custom';
+export type GameMode = 'curated' | 'mandala' | 'daily' | 'custom' | 'event';
 export type GamePhase = 'playing' | 'tray_full' | 'complete';
 
 export const HINT_NEEDS_UNDO = -2;
@@ -95,6 +95,22 @@ export const VISUAL_THEMES: readonly VisualThemeDef[] = [
       { name: 'Pearl White', hiHex: '#f2f3f4', hex: '#e9ebec', loHex: '#c6c9cc' },
     ],
   },
+  {
+    id: 4,
+    name: 'Winter Advent',
+    shortName: 'Advent',
+    tagline: 'Evergreen velvet, fairy lights & holiday baubles',
+    swatchGradient: 'linear-gradient(135deg, #e81b35, #f4d218, #14c868)',
+    accent: '#f5cc45',
+    colors: [
+      { name: 'Holly Crimson', hiHex: '#f4bac4', hex: '#e81b35', loHex: '#b8061a' },
+      { name: 'Evergreen Pine', hiHex: '#b6ecd0', hex: '#14c868', loHex: '#048f3e' },
+      { name: 'Tinsel Gold', hiHex: '#f6eeb8', hex: '#f4d218', loHex: '#c49604' },
+      { name: 'Glacier Ice', hiHex: '#bcf0f8', hex: '#20d6f4', loHex: '#049ec4' },
+      { name: 'Sugarplum Berry', hiHex: '#e6bff4', hex: '#c83eed', loHex: '#8a14c2' },
+      { name: 'Snowflake Ivory', hiHex: '#ffffff', hex: '#eef3f8', loHex: '#c4ceda' },
+    ],
+  },
 ] as const;
 
 export interface ChapterDef {
@@ -119,13 +135,13 @@ export function getThemePalette(themeIndex: number): readonly PearlColorInfo[] {
   return (VISUAL_THEMES[themeIndex] ?? VISUAL_THEMES[0]).colors;
 }
 
-/** Matches sim.ThemeForDaily(dateKey) deterministically for UI badges. */
+/** Matches sim.ThemeForDaily(dateKey) deterministically across the 4 core worlds for UI badges. */
 export function getDailyThemeForDateKey(dateKey: number): VisualThemeDef {
   let h = ((dateKey >>> 0) ^ 0x5a17c3d1) >>> 0;
   h = (h ^ (h >>> 15)) >>> 0;
   h = Math.imul(h, 0x85ebca6b) >>> 0;
   h = (h ^ (h >>> 13)) >>> 0;
-  return VISUAL_THEMES[h % VISUAL_THEMES.length] ?? VISUAL_THEMES[0];
+  return VISUAL_THEMES[h % 4] ?? VISUAL_THEMES[0];
 }
 
 /** Parses any numeric seed (e.g. "20261125", "482913") or text phrase (hashed via FNV-1a) into a non-zero uint32 seed. */
@@ -480,6 +496,7 @@ export interface CustomLevelPayload {
   maxHidden?: number;
   maxLocked?: number;
   boardShape?: number;
+  isEvent?: boolean;
   stitches?: readonly (readonly [number, number, number, number])[];
 }
 
@@ -488,6 +505,7 @@ interface SimExports {
   _initialize?: () => void;
   sim_reset: () => void;
   sim_load_level: (idx: number) => void;
+  sim_load_event_level?: (eventIdx: number, dayIdx: number) => number;
   sim_load_mandala: (seed: number) => void;
   sim_load_mandala_diff?: (seed: number, diffTier: number) => void;
   sim_load_mandala_styled?: (seed: number, diffTier: number, theme: number) => void;
@@ -523,7 +541,7 @@ interface SimExports {
   sim_load_custom_level?: (stitchCount: number) => number;
 }
 
-const MODE_MAP: GameMode[] = ['curated', 'mandala', 'daily', 'custom'];
+const MODE_MAP: GameMode[] = ['curated', 'mandala', 'daily', 'custom', 'event'];
 const PHASE_MAP: GamePhase[] = ['playing', 'tray_full', 'complete'];
 
 export class WasmSimulation {
@@ -628,7 +646,16 @@ export class WasmSimulation {
     this.exports.sim_load_level(Math.max(0, Math.floor(index)));
   }
 
-  /** Loads a remote/cached JSON level directly into WASM memory via zero-alloc flat staging buffer. */
+  /** Loads a built-in seasonal event level directly from WASM (eventIdx=0 for Christmas, dayIdx=0..23). */
+  loadEventLevel(eventIdx: number, dayIdx: number, name?: string): boolean {
+    this.activeCustomName = name ?? `Advent Day ${dayIdx + 1}`;
+    if (this.exports.sim_load_event_level) {
+      return this.exports.sim_load_event_level(Math.max(0, Math.floor(eventIdx)), Math.max(0, Math.floor(dayIdx))) !== 0;
+    }
+    return false;
+  }
+
+  /** Loads a remote/cached JSON curated or seasonal event level directly into WASM memory via zero-alloc flat staging buffer. */
   loadCustomLevel(def: CustomLevelPayload): boolean {
     const stitches = def.stitches;
     const HEADER_LEN = 14;
@@ -639,6 +666,9 @@ export class WasmSimulation {
       this.customLevelPtr === 0 ||
       HEADER_LEN + stitches.length * 4 > this.customLevelLen
     ) {
+      if (def.isEvent) {
+        return this.loadEventLevel(def.chapter, Math.max(0, def.id - 1), def.name);
+      }
       this.activeCustomName = def.name || null;
       this.exports.sim_load_level(Math.max(0, Math.floor(def.id)));
       return false;
@@ -646,7 +676,7 @@ export class WasmSimulation {
 
     const buf = new Float32Array(this.exports.memory.buffer, this.customLevelPtr, this.customLevelLen);
     const seed = (def.seed >>> 0) || (def.id + 1) * 1009;
-    buf[0] = def.id;
+    buf[0] = def.isEvent ? Math.max(0, def.id - 1) : def.id;
     buf[1] = def.chapter;
     buf[2] = def.theme;
     buf[3] = def.cols;
@@ -654,7 +684,7 @@ export class WasmSimulation {
     buf[5] = def.difficulty;
     buf[6] = seed & 0xffff;
     buf[7] = (seed >>> 16) & 0xffff;
-    buf[8] = def.noBlockers ? 1 : 0;
+    buf[8] = (def.noBlockers ? 1 : 0) | (def.isEvent ? 2 : 0);
     buf[9] = def.maxHearts ?? 0;
     buf[10] = def.maxRainbows ?? 0;
     buf[11] = def.maxHidden ?? 0;
@@ -902,11 +932,13 @@ export class WasmSimulation {
     const levelName =
       mode === 'curated'
         ? (this.activeCustomName ?? CURATED_LEVEL_NAMES[levelIndex % CURATED_LEVEL_NAMES.length] ?? `Pattern ${levelIndex + 1}`)
-        : mode === 'daily'
-          ? `Daily #${seed || levelIndex}`
-          : mode === 'custom'
-            ? `Custom ${Math.round(s[22])}×${Math.round(s[23])}`
-            : `${diffLabel} #${seed || levelIndex}`;
+        : mode === 'event'
+          ? (this.activeCustomName ?? `Advent Day ${levelIndex + 1}`)
+          : mode === 'daily'
+            ? `Daily #${seed || levelIndex}`
+            : mode === 'custom'
+              ? `Custom ${Math.round(s[22])}×${Math.round(s[23])}`
+              : `${diffLabel} #${seed || levelIndex}`;
 
     const hintTileIndex = Math.round(s[21]);
 

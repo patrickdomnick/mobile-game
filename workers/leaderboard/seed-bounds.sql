@@ -221,3 +221,29 @@ INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('cura
 INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('curated:217', 62, 114900);
 INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('curated:218', 63, 115600);
 INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('curated:219', 64, 118200);
+
+-- Seasonal Event template bounds (future-proof fallback for yearly keys event:<slug>-<YYYY>:<day>)
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:1', 14, 24200);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:2', 16, 29200);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:3', 18, 32800);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:4', 20, 37000);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:5', 22, 40600);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:6', 20, 36400);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:7', 23, 42400);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:8', 26, 47800);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:9', 22, 39200);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:10', 28, 51700);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:11', 34, 63100);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:12', 25, 45700);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:13', 28, 50000);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:14', 38, 70300);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:15', 42, 77500);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:16', 46, 85300);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:17', 28, 49400);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:18', 40, 73300);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:19', 44, 82500);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:20', 50, 93300);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:21', 36, 66000);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:22', 54, 100800);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:23', 58, 108000);
+INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('event:christmas:24', 62, 115200);

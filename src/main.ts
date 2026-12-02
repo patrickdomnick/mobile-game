@@ -2,10 +2,17 @@ import './style.css';
 import { ProceduralSoundscape } from './audio/soundscape';
 import { unprojectScreenToPlane } from './camera';
 import { loadGameConfig, type GameConfig } from './config';
+import {
+  getEventEditionYear,
+  getSeasonalEventTierLabel,
+  getTrustedNow,
+  isEventDayUnlocked,
+} from './events';
 import { EmbroideryGalleryStore, formatDateKeyLabel, getTodayDateKey } from './gallery';
 import {
   buildCuratedBoardMeta,
   buildDailyBoardMeta,
+  buildEventBoardMeta,
   type LeaderboardBoardMeta,
   type LeaderboardSnapshot,
   type LeaderboardUserRun,
@@ -89,6 +96,7 @@ async function bootstrap(): Promise<void> {
   const startMenuEl = document.getElementById('overlay-start-menu');
   const menuSettingsIconBtn = document.getElementById('btn-menu-settings');
   const menuGalleryBtn = document.getElementById('btn-menu-gallery');
+  const modeSeasonalBtn = document.getElementById('btn-mode-seasonal');
   const modeJourneyBtn = document.getElementById('btn-mode-journey');
   const modeDailyBtn = document.getElementById('btn-mode-daily');
   const modeDailyLibraryBtn = document.getElementById('btn-mode-daily-library');
@@ -125,6 +133,7 @@ async function bootstrap(): Promise<void> {
   const settingsHapticsBtn = document.getElementById('btn-settings-haptics');
   const settingsInstallStatus = document.getElementById('settings-install-status');
   const settingsInstallBtn = document.getElementById('btn-settings-install') as HTMLButtonElement | null;
+  const settingsEventsBtn = document.getElementById('btn-settings-events');
   const replayTutorialBtn = document.getElementById('btn-replay-tutorial');
 
   const settingsSyncStatus = document.getElementById('settings-sync-status');
@@ -143,6 +152,7 @@ async function bootstrap(): Promise<void> {
   const syncFeedbackMsg = document.getElementById('sync-feedback-msg');
 
   const closeGalleryBtn = document.getElementById('btn-close-gallery');
+  const closeEventsBtn = document.getElementById('btn-close-events');
   const closeDailyLibraryBtn = document.getElementById('btn-close-daily-library');
   const dailyLibRanksBtn = document.getElementById('btn-daily-lib-ranks');
   const dailyLibPlayTodayBtn = document.getElementById('btn-daily-lib-play-today');
@@ -260,7 +270,20 @@ async function bootstrap(): Promise<void> {
     renderer.setOnDeviceRecovered(wakeRenderer);
 
     let runStartedAt = performance.now();
-    const prepareRunStart = (isTutorial = false): void => {
+    let activeEventContext: { eventId: string; editionYear: number; day: number } | null = null;
+    const syncSeasonalAudioMode = (): void => {
+      const activeSheet = sheets?.getActiveSheet?.() ?? 'none';
+      const inChristmasSheet =
+        activeSheet === 'events' ||
+        (activeSheet === 'leaderboard' && sheets?.leaderboardSheet?.dataset.viewTheme === '4');
+      const inChristmasPlay = screenMode === 'playing' && activeEventContext?.eventId === 'christmas';
+      soundscape.setSeasonalMode(inChristmasSheet || inChristmasPlay ? 'christmas' : 'none');
+    };
+    const prepareRunStart = (
+      isTutorial = false,
+      eventCtx: { eventId: string; editionYear: number; day: number } | null = null,
+    ): void => {
+      activeEventContext = eventCtx;
       coach.setTutorialActive(isTutorial);
       lastUserTapAt = performance.now();
       runStartedAt = lastUserTapAt;
@@ -271,6 +294,7 @@ async function bootstrap(): Promise<void> {
       lastRenderedCompleteRankKey = '';
       displayedScore = 0;
       lastPoppedScore = 0;
+      syncSeasonalAudioMode();
     };
 
     const leaderboard = createLeaderboardProvider(gameConfig.leaderboard, () => gallery.getPlayerName());
@@ -312,6 +336,7 @@ async function bootstrap(): Promise<void> {
       },
       onVisibilityChanged: () => {
         sheets.syncGalleryTopFab();
+        syncSeasonalAudioMode();
         syncUpdateBanner();
         wakeRenderer();
       },
@@ -338,6 +363,9 @@ async function bootstrap(): Promise<void> {
         setScreen('playing');
         updateHud(sim.readState(getAspect()));
         wakeRenderer();
+      },
+      onLaunchEventLevel: (eventId, day) => {
+        launchEventLevel(eventId, day);
       },
       onLaunchDaily: (dateKey) => {
         prepareRunStart(false);
@@ -380,6 +408,34 @@ async function bootstrap(): Promise<void> {
         gallery.setSelectedCampaign(def.chapter);
       }
       return def;
+    };
+
+    const launchEventLevel = (eventId: string, day: number): void => {
+      const ev = sheets.findSeasonalEvent(eventId);
+      if (!ev) return;
+      const lvl = ev.levels.find((l) => l.id === day) ?? ev.levels[Math.max(0, Math.min(ev.levels.length - 1, day - 1))];
+      if (!lvl) return;
+      const editionYear = getEventEditionYear(getTrustedNow());
+      prepareRunStart(false, { eventId: ev.id, editionYear, day: lvl.id });
+      if (lvl.stitches && lvl.stitches.length > 0) {
+        sim.loadCustomLevel({ ...lvl, isEvent: true });
+      } else {
+        sim.loadEventLevel(0, Math.max(0, lvl.id - 1));
+      }
+      sheets.closeAll();
+      setScreen('playing');
+      updateHud(sim.readState(getAspect()));
+      wakeRenderer();
+    };
+
+    const openEventsSheet = (): void => {
+      sheets.closeAll();
+      sheets.eventsSheet?.classList.remove('hidden');
+      sheets.renderEventsUi();
+      sheets.scrollEventsToLatestOpen();
+      syncSeasonalAudioMode();
+      syncUpdateBanner();
+      wakeRenderer();
     };
 
     const getEffectiveHours = (): number => {
@@ -562,6 +618,7 @@ async function bootstrap(): Promise<void> {
         sheets.refreshStartMenuCopy();
         void updateMgr.checkForUpdate();
       }
+      syncSeasonalAudioMode();
       syncUpdateBanner();
       wakeRenderer();
     };
@@ -664,18 +721,30 @@ async function bootstrap(): Promise<void> {
           updateBannerDismissed = false;
           void updateMgr.checkForUpdate();
           const stitches = sim.readHoopPreviewStitches();
-          const completionRes = gallery.recordCompletion(snap.mode, snap.levelIndex, snap.score, snap.stars, snap.maxStreak, {
-            seed: snap.seed,
-            theme: snap.themeIndex,
-            difficulty: snap.seedDifficulty,
-            cols: snap.gridCols,
-            rows: snap.gridRows,
-            colorCount: snap.customColorCount,
-            specialMask: snap.customSpecialMask,
-            grid: `${snap.gridCols}×${snap.gridRows}`,
-            pearls: snap.totalPearls,
-            stitches,
-          });
+          const completionRes =
+            snap.mode === 'event'
+              ? activeEventContext
+                ? gallery.recordEventCompletion(
+                    activeEventContext.eventId,
+                    activeEventContext.editionYear,
+                    activeEventContext.day,
+                    snap.score,
+                    snap.stars,
+                    snap.maxStreak,
+                  )
+                : { previousBestScore: null }
+              : gallery.recordCompletion(snap.mode, snap.levelIndex, snap.score, snap.stars, snap.maxStreak, {
+                  seed: snap.seed,
+                  theme: snap.themeIndex,
+                  difficulty: snap.seedDifficulty,
+                  cols: snap.gridCols,
+                  rows: snap.gridRows,
+                  colorCount: snap.customColorCount,
+                  specialMask: snap.customSpecialMask,
+                  grid: `${snap.gridCols}×${snap.gridRows}`,
+                  pearls: snap.totalPearls,
+                  stitches,
+                });
           const directPct =
             snap.totalPearls > 0 ? Math.min(100, Math.round((snap.directCount / snap.totalPearls) * 100)) : 100;
           const rankedScore =
@@ -697,6 +766,23 @@ async function bootstrap(): Promise<void> {
                 previousBestScore: completionRes.previousBestScore,
               },
             };
+          } else if (snap.mode === 'event' && activeEventContext) {
+            const ev = sheets.findSeasonalEvent(activeEventContext.eventId);
+            const lvl = ev?.levels.find((l) => l.id === activeEventContext?.day) ?? null;
+            if (ev && lvl) {
+              lastCompleteLeaderboardReq = {
+                meta: buildEventBoardMeta(ev, activeEventContext.editionYear, lvl, getSeasonalEventTierLabel(lvl.id, lvl)),
+                userRun: {
+                  score: rankedScore,
+                  stars: snap.stars,
+                  maxStreak: snap.maxStreak,
+                  cleanPct: directPct,
+                  previousBestScore: completionRes.previousBestScore,
+                },
+              };
+            } else {
+              lastCompleteLeaderboardReq = null;
+            }
           } else if (snap.mode === 'daily') {
             const today = getTodayDateKey();
             const dateKey = snap.seed > 10000000 ? snap.seed : today.keyNum;
@@ -898,31 +984,47 @@ async function bootstrap(): Promise<void> {
               ? levelsCatalog.chapters[(curCh.id + 1) % levelsCatalog.chapters.length]
               : null;
 
+          const activeEv = snap.mode === 'event' && activeEventContext ? sheets.findSeasonalEvent(activeEventContext.eventId) : null;
+          const nextEvDay =
+            activeEv && activeEventContext && activeEventContext.day < activeEv.levels.length && isEventDayUnlocked(activeEv, activeEventContext.day + 1)
+              ? activeEventContext.day + 1
+              : null;
+
           if (completeEyebrowEl) {
             completeEyebrowEl.textContent = isTutorialComplete
               ? 'FIRST EMBROIDERY COMPLETE!'
-              : finishedCampaign
-                ? `${curCh?.name.toUpperCase() ?? 'CAMPAIGN'} MASTERED!`
-                : snap.mode === 'curated' && posInCamp >= 0
-                  ? `${curCh?.shortName.toUpperCase() ?? 'CAMPAIGN'} · LEVEL ${posInCamp + 1} COMPLETE`
-                  : snap.mode === 'custom'
-                    ? 'CUSTOM PATTERN COMPLETE'
-                    : 'PATTERN COMPLETE';
+              : activeEv && activeEventContext
+                ? `${activeEv.name.toUpperCase()} · DAY ${activeEventContext.day} COMPLETE`
+                : finishedCampaign
+                  ? `${curCh?.name.toUpperCase() ?? 'CAMPAIGN'} MASTERED!`
+                  : snap.mode === 'curated' && posInCamp >= 0
+                    ? `${curCh?.shortName.toUpperCase() ?? 'CAMPAIGN'} · LEVEL ${posInCamp + 1} COMPLETE`
+                    : snap.mode === 'custom'
+                      ? 'CUSTOM PATTERN COMPLETE'
+                      : 'PATTERN COMPLETE';
           }
           if (nextLevelBtn) {
             nextLevelBtn.textContent = isTutorialComplete
               ? 'Continue to Level 2'
-              : nextInCampLvl
-                ? `Next · ${nextInCampLvl.grid}`
-                : nextCamp
-                  ? `Explore ${nextCamp.shortName} →`
-                  : snap.mode === 'custom'
-                    ? 'New Custom'
-                    : 'New Pattern';
+              : activeEv && activeEventContext
+                ? nextEvDay
+                  ? `Next · Day ${nextEvDay}`
+                  : 'Advent Calendar'
+                : nextInCampLvl
+                  ? `Next · ${nextInCampLvl.grid}`
+                  : nextCamp
+                    ? `Explore ${nextCamp.shortName} →`
+                    : snap.mode === 'custom'
+                      ? 'New Custom'
+                      : 'New Pattern';
           }
           if (completeBonusLine) {
             const badges: string[] = [];
-            if (snap.mode !== 'curated' && snap.seed > 0) badges.push(`Seed #${snap.seed}`);
+            if (activeEv && activeEventContext) {
+              badges.push(`Day ${activeEventContext.day} of ${activeEv.levels.length}`);
+            } else if (snap.mode !== 'curated' && snap.seed > 0) {
+              badges.push(`Seed #${snap.seed}`);
+            }
             if (nextInCampLvl && !isTutorialComplete) badges.push(`Unlocked #${posInCamp + 2} ${nextInCampLvl.name}`);
             if (snap.trayUses === 0) badges.push('No Tray +1,500');
             if (snap.undoUsed === 0 && snap.hintsUsed === 0) badges.push('No Hints +750');
@@ -951,6 +1053,7 @@ async function bootstrap(): Promise<void> {
     // Attach transparent native <label for="ios-haptic-switch"> overlays onto primary buttons on touch/iOS
     if (isTouchDevice()) {
       const hapticButtons = [
+        modeSeasonalBtn,
         modeJourneyBtn,
         modeDailyBtn,
         modeDailyLibraryBtn,
@@ -1058,6 +1161,16 @@ async function bootstrap(): Promise<void> {
       startFirstLoadIntro();
     });
 
+    modeSeasonalBtn?.addEventListener('click', () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      openEventsSheet();
+    });
+    settingsEventsBtn?.addEventListener('click', () => {
+      soundscape.unlock();
+      soundscape.playUiTap(settings.hapticsEnabled);
+      openEventsSheet();
+    });
     modeJourneyBtn?.addEventListener('click', () => {
       soundscape.unlock();
       soundscape.playUiTap(settings.hapticsEnabled);
@@ -1109,9 +1222,17 @@ async function bootstrap(): Promise<void> {
       syncUpdateBanner();
     });
 
-    for (const btn of [closeGalleryBtn, closeDailyLibraryBtn, closeRandomBtn, closeCustomBtn, closeSettingsBtn]) {
+    for (const btn of [
+      closeGalleryBtn,
+      closeEventsBtn,
+      closeDailyLibraryBtn,
+      closeRandomBtn,
+      closeCustomBtn,
+      closeSettingsBtn,
+    ]) {
       btn?.addEventListener('click', () => {
         sheets.closeAll();
+        syncSeasonalAudioMode();
         syncUpdateBanner();
         wakeRenderer();
       });
@@ -1283,8 +1404,18 @@ async function bootstrap(): Promise<void> {
     const handleNextPattern = () => {
       soundscape.unlock();
       soundscape.playUiTap(settings.hapticsEnabled);
-      prepareRunStart(false);
       const snap = sim.readState(getAspect());
+      if (snap.mode === 'event' && activeEventContext) {
+        const ev = sheets.findSeasonalEvent(activeEventContext.eventId);
+        if (ev && activeEventContext.day < ev.levels.length && isEventDayUnlocked(ev, activeEventContext.day + 1)) {
+          launchEventLevel(activeEventContext.eventId, activeEventContext.day + 1);
+          return;
+        }
+        completeModal?.classList.add('hidden');
+        openEventsSheet();
+        return;
+      }
+      prepareRunStart(false);
       if (snap.mode === 'curated') {
         const curCh = sheets.getCampaignById(snap.chapterIndex);
         const pos = curCh.levelIds.indexOf(snap.levelIndex);
@@ -1307,6 +1438,16 @@ async function bootstrap(): Promise<void> {
     patternBtn?.addEventListener('click', () => {
       soundscape.unlock();
       const cur = sim.readState(getAspect());
+      if (cur.mode === 'event') {
+        const isEvOpen = sheets.eventsSheet && !sheets.eventsSheet.classList.contains('hidden');
+        sheets.closeAll();
+        if (!isEvOpen) {
+          openEventsSheet();
+        } else {
+          syncSeasonalAudioMode();
+        }
+        return;
+      }
       if (cur.mode === 'curated') sheets.setActiveGalleryChapter(cur.chapterIndex);
       const isOpen = sheets.gallerySheet && !sheets.gallerySheet.classList.contains('hidden');
       sheets.closeAll();
@@ -1315,6 +1456,7 @@ async function bootstrap(): Promise<void> {
         sheets.renderGalleryUi();
         sheets.scrollGalleryToFrontier();
       }
+      syncSeasonalAudioMode();
     });
 
     audioBtn?.addEventListener('click', () => {
@@ -1351,6 +1493,12 @@ async function bootstrap(): Promise<void> {
     });
 
     let lastFullSyncAt = 0;
+    const syncServerClockAndRefresh = async (): Promise<void> => {
+      const ts = await leaderboard.syncServerClock();
+      if (ts !== null) {
+        sheets.refreshAll();
+      }
+    };
     const syncLeaderboardBackground = async (force = false): Promise<{
       ok: boolean;
       added: number;
@@ -1385,8 +1533,8 @@ async function bootstrap(): Promise<void> {
       updateSyncUi();
       return {
         ok: true,
-        added: merged.addedCurated + merged.addedDaily,
-        upgraded: merged.upgradedCurated + merged.upgradedDaily,
+        added: merged.addedCurated + merged.addedDaily + merged.addedEvent,
+        upgraded: merged.upgradedCurated + merged.upgradedDaily + merged.upgradedEvent,
         totalCloud: res.remoteScores.length,
       };
     };
@@ -1466,8 +1614,8 @@ async function bootstrap(): Promise<void> {
         const merged = gallery.mergeCloudScores(res.remoteScores ?? []);
         if (syncCodeInput) syncCodeInput.value = '';
         syncCodeBox?.classList.add('hidden');
-        const added = merged.addedCurated + merged.addedDaily;
-        const upgraded = merged.upgradedCurated + merged.upgradedDaily;
+        const added = merged.addedCurated + merged.addedDaily + merged.addedEvent;
+        const upgraded = merged.upgradedCurated + merged.upgradedDaily + merged.upgradedEvent;
         const extras: string[] = [];
         if (added > 0) extras.push(`+${added} level${added === 1 ? '' : 's'} added`);
         if (upgraded > 0) extras.push(`${upgraded} higher score${upgraded === 1 ? '' : 's'}`);
@@ -1503,6 +1651,7 @@ async function bootstrap(): Promise<void> {
       }
       if (sheets.isAnySheetOpen()) {
         sheets.closeAll();
+        syncSeasonalAudioMode();
         syncUpdateBanner();
         wakeRenderer();
       }
@@ -1510,6 +1659,7 @@ async function bootstrap(): Promise<void> {
 
     window.addEventListener('online', () => {
       leaderboard.resetCircuitBreaker();
+      void syncServerClockAndRefresh();
       void syncLeaderboardBackground(true);
       updateSyncUi();
     });
@@ -1535,6 +1685,7 @@ async function bootstrap(): Promise<void> {
       soundscape.setVisibilityHidden(hidden);
       if (!hidden) {
         handleViewportResize();
+        void syncServerClockAndRefresh();
         void syncLeaderboardBackground(false);
         if (screenMode === 'menu' || lastKnownPhase === 'complete') {
           void updateMgr.checkForUpdate();
@@ -1544,6 +1695,7 @@ async function bootstrap(): Promise<void> {
     window.addEventListener('pageshow', () => {
       soundscape.handleForegroundResume();
       handleViewportResize();
+      void syncServerClockAndRefresh();
       void syncLeaderboardBackground(false);
       if (screenMode === 'menu' || lastKnownPhase === 'complete') {
         void updateMgr.checkForUpdate();
@@ -1599,6 +1751,13 @@ async function bootstrap(): Promise<void> {
       },
       prepareRunStart,
       loadCatalogLevelById,
+      launchEventLevel,
+      getActiveEventContext: () => activeEventContext,
+      openEventsSheet,
+      refreshAfterCalendarOverride: () => {
+        sheets.refreshAll();
+        syncSeasonalAudioMode();
+      },
       syncClock,
       updateHud,
       wakeRenderer,
@@ -1669,7 +1828,8 @@ async function bootstrap(): Promise<void> {
     await renderer.flush();
     isReady = true;
     resolveReady();
-    // Kick off non-blocking bi-directional sync on boot (backfills pre-update scores + pulls multi-device progress)
+    // Kick off non-blocking Cloudflare clock + bi-directional score sync on boot
+    void syncServerClockAndRefresh();
     void syncLeaderboardBackground(true);
 
     // True 0-FPS Event-Driven Battery-Saving Frame Loop

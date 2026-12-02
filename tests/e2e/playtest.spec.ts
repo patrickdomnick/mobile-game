@@ -939,4 +939,123 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     expect(pageErrors, `Page errors: ${pageErrors.join('\n')}`).toEqual([]);
     expect(failedResponses, `Failed HTTP responses: ${failedResponses.join('\n')}`).toEqual([]);
   });
+
+  test('verifies v3.7 Seasonal Events & Winter Advent (December 1-24 gating, Christmas WebGPU world, festive music, leaderboard & Off-Season Advanced archive)', async ({
+    page,
+    context,
+    request,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedResponses: string[] = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+    page.on('response', (res) => {
+      if (res.status() >= 400) {
+        failedResponses.push(`${res.status()} ${res.url()}`);
+      }
+    });
+
+    const configJson = await (await request.get('/config.json')).json();
+    await context.route('**/config.json', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...configJson,
+          leaderboard: {
+            ...configJson.leaderboard,
+            mode: 'mock',
+            apiBaseUrl: '',
+          },
+        }),
+      });
+    });
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => Boolean(window.__GAME_TEST__), undefined, { timeout: 25_000 });
+    await page.evaluate(async () => {
+      await window.__GAME_TEST__!.ready();
+      window.__GAME_TEST__!.skipIntro();
+      window.__GAME_TEST__!.setCalendarDateOverride('2026-12-01');
+      window.__GAME_TEST__!.openStartMenu();
+    });
+
+    // 1. December 1: Start Menu shows Winter Advent banner; Day 1 open, Day 2 locked ("Unlocks Dec 2")
+    await expect(page.locator('#btn-mode-seasonal')).toBeVisible();
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'christmas-start-menu.png') });
+    await page.locator('#btn-mode-seasonal').click();
+    await expect(page.locator('#overlay-events')).toBeVisible();
+    await expect(page.locator('#overlay-events')).toHaveAttribute('data-view-theme', '4');
+    await expect(page.locator('#events-grid .square-level-card[data-event-day="1"]')).toHaveAttribute('data-locked', 'false');
+    await expect(page.locator('#events-grid .square-level-card[data-event-day="2"]')).toHaveAttribute('data-locked', 'true');
+    await expect(page.locator('#events-grid .square-level-card[data-event-day="2"] .square-lock-overlay')).toContainText('Unlocks Dec 2');
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'christmas-advent-sheet.png') });
+
+    // 2. December 2: BOTH Day 1 and Day 2 unlock automatically without beating Day 1; Day 3 remains locked!
+    await page.evaluate(() => {
+      window.__GAME_TEST__!.setCalendarDateOverride('2026-12-02');
+    });
+    await expect(page.locator('#events-grid .square-level-card[data-event-day="1"]')).toHaveAttribute('data-locked', 'false');
+    await expect(page.locator('#events-grid .square-level-card[data-event-day="2"]')).toHaveAttribute('data-locked', 'false');
+    await expect(page.locator('#events-grid .square-level-card[data-event-day="3"]')).toHaveAttribute('data-locked', 'true');
+
+    // 3. Launch Day 1 -> verify Theme 4 (Winter Advent) WebGPU rendering + Christmas celesta music!
+    await page.locator('#events-grid .square-level-card[data-event-day="1"]').click();
+    await page.evaluate(async () => {
+      await window.__GAME_TEST__!.stepTicks(6, false);
+    });
+    const xmasPlayState = await page.evaluate(() => window.__GAME_TEST__!.getState());
+    expect(xmasPlayState.mode).toBe('event');
+    expect(xmasPlayState.themeIndex).toBe(4);
+    expect(xmasPlayState.audio.seasonalMode).toBe('christmas');
+    expect(xmasPlayState.seasonal.activeEventId).toBe('christmas');
+    expect(xmasPlayState.seasonal.activeEventDay).toBe(1);
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'christmas-gameplay.png') });
+
+    // 4. Complete Day 1 -> verify Winter Advent Complete modal, Rank Spotlight & Christmas-themed Leaderboard Sheet!
+    await page.evaluate(async () => {
+      for (let i = 0; i < 40; i++) {
+        const cur = window.__GAME_TEST__!.getState();
+        if (cur.phase === 'complete') break;
+        const mv = window.__GAME_TEST__!.hint();
+        if (mv < 0) break;
+        window.__GAME_TEST__!.tapTile(mv);
+        await window.__GAME_TEST__!.stepTicks(18, true);
+      }
+      await window.__GAME_TEST__!.stepTicks(28, false);
+    });
+    await expect(page.locator('#overlay-complete')).toBeVisible();
+    await expect(page.locator('#complete-eyebrow')).toContainText('WINTER ADVENT · DAY 1 COMPLETE');
+    await expect(page.locator('#complete-rank-card')).toBeVisible();
+    await page.locator('#btn-complete-leaderboard').click();
+    await expect(page.locator('#overlay-leaderboard')).toBeVisible();
+    await expect(page.locator('#overlay-leaderboard')).toHaveAttribute('data-view-theme', '4');
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'christmas-leaderboard.png') });
+    await page.keyboard.press('Escape');
+
+    // 5. Off-Season (July 15): hidden from Start Menu, accessible inside Settings -> Advanced -> Seasonal Events with ALL 24 doors open!
+    await page.evaluate(() => {
+      window.__GAME_TEST__!.setCalendarDateOverride('2026-07-15');
+      window.__GAME_TEST__!.openStartMenu();
+    });
+    await expect(page.locator('#btn-mode-seasonal')).toBeHidden();
+    await page.locator('#btn-menu-settings').click();
+    await expect(page.locator('#overlay-settings')).toBeVisible();
+    await page.locator('#btn-settings-events').scrollIntoViewIfNeeded();
+    await page.locator('#btn-settings-events').click();
+    await expect(page.locator('#overlay-events')).toBeVisible();
+    await expect(page.locator('#events-grid .square-level-card[data-locked="false"]')).toHaveCount(24);
+    await expect(page.locator('#events-grid .square-level-card[data-locked="true"]')).toHaveCount(0);
+    await page.evaluate(() => {
+      window.__GAME_TEST__!.setCalendarDateOverride(null);
+    });
+
+    expect(consoleErrors, `Console errors: ${consoleErrors.join('\n')}`).toEqual([]);
+    expect(pageErrors, `Page errors: ${pageErrors.join('\n')}`).toEqual([]);
+    expect(failedResponses, `Failed HTTP responses: ${failedResponses.join('\n')}`).toEqual([]);
+  });
 });
