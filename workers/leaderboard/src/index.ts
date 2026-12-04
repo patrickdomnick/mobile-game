@@ -190,6 +190,127 @@ function logEvent(event: string, fields: Record<string, string | number | boolea
   console.log(JSON.stringify({ service: 'pearl-loom-leaderboard', apiVersion: API_VERSION, event, ...fields }));
 }
 
+// ── Error telemetry (client_errors) ─────────────────────────────────────────
+// Browsers POST crashes to /api/client-error; the Worker records its own 500s the same way.
+// Rows are deduplicated by a server-computed fingerprint so a crash loop costs one row, not thousands.
+const CLIENT_ERROR_KINDS = new Set(['error', 'rejection', 'gpu-validation', 'gpu-device-lost', 'boot', 'wasm']);
+const ERROR_NEW_FINGERPRINTS_PER_DAY = 50;
+const ERROR_REPORTS_PER_CLIENT_WINDOW = 20;
+const ERROR_CLIENT_WINDOW_MS = 10 * 60 * 1000;
+// Best-effort per-isolate limiter: cheap (no D1 reads) and enough to stop one noisy device.
+const errorReportWindows = new Map<string, { start: number; count: number }>();
+
+function cleanErrorText(v: unknown, maxLen: number): string {
+  return typeof v === 'string' ? v.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').trim().slice(0, maxLen) : '';
+}
+
+/** Strips volatile parts (numbers, hex ids, URLs, hashed bundle names) so repeats of one bug share a fingerprint. */
+function normalizeErrorText(raw: string): string {
+  return raw
+    .replace(/https?:\/\/[^\s)]*\/([^/\s)?#]+)(?:[?#][^\s)]*)?/g, '$1')
+    .replace(/-[A-Za-z0-9_]{6,}\.(js|mjs|wasm|css)\b/g, '.$1')
+    .replace(/\b0x[0-9a-f]+\b/gi, '0x#')
+    .replace(/\d+/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200);
+}
+
+/**
+ * First stack frame reduced to `function file` (no line/column), so V8 `at fn (url:1:2)` and
+ * WebKit `fn@url:1:2` frames of the same bug produce the same fingerprint across browsers and releases.
+ */
+function topStackFrame(stack: string, message: string): string {
+  for (const rawLine of stack.split('\n')) {
+    const line = rawLine.trim();
+    if (!line || line === message || line.startsWith(message)) continue;
+    const v8 = /^at\s+(?:async\s+)?(?:([^\s(]+)\s+\()?([^)]*?)\)?$/.exec(line);
+    const webkit = v8 ? null : /^([^@\s]*)@(.+)$/.exec(line);
+    const match = v8 ?? webkit;
+    if (!match) continue;
+    const fn = (match[1] ?? '').replace(/^Object\./, '') || '<anonymous>';
+    const file = normalizeErrorText((match[2] ?? '').replace(/(?::\d+)+$/, ''));
+    return `${fn} ${file}`;
+  }
+  return '';
+}
+
+async function errorFingerprint(kind: string, message: string, stack: string): Promise<string> {
+  const digest = await sha256Hex(`${kind}|${normalizeErrorText(message)}|${topStackFrame(stack, message)}`);
+  return digest.slice(0, 32);
+}
+
+interface ErrorReport {
+  kind: string;
+  message: string;
+  stack: string;
+  appVersion: string;
+  platform: string;
+  userAgent: string;
+  screen: string;
+}
+
+/** Upserts one error occurrence. Returns false when the daily new-fingerprint cap dropped it. */
+async function recordError(env: Env, report: ErrorReport, now = Date.now()): Promise<boolean> {
+  const fingerprint = await errorFingerprint(report.kind, report.message, report.stack);
+  const existing = await env.DB.prepare(`SELECT count FROM client_errors WHERE fingerprint = ?1`)
+    .bind(fingerprint)
+    .first<{ count: number }>();
+
+  if (existing) {
+    await env.DB.prepare(
+      `UPDATE client_errors
+       SET count = count + 1, last_seen = ?2,
+           last_version = CASE WHEN ?3 <> '' THEN ?3 ELSE last_version END,
+           user_agent = CASE WHEN ?4 <> '' THEN ?4 ELSE user_agent END
+       WHERE fingerprint = ?1`,
+    )
+      .bind(fingerprint, now, report.appVersion, report.userAgent)
+      .run();
+    return true;
+  }
+
+  const newToday = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM client_errors WHERE first_seen > ?1`)
+    .bind(now - 86_400_000)
+    .first<{ cnt: number }>();
+  if (Number(newToday?.cnt ?? 0) >= ERROR_NEW_FINGERPRINTS_PER_DAY) {
+    logEvent('client_error_dropped', { reason: 'daily_new_fingerprint_cap', kind: report.kind });
+    return false;
+  }
+
+  await env.DB.prepare(
+    `INSERT INTO client_errors (
+       fingerprint, kind, message, stack, first_version, last_version, platform, user_agent, screen,
+       count, first_seen, last_seen, status
+     ) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?9, 'pending')
+     ON CONFLICT(fingerprint) DO UPDATE SET count = count + 1, last_seen = excluded.last_seen`,
+  )
+    .bind(
+      fingerprint,
+      report.kind,
+      report.message,
+      report.stack,
+      report.appVersion,
+      report.platform,
+      report.userAgent,
+      report.screen,
+      now,
+    )
+    .run();
+  return true;
+}
+
+function allowErrorReport(clientKey: string, now: number): boolean {
+  const win = errorReportWindows.get(clientKey);
+  if (!win || now - win.start > ERROR_CLIENT_WINDOW_MS) {
+    if (errorReportWindows.size > 5000) errorReportWindows.clear();
+    errorReportWindows.set(clientKey, { start: now, count: 1 });
+    return true;
+  }
+  win.count += 1;
+  return win.count <= ERROR_REPORTS_PER_CLIENT_WINDOW;
+}
+
 function sanitizeDisplayName(raw: unknown): string {
   if (typeof raw !== 'string') return 'You';
   const cleaned = raw
@@ -1429,9 +1550,55 @@ export default {
         return json(request, env, { ok: true, id, status: 'pending' }, 201);
       }
 
+      // 11. Client error telemetry (deduplicated in D1, synced daily to GitHub Issues)
+      if (request.method === 'POST' && path === '/api/client-error') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const kind = cleanErrorText(body.kind, 24);
+        const message = cleanErrorText(body.message, 300);
+        if (!CLIENT_ERROR_KINDS.has(kind) || message.length === 0) {
+          return json(request, env, { error: 'invalid_report' }, 400);
+        }
+
+        const now = Date.now();
+        const clientKey = await sha256Hex(`client-error:${request.headers.get('CF-Connecting-IP') ?? 'anonymous'}`);
+        if (!allowErrorReport(clientKey, now)) {
+          logEvent('client_error_rate_limited', { kind });
+          return json(request, env, { error: 'rate_limited' }, 429);
+        }
+
+        const stored = await recordError(
+          env,
+          {
+            kind,
+            message,
+            stack: cleanErrorText(body.stack, 2000),
+            appVersion: cleanErrorText(body.appVersion, 32),
+            platform: cleanErrorText(body.platform, 32) || 'web',
+            userAgent: cleanErrorText(request.headers.get('User-Agent') ?? '', 240),
+            screen: cleanErrorText(body.screen, 32),
+          },
+          now,
+        );
+        logEvent('client_error_reported', { kind, stored });
+        return json(request, env, { ok: true, stored }, 202);
+      }
+
       return json(request, env, { error: 'not_found' }, 404);
     } catch (err) {
       logEvent('internal_error', { path, message: err instanceof Error ? err.message : 'unknown' });
+      try {
+        await recordError(env, {
+          kind: 'worker',
+          message: `${request.method} ${path}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300),
+          stack: err instanceof Error ? (err.stack ?? '').slice(0, 2000) : '',
+          appVersion: `api-v${API_VERSION}`,
+          platform: 'worker',
+          userAgent: '',
+          screen: '',
+        });
+      } catch {
+        // Telemetry must never turn a 500 into something worse (e.g. D1 itself is down).
+      }
       return json(request, env, { error: 'internal_error' }, 500);
     }
   },

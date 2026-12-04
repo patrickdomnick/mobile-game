@@ -1,4 +1,5 @@
 import { projectWorldToScreen } from './camera';
+import { reportClientError } from './errorReporter';
 
 export type GameMode = 'curated' | 'mandala' | 'daily' | 'custom' | 'event';
 export type GamePhase = 'playing' | 'tray_full' | 'complete';
@@ -592,7 +593,10 @@ export class WasmSimulation {
             total += len;
           }
           if (text.trim().length > 0) {
-            if (fd === 2) console.error('[wasm]', text.trimEnd());
+            if (fd === 2) {
+              console.error('[wasm]', text.trimEnd());
+              reportClientError('wasm', text.trimEnd());
+            }
             else console.log('[wasm]', text.trimEnd());
           }
           view.setUint32(nwrittenPtr, total, true);

@@ -1,4 +1,4 @@
-name: Sync Player Feedback (D1 -> GitHub Issues)
+name: Sync Player Feedback & Crashes (D1 -> GitHub Issues)
 
 on:
   schedule:

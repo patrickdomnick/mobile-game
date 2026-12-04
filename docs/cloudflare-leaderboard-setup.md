@@ -88,6 +88,7 @@ Update `public/config.json` and push to `main`:
   pnpm lb:tail
   ```
   Structured PII-free JSON telemetry (`score_rejected`, `rate_limited`, `health_db_error`, `internal_error` — zero bearer tokens logged) is also searchable in **Cloudflare Dashboard → Workers & Pages → Logs** (`[observability] enabled = true`).
+- **Crash Telemetry → GitHub Issues**: The PWA reports JS exceptions, unhandled rejections, WebGPU validation/device-lost, boot and WASM failures to `POST /api/client-error` (max 5 per session, silent on localhost). The Worker deduplicates them by fingerprint in D1 `client_errors` (and records its own 500s there as `kind = worker`); the daily `sync-feedback-issues.yml` job opens one `crash` Issue per new fingerprint and comments when a known one doubles. Preview with `workflow_dispatch` → `dry_run`. See `docs/specs/spikes/client-error-telemetry.md`.
 - **Automated Uptime Alerts**: `.github/workflows/monitor-worker.yml` probes `GET /api/health` every 6 hours verifying `ok === true && db === "ok" && boundsCount >= 220` and emails you automatically via GitHub if unhealthy.
 - **5-Second Worker Rollback**:
   ```bash

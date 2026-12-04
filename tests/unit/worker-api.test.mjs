@@ -24,6 +24,10 @@ const MIGRATION_0004 = fs.readFileSync(
   path.join(ROOT, 'workers/leaderboard/migrations/0004_v4_scoring_reset.sql'),
   'utf8',
 );
+const MIGRATION_0005 = fs.readFileSync(
+  path.join(ROOT, 'workers/leaderboard/migrations/0005_client_errors.sql'),
+  'utf8',
+);
 const SEED_BOUNDS = fs.readFileSync(path.join(ROOT, 'workers/leaderboard/seed-bounds.sql'), 'utf8');
 
 /** Minimal Cloudflare D1 adapter backed by Node 22 built-in SQLite for real SQL integration testing. */
@@ -34,6 +38,7 @@ function createSqliteD1() {
   db.exec(MIGRATION_0002);
   db.exec(MIGRATION_0003);
   db.exec(MIGRATION_0004);
+  db.exec(MIGRATION_0005);
   db.exec(SEED_BOUNDS);
 
   const makeStmt = (sql, params = []) => ({
@@ -563,6 +568,118 @@ test('POST /api/feedback validates messages, hashes client identity, enforces 60
   assert.equal(storedAuthed.display_name, 'Craptik');
   assert.equal(storedAuthed.category, 'idea');
 
+  db.close();
+});
+
+test('POST /api/client-error dedupes by normalized fingerprint, validates kinds, caps new fingerprints per day & rate limits noisy clients', async () => {
+  const { db, d1 } = createSqliteD1();
+  const env = { DB: d1, ALLOWED_ORIGINS: 'https://pearl-loom.neuenfeldt.dev' };
+  const ipA = { 'CF-Connecting-IP': '198.51.100.21', 'User-Agent': 'Mozilla/5.0 iPhone' };
+
+  const invalid = await reqJson(env, 'POST', '/api/client-error', {
+    headers: ipA,
+    body: { kind: 'worker', message: 'clients may not spoof worker errors' },
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.data.error, 'invalid_report');
+
+  // Same bug from two releases: numbers, hashed bundle names and URLs differ but the fingerprint must not.
+  const first = await reqJson(env, 'POST', '/api/client-error', {
+    headers: ipA,
+    body: {
+      kind: 'error',
+      message: 'TypeError: Cannot read properties of undefined (reading 12)',
+      stack: 'TypeError: Cannot read properties of undefined (reading 12)\n    at drawTray (https://pearl-loom.neuenfeldt.dev/assets/index-AbC123xy.js:10:200)',
+      appVersion: '4.0.1',
+      platform: 'ios-pwa',
+      screen: 'playing',
+    },
+  });
+  assert.equal(first.status, 202);
+  assert.equal(first.data.stored, true);
+
+  const repeat = await reqJson(env, 'POST', '/api/client-error', {
+    headers: { 'CF-Connecting-IP': '198.51.100.22' },
+    body: {
+      kind: 'error',
+      message: 'TypeError: Cannot read properties of undefined (reading 7)',
+      stack: 'TypeError: Cannot read properties of undefined (reading 7)\n    drawTray@https://pearl-loom.neuenfeldt.dev/assets/index-Zz99Qq88.js:11:42',
+      appVersion: '4.0.2',
+    },
+  });
+  assert.equal(repeat.status, 202, 'WebKit-style frame of the same bug');
+
+  const repeatV8 = await reqJson(env, 'POST', '/api/client-error', {
+    headers: { 'CF-Connecting-IP': '198.51.100.23' },
+    body: {
+      kind: 'error',
+      message: 'TypeError: Cannot read properties of undefined (reading 99)',
+      stack: 'TypeError: x\n    at drawTray (https://pearl-loom.neuenfeldt.dev/assets/index-Qw12Er34.js:12:8)',
+      appVersion: '4.0.3',
+    },
+  });
+  assert.equal(repeatV8.status, 202);
+
+  const row = db
+    .prepare(`SELECT count, first_version, last_version, status, platform FROM client_errors WHERE platform = 'ios-pwa'`)
+    .get();
+  assert.equal(row.count, 3, 'Safari + Chrome repeats across releases increment one row');
+  assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM client_errors').get().cnt, 1);
+  assert.equal(row.first_version, '4.0.1');
+  assert.equal(row.last_version, '4.0.3');
+  assert.equal(row.status, 'pending');
+  assert.ok(
+    !db.prepare('SELECT user_agent FROM client_errors').all().some((r) => r.user_agent.includes('198.51.100')),
+    'raw IP must never be stored',
+  );
+
+  // Per-client limiter: 20 reports per 10 minutes per isolate.
+  const ipNoisy = { 'CF-Connecting-IP': '198.51.100.99' };
+  let lastStatus = 0;
+  for (let i = 0; i < 21; i++) {
+    const res = await reqJson(env, 'POST', '/api/client-error', {
+      headers: ipNoisy,
+      body: { kind: 'rejection', message: 'loop rejection' },
+    });
+    lastStatus = res.status;
+  }
+  assert.equal(lastStatus, 429);
+
+  // Daily cap on brand-new fingerprints protects the D1 write quota from fingerprint spam.
+  const now = Date.now();
+  const insert = db.prepare(
+    `INSERT INTO client_errors (fingerprint, kind, message, count, first_seen, last_seen) VALUES (?1, 'error', 'spam', 1, ?2, ?2)`,
+  );
+  for (let i = 0; i < 50; i++) insert.run(`spam-${i}`, now);
+  const capped = await reqJson(env, 'POST', '/api/client-error', {
+    headers: { 'CF-Connecting-IP': '198.51.100.50' },
+    body: { kind: 'boot', message: 'Brand new boot failure' },
+  });
+  assert.equal(capped.status, 202);
+  assert.equal(capped.data.stored, false);
+
+  db.close();
+});
+
+test('Worker 500s are recorded as kind=worker client_errors without masking the original response', async () => {
+  const { db, d1 } = createSqliteD1();
+  const brokenD1 = {
+    ...d1,
+    prepare(sql) {
+      if (sql.includes('feedback_reports')) throw new Error('D1_ERROR: simulated outage 42');
+      return d1.prepare(sql);
+    },
+  };
+  const env = { DB: brokenD1, ALLOWED_ORIGINS: 'https://pearl-loom.neuenfeldt.dev' };
+  const res = await reqJson(env, 'POST', '/api/feedback', {
+    headers: { 'CF-Connecting-IP': '203.0.113.77' },
+    body: { category: 'bug', message: 'This will hit the simulated outage.' },
+  });
+  assert.equal(res.status, 500);
+  const row = db.prepare(`SELECT kind, message, platform FROM client_errors`).get();
+  assert.equal(row.kind, 'worker');
+  assert.equal(row.platform, 'worker');
+  assert.match(row.message, /^POST \/api\/feedback: D1_ERROR: simulated outage 42$/);
   db.close();
 });
 
