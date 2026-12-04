@@ -461,7 +461,24 @@ Coordinated breaking release resolving [Issue #14](https://github.com/patrickdom
 
 ---
 
-## 22. Iteration Log
+## 22. Pearl Loom v4.1 Design Delta — December-Only Seasonal Cosmetics (`Status: Prototyping`)
+
+Adds a small, limited-time Boutique drop so the Winter Advent's `72★` per edition has a festive star sink:
+
+1. **3 Seasonal Items, One Per Slot, `8★` Each (`src/cosmetics.ts`)**:
+   - **Pearl Skin — Peppermint** (`skin-peppermint`): candy-cane red & white spiral finish.
+   - **Decoration Frame — Fairy Lights** (`frame-fairy-lights`): dark wire ring strung with 8 warm multicolor bulbs (gentle reduced-motion-safe twinkle).
+   - **Center Emblem — Christmas Tree** (`emblem-fir-tree`): tiered fir with a gold star topper.
+   - `8★` per item sits mid-catalog (the same price as Obsidian, Sparkles and Moon), so the drop adds exactly `24★` to the catalog (`39` unlockables totaling **`644★`**), well below one Advent edition's `72★`.
+2. **December-Only Purchase Window (`seasonMonth: 12`)**:
+   - Items are buyable only while the trusted clock (`getTrustedNow()`, Cloudflare-synced like the Advent doors) is in December. Outside December, unowned seasonal items stay visible but locked with a **`Back in December`** badge, the buy button is disabled, `purchaseCosmetic` returns `out_of_season`, and they never light the Profile Pill's affordable pip.
+   - **Owned items stay equippable all year.** The Worker does not gate by date (purchases stay CRDT-merged against `earnedStars` only), so cross-device sync and January loads never strip a paid item.
+   - In December, seasonal cards show a **`❄ ★ 8`** price badge, a red-to-green `tier-seasonal` card tint, and item copy that says *December only, yours to keep*.
+3. **Acceptance Checks**: EN + DE copy, catalog ID/price parity with `workers/leaderboard/src/index.ts` (Check #6), unit tests for in-season purchase, off-season refusal and year-round ownership, and zero WebGPU / WASM ABI changes.
+
+---
+
+## 23. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
@@ -494,3 +511,4 @@ Coordinated breaking release resolving [Issue #14](https://github.com/patrickdom
 | 2026-12-02 | **Pearl Loom v3.10.0 — Pearl Boutique & Star Meta Progression (Issue #11)** | **Shipped & Verified** | Replaced world-overwritten leaderboard pearl colors with a persistent, composable 3-slot **Pearl Avatar** (Pearl Skin + SVG Decoration Frame + Optional Center Emblem) purchased in the **Pearl Boutique** (`#overlay-boutique`) using spendable stars from Campaign, Seasonal Events, and Daily Stitch (`dailyStarsByDate`), with 36 unlockables totaling `620★` + 8 free starters, Start Menu top-left Profile Pill, Level Complete `+N★` badge, full EN+DE localization, and Cloudflare D1 `0003_cosmetics.sql` CRDT cloud sync while keeping AI players on classic plain pearls (`pearl-loom-v35`). |
 | 2026-12-03 | **Pearl Loom v4.0.0 — Breaking Scoring Overhaul, Score-Based Stars, 5 Renamed AIs & Full Progression Reset (#10, #12, #13, #14)** | **Shipped & Verified** | Replaced tray-based star ratings with deterministic `40%`/`60%` `DirectPerfectScore` thresholds (`State[74..76]`); raised Heart Pearl early bonus to decaying `+2,000 → +200` independent of multiplier; replaced 10 AIs with 5 renamed calibrated players (`Linnea M.` mid `3★`, `Henrik_K`/`Yumi.S`/`Mateo_R` `2★`, `Pippin` just short of `2★` / always `1★`); added Leaderboard `#lb-star-targets` & sticky missing-points pills; executed full D1 + local Day-1 reset (`0004_v4_scoring_reset.sql`, `API_VERSION = 2`, `X-Client-Version >= 4.0.0`, `pearl-loom-v36`). |
 
+| 2026-12-04 | **Pearl Loom v4.1.0 — December-Only Seasonal Cosmetics** | **Shipped & Verified** | 3 seasonal Boutique items (Peppermint skin, Fairy Lights frame, Christmas Tree emblem) at `8★` each (`+24★`, catalog `644★`), buyable only in December by the trusted clock and kept all year once owned. Awaiting real-device playtest before §22 is Locked. |

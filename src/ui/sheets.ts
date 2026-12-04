@@ -440,7 +440,7 @@ export class MenuSheetsController {
     const wallet = this.gallery.getStarWallet();
     const loadout = this.gallery.getAvatarLoadout();
     const playerName = this.gallery.getPlayerName();
-    const cheapestLocked = getCheapestLockedPrice(this.gallery.getOwnedCosmetics());
+    const cheapestLocked = getCheapestLockedPrice(this.gallery.getOwnedCosmetics(), getTrustedNow());
     const hasAffordable = cheapestLocked !== null && wallet.available >= cheapestLocked;
 
     if (this.menuProfileAvatar) {

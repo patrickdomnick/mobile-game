@@ -4,13 +4,14 @@ import {
   computeSpentStars,
   getAvatarColorForSkin,
   getCosmeticById,
+  isCosmeticOnSale,
   isCosmeticOwned,
   pickDeterministicStarterSkin,
   sanitizeAvatarLoadout,
   sanitizeOwnedCosmetics,
   type AvatarLoadout,
 } from './cosmetics';
-import { formatEventBoardKey, formatEventStorageKey, parseEventBoardKey } from './events';
+import { formatEventBoardKey, formatEventStorageKey, getTrustedNow, parseEventBoardKey } from './events';
 import type { LanguagePref } from './i18n';
 import { generateRandomPlayerName, isLegacyPlaceholderName } from './playerName';
 import { CHAPTERS, CURATED_LEVELS, generateRandomSeed, type SeedDifficultyTier } from './wasmBridge';
@@ -126,7 +127,7 @@ export interface StarWallet {
 
 export interface PurchaseCosmeticResult {
   ok: boolean;
-  reason?: 'unknown' | 'already_owned' | 'insufficient_stars';
+  reason?: 'unknown' | 'already_owned' | 'out_of_season' | 'insufficient_stars';
   availableStars: number;
 }
 
@@ -1073,7 +1074,7 @@ export class EmbroideryGalleryStore {
     return true;
   }
 
-  purchaseCosmetic(id: string): PurchaseCosmeticResult {
+  purchaseCosmetic(id: string, now: Date = getTrustedNow()): PurchaseCosmeticResult {
     const item = getCosmeticById(id);
     const wallet = this.getStarWallet();
     if (!item) {
@@ -1082,6 +1083,9 @@ export class EmbroideryGalleryStore {
     if (item.price === 0 || this.data.ownedCosmetics.includes(item.id)) {
       this.equipCosmetic(item.id);
       return { ok: false, reason: 'already_owned', availableStars: wallet.available };
+    }
+    if (!isCosmeticOnSale(item, now)) {
+      return { ok: false, reason: 'out_of_season', availableStars: wallet.available };
     }
     if (wallet.available < item.price) {
       return { ok: false, reason: 'insufficient_stars', availableStars: wallet.available };

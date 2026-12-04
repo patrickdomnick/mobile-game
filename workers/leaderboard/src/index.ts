@@ -61,6 +61,7 @@ const SKIN_HEX_MAP: Record<string, string> = {
   'skin-nebula': '#4b268f',
   'skin-rainbow': '#ff5ca8',
   'skin-diamond': '#dff6ff',
+  'skin-peppermint': '#e8243c',
 };
 
 const COSMETIC_PRICES: Record<string, number> = {
@@ -85,6 +86,8 @@ const COSMETIC_PRICES: Record<string, number> = {
   'skin-nebula': 38,
   'skin-rainbow': 47,
   'skin-diamond': 55,
+  // December-only seasonal drop (8 stars each; no date gating server-side so owned items sync year-round)
+  'skin-peppermint': 8,
   // Frames (1 free + 12 unlockables = 205 stars)
   'frame-none': 0,
   'frame-stitch': 4,
@@ -99,6 +102,7 @@ const COSMETIC_PRICES: Record<string, number> = {
   'frame-orbit': 24,
   'frame-diamond': 25,
   'frame-sovereign': 45,
+  'frame-fairy-lights': 8,
   // Emblems (1 free + 10 unlockables = 100 stars)
   'emblem-initials': 0,
   'emblem-heart': 3,
@@ -111,6 +115,7 @@ const COSMETIC_PRICES: Record<string, number> = {
   'emblem-clover': 13,
   'emblem-sun': 16,
   'emblem-crown': 25,
+  'emblem-fir-tree': 8,
 };
 
 function parseOwnedCosmeticsJson(raw: unknown): string[] {
@@ -495,21 +500,33 @@ async function buildBoardPayload(
   currentUserId: string | null,
   prefetchedBounds?: BoardBounds,
 ) {
-  const countRow = await env.DB.prepare(`SELECT COUNT(*) AS total FROM scores WHERE board_key = ?1`)
-    .bind(boardKey)
-    .first<{ total: number }>();
+  // Independent reads run concurrently (one D1 round trip of latency instead of up to six sequential ones).
+  const ENTRY_COLUMNS = `s.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at`;
+  const [countRow, topRes, myRow, bounds] = await Promise.all([
+    env.DB.prepare(`SELECT COUNT(*) AS total FROM scores WHERE board_key = ?1`).bind(boardKey).first<{ total: number }>(),
+    env.DB.prepare(
+      `SELECT ${ENTRY_COLUMNS}
+       FROM scores s
+       JOIN users u ON u.user_id = s.user_id
+       WHERE s.board_key = ?1
+       ORDER BY s.score DESC, s.stars DESC, s.max_streak DESC, s.updated_at ASC
+       LIMIT 50`,
+    )
+      .bind(boardKey)
+      .all<ScoreRow>(),
+    currentUserId
+      ? env.DB.prepare(
+          `SELECT ${ENTRY_COLUMNS}
+           FROM scores s
+           JOIN users u ON u.user_id = s.user_id
+           WHERE s.board_key = ?1 AND s.user_id = ?2`,
+        )
+          .bind(boardKey, currentUserId)
+          .first<ScoreRow>()
+      : Promise.resolve(null),
+    prefetchedBounds ? Promise.resolve(prefetchedBounds) : getBoardBounds(env, boardKey),
+  ]);
   const totalPlayers = Number(countRow?.total ?? 0);
-
-  const topRes = await env.DB.prepare(
-    `SELECT s.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
-     FROM scores s
-     JOIN users u ON u.user_id = s.user_id
-     WHERE s.board_key = ?1
-     ORDER BY s.score DESC, s.stars DESC, s.max_streak DESC, s.updated_at ASC
-     LIMIT 50`,
-  )
-    .bind(boardKey)
-    .all<ScoreRow>();
 
   const topRows = topRes.results ?? [];
   const topEntries = topRows.map((row, idx) => toEntry(row, idx + 1, currentUserId));
@@ -518,18 +535,11 @@ async function buildBoardPayload(
   let rivalAbove = userEntry && userEntry.rank > 1 ? topEntries[userEntry.rank - 2] ?? null : null;
   let rivalBelow = userEntry && userEntry.rank < topEntries.length ? topEntries[userEntry.rank] ?? null : null;
 
-  if (currentUserId && !userEntry) {
-    const myRow = await env.DB.prepare(
-      `SELECT s.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
-       FROM scores s
-       JOIN users u ON u.user_id = s.user_id
-       WHERE s.board_key = ?1 AND s.user_id = ?2`,
-    )
-      .bind(boardKey, currentUserId)
-      .first<ScoreRow>();
-
-    if (myRow) {
-      const aheadRow = await env.DB.prepare(
+  if (currentUserId && !userEntry && myRow) {
+    const args = [boardKey, myRow.score, myRow.stars, myRow.max_streak, myRow.updated_at] as const;
+    // Rank and immediate neighbours for out-of-top-50 players, fetched together.
+    const [aheadRow, aboveDb, belowDb] = await Promise.all([
+      env.DB.prepare(
         `SELECT COUNT(*) AS ahead
          FROM scores
          WHERE board_key = ?1
@@ -540,15 +550,10 @@ async function buildBoardPayload(
              OR (score = ?2 AND stars = ?3 AND max_streak = ?4 AND updated_at < ?5)
            )`,
       )
-        .bind(boardKey, myRow.score, myRow.stars, myRow.max_streak, myRow.updated_at)
-        .first<{ ahead: number }>();
-
-      const myRank = Number(aheadRow?.ahead ?? 0) + 1;
-      userEntry = toEntry(myRow, myRank, currentUserId);
-
-      // Fetch immediate neighbor directly above & below for out-of-top-50 players
-      const aboveDb = await env.DB.prepare(
-        `SELECT s.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+        .bind(...args)
+        .first<{ ahead: number }>(),
+      env.DB.prepare(
+        `SELECT ${ENTRY_COLUMNS}
          FROM scores s
          JOIN users u ON u.user_id = s.user_id
          WHERE s.board_key = ?1
@@ -561,12 +566,10 @@ async function buildBoardPayload(
          ORDER BY s.score ASC, s.stars ASC, s.max_streak ASC, s.updated_at DESC
          LIMIT 1`,
       )
-        .bind(boardKey, myRow.score, myRow.stars, myRow.max_streak, myRow.updated_at)
-        .first<ScoreRow>();
-      if (aboveDb) rivalAbove = toEntry(aboveDb, myRank - 1, currentUserId);
-
-      const belowDb = await env.DB.prepare(
-        `SELECT s.user_id, u.display_name, u.avatar_color, u.avatar_skin, u.avatar_frame, u.avatar_emblem, s.score, s.stars, s.max_streak, s.clean_pct, s.updated_at
+        .bind(...args)
+        .first<ScoreRow>(),
+      env.DB.prepare(
+        `SELECT ${ENTRY_COLUMNS}
          FROM scores s
          JOIN users u ON u.user_id = s.user_id
          WHERE s.board_key = ?1
@@ -579,10 +582,14 @@ async function buildBoardPayload(
          ORDER BY s.score DESC, s.stars DESC, s.max_streak DESC, s.updated_at ASC
          LIMIT 1`,
       )
-        .bind(boardKey, myRow.score, myRow.stars, myRow.max_streak, myRow.updated_at)
-        .first<ScoreRow>();
-      if (belowDb) rivalBelow = toEntry(belowDb, myRank + 1, currentUserId);
-    }
+        .bind(...args)
+        .first<ScoreRow>(),
+    ]);
+
+    const myRank = Number(aheadRow?.ahead ?? 0) + 1;
+    userEntry = toEntry(myRow, myRank, currentUserId);
+    if (aboveDb) rivalAbove = toEntry(aboveDb, myRank - 1, currentUserId);
+    if (belowDb) rivalBelow = toEntry(belowDb, myRank + 1, currentUserId);
   }
 
   const percentile =
@@ -591,8 +598,6 @@ async function buildBoardPayload(
       : null;
   const nextRankGap =
     userEntry && rivalAbove ? Math.max(1, rivalAbove.score - userEntry.score) : null;
-
-  const bounds = prefetchedBounds ?? (await getBoardBounds(env, boardKey));
 
   return {
     boardKey,

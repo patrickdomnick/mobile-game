@@ -1,5 +1,5 @@
 export type CosmeticSlot = 'skin' | 'frame' | 'emblem';
-export type CosmeticTier = 'starter' | 'classic' | 'artisan' | 'prestige';
+export type CosmeticTier = 'starter' | 'classic' | 'artisan' | 'prestige' | 'seasonal';
 
 export interface PearlSkinDef {
   id: string;
@@ -9,6 +9,8 @@ export interface PearlSkinDef {
   darkInk?: boolean;
   animated?: boolean;
   tier: CosmeticTier;
+  /** Limited drop: purchasable only in this calendar month (1..12). Owned items stay equippable all year. */
+  seasonMonth?: number;
   nameKey: string;
   descKey: string;
 }
@@ -19,6 +21,8 @@ export interface PearlFrameDef {
   price: number;
   animated?: boolean;
   tier: CosmeticTier;
+  /** Limited drop: purchasable only in this calendar month (1..12). Owned items stay equippable all year. */
+  seasonMonth?: number;
   nameKey: string;
   descKey: string;
 }
@@ -28,6 +32,8 @@ export interface PearlEmblemDef {
   slot: 'emblem';
   price: number;
   tier: CosmeticTier;
+  /** Limited drop: purchasable only in this calendar month (1..12). Owned items stay equippable all year. */
+  seasonMonth?: number;
   nameKey: string;
   descKey: string;
 }
@@ -240,6 +246,17 @@ export const PEARL_SKINS: readonly PearlSkinDef[] = [
     nameKey: 'cosmetic.skinDiamondName',
     descKey: 'cosmetic.skinDiamondDesc',
   },
+  {
+    id: 'skin-peppermint',
+    slot: 'skin',
+    price: 8,
+    colorHex: '#e8243c',
+    darkInk: true,
+    tier: 'seasonal',
+    seasonMonth: 12,
+    nameKey: 'cosmetic.skinPeppermintName',
+    descKey: 'cosmetic.skinPeppermintDesc',
+  },
 ];
 
 export const PEARL_FRAMES: readonly PearlFrameDef[] = [
@@ -350,6 +367,16 @@ export const PEARL_FRAMES: readonly PearlFrameDef[] = [
     nameKey: 'cosmetic.frameSovereignName',
     descKey: 'cosmetic.frameSovereignDesc',
   },
+  {
+    id: 'frame-fairy-lights',
+    slot: 'frame',
+    price: 8,
+    animated: true,
+    tier: 'seasonal',
+    seasonMonth: 12,
+    nameKey: 'cosmetic.frameFairyLightsName',
+    descKey: 'cosmetic.frameFairyLightsDesc',
+  },
 ];
 
 export const PEARL_EMBLEMS: readonly PearlEmblemDef[] = [
@@ -440,6 +467,15 @@ export const PEARL_EMBLEMS: readonly PearlEmblemDef[] = [
     tier: 'prestige',
     nameKey: 'cosmetic.emblemCrownName',
     descKey: 'cosmetic.emblemCrownDesc',
+  },
+  {
+    id: 'emblem-fir-tree',
+    slot: 'emblem',
+    price: 8,
+    tier: 'seasonal',
+    seasonMonth: 12,
+    nameKey: 'cosmetic.emblemFirTreeName',
+    descKey: 'cosmetic.emblemFirTreeDesc',
   },
 ];
 
@@ -580,11 +616,17 @@ export function getAvatarColorForSkin(skinId: string | null | undefined): string
   return SKIN_BY_ID.get(skinId ?? '')?.colorHex ?? '#f5b82e';
 }
 
-export function getCheapestLockedPrice(ownedIds: readonly string[]): number | null {
+/** True when a cosmetic can be bought at `now`: always for regular items, only in `seasonMonth` for seasonal drops. */
+export function isCosmeticOnSale(item: Pick<CosmeticItemDef, 'seasonMonth'>, now: Date): boolean {
+  if (item.seasonMonth === undefined) return true;
+  return now.getMonth() + 1 === item.seasonMonth;
+}
+
+export function getCheapestLockedPrice(ownedIds: readonly string[], now: Date): number | null {
   const ownedSet = new Set(ownedIds);
   let minPrice = Infinity;
   for (const item of ALL_COSMETICS) {
-    if (item.price > 0 && !ownedSet.has(item.id) && item.price < minPrice) {
+    if (item.price > 0 && !ownedSet.has(item.id) && isCosmeticOnSale(item, now) && item.price < minPrice) {
       minPrice = item.price;
     }
   }
