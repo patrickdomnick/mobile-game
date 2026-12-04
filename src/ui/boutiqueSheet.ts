@@ -5,10 +5,12 @@ import {
   getAvatarColorForSkin,
   getCosmeticById,
   getCosmeticsForSlot,
+  isCosmeticOnSale,
   type AvatarLoadout,
   type CosmeticItemDef,
   type CosmeticSlot,
 } from '../cosmetics';
+import { getTrustedNow } from '../events';
 import type { EmbroideryGalleryStore } from '../gallery';
 import { formatNumber, t } from '../i18n';
 import { extractInitials } from '../leaderboard';
@@ -205,6 +207,7 @@ export class BoutiqueSheetController {
     const equipped = this.gallery.getAvatarLoadout();
     const playerName = this.gallery.getPlayerName();
     const initials = extractInitials(playerName);
+    const now = getTrustedNow();
 
     if (this.walletPillEl) {
       this.walletPillEl.textContent = `★ ${formatNumber(wallet.available)}`;
@@ -341,12 +344,15 @@ export class BoutiqueSheetController {
         this.statusPillEl?.classList.add('hidden');
         if (this.buyBtn) {
           this.buyBtn.classList.remove('hidden');
-          const canAfford = wallet.available >= selectedItem.price;
+          const onSale = isCosmeticOnSale(selectedItem, now);
+          const canAfford = onSale && wallet.available >= selectedItem.price;
           this.buyBtn.disabled = !canAfford;
           this.buyBtn.classList.toggle('is-affordable', canAfford);
-          this.buyBtn.textContent = canAfford
-            ? t('boutique.buyBtn', { cost: formatNumber(selectedItem.price) })
-            : t('boutique.needMore', { missing: formatNumber(selectedItem.price - wallet.available) });
+          this.buyBtn.textContent = !onSale
+            ? t('boutique.backInDecember')
+            : canAfford
+              ? t('boutique.buyBtn', { cost: formatNumber(selectedItem.price) })
+              : t('boutique.needMore', { missing: formatNumber(selectedItem.price - wallet.available) });
         }
       }
     }
@@ -357,7 +363,7 @@ export class BoutiqueSheetController {
     const items = getCosmeticsForSlot(this.activeTab);
     const frag = document.createDocumentFragment();
     for (const item of items) {
-      frag.append(this.createCosmeticCard(item, initials, equipped, wallet.available));
+      frag.append(this.createCosmeticCard(item, initials, equipped, wallet.available, now));
     }
     this.gridEl.append(frag);
   }
@@ -367,12 +373,14 @@ export class BoutiqueSheetController {
     initials: string,
     equipped: AvatarLoadout,
     availableStars: number,
+    now: Date,
   ): HTMLButtonElement {
     const owned = this.gallery.ownsCosmetic(item.id);
     const isEquipped = equipped[item.slot] === item.id;
     const isPreviewing = this.previewLoadout[item.slot] === item.id && !isEquipped;
     const isSelected = this.selectedItemId === item.id;
-    const canAfford = !owned && availableStars >= item.price;
+    const onSale = isCosmeticOnSale(item, now);
+    const canAfford = !owned && onSale && availableStars >= item.price;
 
     const card = document.createElement('button');
     card.type = 'button';
@@ -384,6 +392,7 @@ export class BoutiqueSheetController {
       isSelected ? 'is-selected' : '',
       !owned ? 'is-locked' : '',
       canAfford ? 'is-affordable' : '',
+      !owned && !onSale ? 'is-off-season' : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -408,9 +417,13 @@ export class BoutiqueSheetController {
     } else if (owned) {
       badgeEl.classList.add('is-owned');
       badgeEl.textContent = item.price === 0 ? t('boutique.free') : t('boutique.owned');
+    } else if (!onSale) {
+      badgeEl.classList.add('is-off-season');
+      badgeEl.textContent = t('boutique.seasonalOffBadge');
     } else {
       badgeEl.classList.add(canAfford ? 'is-afford' : 'is-price');
-      badgeEl.textContent = `★ ${item.price}`;
+      // Seasonal drops wear a snowflake so the limited December window reads at a glance
+      badgeEl.textContent = item.seasonMonth !== undefined ? `❄ ★ ${item.price}` : `★ ${item.price}`;
     }
 
     card.append(swatchWrap, nameEl, badgeEl);

@@ -161,6 +161,23 @@ function renderEmblemSvg(emblemId: string): SVGSVGElement | null {
       );
       return svg;
 
+    case 'emblem-fir-tree':
+      svg.append(
+        svgEl('path', {
+          d: 'M12 5.2L16.4 10.6H14.3L18.2 15.4H15.6L19.6 20H4.4L8.4 15.4H5.8L9.7 10.6H7.6Z',
+          fill: 'currentColor',
+        }),
+        svgEl('rect', { x: '10.6', y: '19.4', width: '2.8', height: '3', rx: '0.6', fill: 'currentColor', opacity: '0.7' }),
+        svgEl('path', {
+          d: 'M12 0.8l1 2.1 2.3.3-1.7 1.6.4 2.3L12 6l-2 1.1.4-2.3-1.7-1.6 2.3-.3Z',
+          fill: '#ffd954',
+          stroke: '#b57b00',
+          'stroke-width': '0.5',
+          'stroke-linejoin': 'round',
+        }),
+      );
+      return svg;
+
     default:
       return null;
   }
@@ -464,6 +481,43 @@ function renderFrameSvg(frameId: string, animated?: boolean): SVGSVGElement | nu
         svgEl('circle', { cx: '32', cy: '4.6', r: '1.5', fill: '#ff3b7f' }),
       );
       return svg;
+
+    case 'frame-fairy-lights': {
+      // Gently sagging wire with 8 warm festive bulbs; bulbs twinkle in staggered CSS phases
+      svg.append(
+        svgEl('circle', {
+          cx: '32',
+          cy: '32',
+          r: '27.6',
+          fill: 'none',
+          stroke: '#1f3b2a',
+          'stroke-width': '1.6',
+        }),
+      );
+      const bulbColors = ['#ff4f5e', '#ffd954', '#3ee07a', '#4fb8ff'];
+      for (let i = 0; i < 8; i++) {
+        const deg = i * 45 + 22.5;
+        const a = (deg * Math.PI) / 180;
+        const cx = (32 + Math.cos(a) * 27.6).toFixed(1);
+        const cy = (32 + Math.sin(a) * 27.6).toFixed(1);
+        const color = bulbColors[i % bulbColors.length];
+        svg.append(
+          svgEl('ellipse', {
+            class: `lb-fairy-bulb lb-fairy-bulb-${i % 2}`,
+            cx,
+            cy,
+            rx: '2.4',
+            ry: '3.3',
+            fill: color,
+            stroke: 'rgba(255, 255, 255, 0.55)',
+            'stroke-width': '0.6',
+            transform: `rotate(${deg + 90} ${cx} ${cy})`,
+            style: `--bulb-glow: ${color}`,
+          }),
+        );
+      }
+      return svg;
+    }
 
     default:
       return null;
