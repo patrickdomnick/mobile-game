@@ -854,8 +854,6 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
       completeAdmireStartedAt = null;
       completeAdmireDone = false;
       completeAdmireHint?.classList.add('hidden');
-      completeRankEls.card?.classList.remove('is-expanded');
-      document.getElementById('complete-rank-head')?.setAttribute('aria-expanded', 'false');
     }
     function finishCompleteAdmire(): void {
       if (completeAdmireStartedAt === null || completeAdmireDone) return;
@@ -1565,23 +1563,6 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
           wakeRenderer();
         },
       });
-    });
-
-    // Rank head toggles the rival ladder; the results card opens compact (stars + score first).
-    const completeRankHead = document.getElementById('complete-rank-head');
-    const toggleCompleteRankLadder = (): void => {
-      const card = completeRankEls.card;
-      if (!card) return;
-      const expanded = card.classList.toggle('is-expanded');
-      completeRankHead?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-      soundscape.playUiTap(settings.hapticsEnabled);
-    };
-    completeRankHead?.addEventListener('click', toggleCompleteRankLadder);
-    completeRankHead?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        toggleCompleteRankLadder();
-      }
     });
 
     completeRankEls.expandBtn?.addEventListener('click', () => {

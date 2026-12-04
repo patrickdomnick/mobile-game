@@ -30,7 +30,7 @@
 - Direct stitch `100 × multiplier`, tray cascade `125 × multiplier`; multiplier `×(1 + streak)` capped at `×12`; a tray drop resets the streak.
 - `+500` per color clear, `+750` per ring/layer, completion bonuses; Hint `−250`, Undo `−150` (`public/config.json` `scoring`).
 - **Stars are score thresholds** per board vs `DirectPerfectScore`: `2★ ≥ 40%`, `3★ ≥ 60%` (rounded to 50). Exported in `State[74..76]` (`StateFloats = 77`) and stored per board in D1 `level_bounds`. Every board has a solver-verified 3★ path.
-- **Level end** (v4.3.0): the finished hoop stays on screen for 1.6 s ("Tap to continue", tap skips), then a compact card: stars, `+N pts to ★★★`, hero score, one line with peak streak + clean %, rank line (rival ladder expands on tap) and earned `+N ★`.
+- **Level end** (v4.3.0): the finished hoop stays on screen for 1.6 s ("Tap to continue", tap skips), then a compact card: stars, `+N pts to ★★★`, hero score, one line with peak streak + clean %, rank line with the rivals directly above and below (always shown) and earned `+N ★`.
 
 ## 4. Modes & Content (`Locked`)
 
