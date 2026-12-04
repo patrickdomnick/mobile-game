@@ -90,12 +90,26 @@ export interface UserSettings {
   language: LanguagePref;
 }
 
+export type DailyBestTuple = [score: number, stars: number, maxStreak: number];
+
+function mergeDailyBest(map: Record<string, DailyBestTuple>, dk: string, score: number, stars: number, maxStreak: number): boolean {
+  const prev = map[dk];
+  const next: DailyBestTuple = prev
+    ? [Math.max(prev[0], score), Math.max(prev[1], stars), Math.max(prev[2], maxStreak)]
+    : [score, stars, maxStreak];
+  if (prev && prev[0] === next[0] && prev[1] === next[1] && prev[2] === next[2]) return false;
+  map[dk] = next;
+  return true;
+}
+
 export interface GalleryProgress {
   catalogVersion: number;
   completedCurated: Record<number, CuratedCompletionRecord>;
   completedEvents: Record<string, CuratedCompletionRecord>;
   completedDailyDates: string[];
   dailyStarsByDate: Record<string, number>;
+  /** Lossless best Daily runs (`YYYYMMDD` -> [score, stars, maxStreak]) so cloud sync never drops dailies past the 90-entry `dailyHistory` UI cap. */
+  dailyBestByDate: Record<string, DailyBestTuple>;
   dailyHistory: DailyCompletionRecord[];
   randomHistory: RandomCompletionRecord[];
   customHistory: CustomCompletionRecord[];
@@ -178,6 +192,7 @@ function emptyProgress(): GalleryProgress {
     completedEvents: {},
     completedDailyDates: [],
     dailyStarsByDate: {},
+    dailyBestByDate: {},
     dailyHistory: [],
     randomHistory: [],
     customHistory: [],
@@ -201,8 +216,8 @@ function emptyProgress(): GalleryProgress {
   };
 }
 
-export function getTodayDateKey(): { keyNum: number; label: string } {
-  const now = new Date();
+/** Today's Daily Stitch date in the player's timezone, read from the Cloudflare-synced clock (like Advent doors) so changing the device date can't open future dailies. */
+export function getTodayDateKey(now: Date = getTrustedNow()): { keyNum: number; label: string } {
   const y = now.getFullYear();
   const m = now.getMonth() + 1;
   const d = now.getDate();
@@ -345,6 +360,15 @@ export class EmbroideryGalleryStore {
           }
         }
       }
+      const dailyBestByDate: Record<string, DailyBestTuple> = {};
+      if (parsed.dailyBestByDate && typeof parsed.dailyBestByDate === 'object') {
+        for (const [k, v] of Object.entries(parsed.dailyBestByDate as Record<string, unknown>)) {
+          if (!/^\d{8}$/.test(k) || !Array.isArray(v) || v.length < 3) continue;
+          const [sc, st, ms] = v.map((x) => Math.floor(Number(x)));
+          if (!Number.isFinite(sc) || sc <= 0) continue;
+          dailyBestByDate[k] = [sc, Math.max(1, Math.min(3, st || 1)), Math.max(1, ms || 1)];
+        }
+      }
       let backfilledDailyStars = false;
       for (const rec of dailyHistory) {
         if (rec && Number.isInteger(rec.dateKey) && rec.dateKey > 10000000) {
@@ -352,6 +376,12 @@ export class EmbroideryGalleryStore {
           const starsVal = Math.max(1, Math.min(3, Math.floor(rec.bestStars || 1)));
           if (!dailyStarsByDate[dk] || starsVal > dailyStarsByDate[dk]) {
             dailyStarsByDate[dk] = starsVal;
+            backfilledDailyStars = true;
+          }
+          if (
+            rec.bestScore > 0 &&
+            mergeDailyBest(dailyBestByDate, dk, Math.floor(rec.bestScore), starsVal, Math.max(1, Math.floor(rec.bestMaxStreak || 1)))
+          ) {
             backfilledDailyStars = true;
           }
         }
@@ -369,6 +399,7 @@ export class EmbroideryGalleryStore {
         completedEvents: needsScoringReset ? {} : completedEvents,
         completedDailyDates: needsScoringReset ? [] : Array.isArray(parsed.completedDailyDates) ? parsed.completedDailyDates : [],
         dailyStarsByDate: needsScoringReset ? {} : dailyStarsByDate,
+        dailyBestByDate: needsScoringReset ? {} : dailyBestByDate,
         dailyHistory: needsScoringReset ? [] : dailyHistory,
         randomHistory: needsScoringReset ? [] : randomHistory,
         customHistory: needsScoringReset ? [] : customHistory,
@@ -569,6 +600,7 @@ export class EmbroideryGalleryStore {
       const prevStars = this.data.dailyStarsByDate[dk] ?? (prev ? Math.max(1, Math.min(3, prev.bestStars)) : 0);
       starsDelta = Math.max(0, clampedStars - prevStars);
       this.data.dailyStarsByDate[dk] = Math.max(prevStars, clampedStars);
+      mergeDailyBest(this.data.dailyBestByDate, dk, score, Math.max(prevStars, clampedStars), maxStreak);
       previousBestScore = prev ? prev.bestScore : null;
       const rec: DailyCompletionRecord = {
         dateKey,
@@ -720,7 +752,7 @@ export class EmbroideryGalleryStore {
     return { done, total: totalDays, starsEarned, starsTotal: totalDays * 3 };
   }
 
-  /** Exports all completed Curated (up to 220), Seasonal Event, and Daily (up to 90) scores for bi-directional cloud sync. */
+  /** Exports all completed Curated (up to 220), Seasonal Event, and Daily (all dates) scores for bi-directional cloud sync. */
   exportSyncableScores(): Array<{
     boardKey: string;
     score: number;
@@ -749,13 +781,29 @@ export class EmbroideryGalleryStore {
         maxStreak: Math.max(1, Math.round(rec.bestMaxStreak || 1)),
       });
     }
-    for (const d of this.data.dailyHistory.slice(0, 90)) {
+    // Every Daily ever completed (lossless map, newest first), not just the 90 the Daily Library keeps:
+    // the Worker sums synced stars to validate cosmetics, so a missing daily silently drops paid items.
+    const dailies = new Map<string, DailyBestTuple>();
+    for (const [dk, tuple] of Object.entries(this.data.dailyBestByDate)) dailies.set(dk, tuple);
+    for (const d of this.data.dailyHistory) {
       if (!d || !Number.isInteger(d.dateKey) || d.bestScore <= 0) continue;
+      const dk = String(d.dateKey);
+      const prev = dailies.get(dk);
+      const stars = Math.max(1, Math.min(3, Math.round(d.bestStars || 1)));
+      const streak = Math.max(1, Math.round(d.bestMaxStreak || 1));
+      dailies.set(dk, prev
+        ? [Math.max(prev[0], d.bestScore), Math.max(prev[1], stars), Math.max(prev[2], streak)]
+        : [d.bestScore, stars, streak]);
+    }
+    const dailyKeys = Array.from(dailies.keys()).sort().reverse();
+    for (const dk of dailyKeys) {
+      const [score, stars, maxStreak] = dailies.get(dk)!;
+      if (!(score > 0)) continue;
       out.push({
-        boardKey: `daily:${d.dateKey}`,
-        score: Math.round(d.bestScore),
-        stars: Math.max(1, Math.min(3, Math.round(d.bestStars || 1))),
-        maxStreak: Math.max(1, Math.round(d.bestMaxStreak || 1)),
+        boardKey: `daily:${dk}`,
+        score: Math.round(score),
+        stars: Math.max(1, Math.min(3, Math.round(stars || 1))),
+        maxStreak: Math.max(1, Math.round(maxStreak || 1)),
       });
     }
     return out;
@@ -864,6 +912,9 @@ export class EmbroideryGalleryStore {
         const prevDailyStars = this.data.dailyStarsByDate[dk] ?? 0;
         if (stars > prevDailyStars) {
           this.data.dailyStarsByDate[dk] = stars;
+          dailyStarsChanged = true;
+        }
+        if (mergeDailyBest(this.data.dailyBestByDate, dk, score, stars, maxStreak)) {
           dailyStarsChanged = true;
         }
         const existingIdx = this.data.dailyHistory.findIndex((r) => r.dateKey === dateKey);
@@ -1166,6 +1217,9 @@ export class EmbroideryGalleryStore {
       completedEvents: { ...this.data.completedEvents },
       completedDailyDates: [...this.data.completedDailyDates],
       dailyStarsByDate: { ...this.data.dailyStarsByDate },
+      dailyBestByDate: Object.fromEntries(
+        Object.entries(this.data.dailyBestByDate).map(([k, v]) => [k, [...v] as DailyBestTuple]),
+      ),
       dailyHistory: this.data.dailyHistory.map((d) => ({ ...d, stitches: [...d.stitches] })),
       randomHistory: this.data.randomHistory.map((r) => ({ ...r, stitches: [...r.stitches] })),
       customHistory: this.data.customHistory.map((c) => ({ ...c, stitches: [...c.stitches] })),
