@@ -86,8 +86,8 @@ const COSMETIC_PRICES: Record<string, number> = {
   'skin-nebula': 38,
   'skin-rainbow': 47,
   'skin-diamond': 55,
-  // December-only seasonal drop (8 stars each; no date gating server-side so owned items sync year-round)
-  'skin-peppermint': 8,
+  // December-only seasonal drop (24 stars each = one Advent edition's 72; no date gating server-side so owned items sync year-round)
+  'skin-peppermint': 24,
   // Frames (1 free + 12 unlockables = 205 stars)
   'frame-none': 0,
   'frame-stitch': 4,
@@ -102,7 +102,7 @@ const COSMETIC_PRICES: Record<string, number> = {
   'frame-orbit': 24,
   'frame-diamond': 25,
   'frame-sovereign': 45,
-  'frame-fairy-lights': 8,
+  'frame-fairy-lights': 24,
   // Emblems (1 free + 10 unlockables = 100 stars)
   'emblem-initials': 0,
   'emblem-heart': 3,
@@ -115,7 +115,7 @@ const COSMETIC_PRICES: Record<string, number> = {
   'emblem-clover': 13,
   'emblem-sun': 16,
   'emblem-crown': 25,
-  'emblem-fir-tree': 8,
+  'emblem-fir-tree': 24,
 };
 
 function parseOwnedCosmeticsJson(raw: unknown): string[] {

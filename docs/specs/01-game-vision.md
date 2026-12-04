@@ -50,7 +50,7 @@
 ## 6. Meta: Stars, Boutique & Leaderboards (`Locked`)
 
 - **Star wallet** (`src/gallery.ts`): earned from Journey (max 660★), Advent (72★ per edition) and Daily (3★/day); `available = earned − spent`.
-- **Pearl Boutique** (`src/cosmetics.ts`, `src/ui/boutiqueSheet.ts`): 3-slot avatar (Skin, Frame, Emblem), 39 unlockables totaling **644★**. 3 seasonal items (`8★` each) are buyable only in December and kept all year (`Prototyping`, history §22).
+- **Pearl Boutique** (`src/cosmetics.ts`, `src/ui/boutiqueSheet.ts`): 3-slot avatar (Skin, Frame, Emblem), 39 unlockables totaling **692★**. 3 seasonal items (`24★` each, one Advent edition's `72★` for the set) are buyable only in December and kept all year (`Prototyping`, history §22).
 - **Leaderboards**: Cloudflare Worker + D1 (`workers/leaderboard/`), anonymous device tokens + 8-char Sync Code linking, server bounds per board, Highest-Score-Wins CRDT sync of every board (dailies kept losslessly in `dailyBestByDate`, up to 2,000 per sync) so server star totals match the device for cosmetics checks, offline outbox (runs stay queued on `426`), 5 calibrated AI players (Linnea M. 3★ … Pippin 1★) on every campaign and Advent board. Clients below `4.0.0` get `426` on writes.
 - **Telemetry**: client crashes → `POST /api/client-error` → deduped D1 rows → daily GitHub `crash` issues ([spike](./spikes/client-error-telemetry.md)).
 
