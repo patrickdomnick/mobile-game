@@ -1,6 +1,6 @@
 # Spec 01 — Game Vision & Mechanics (Current Truth)
 
-- **Status**: `Living` · current as of **v4.2.1** (2026-12-04)
+- **Status**: `Living` · current as of **v4.3.0** (2026-12-04)
 - **Rule**: this file describes the game *as it is now*. Keep it short (target < 10 KB). When a change lands, edit the relevant line here and add a dated design delta + iteration-log row to [`history/01-game-vision-deltas.md`](./history/01-game-vision-deltas.md), which holds every past delta (v2.0 → v4.x) and the reasons behind decisions. Search that file instead of reading it whole.
 
 > **Pearl Loom** is a calm, zero-timer tactile puzzle for iPhone 16 (Safari standalone PWA): untangle arrow-tiled pearls off a board and stitch them, color by color, into a raytraced embroidery hoop. Honest deduction (Arrow-Jam / Sudoku), a juicy escalating reward stack (Balatro / Vampire Survivors), real-time WebGPU art. Feel principles: [`03-design-philosophy-and-polish.md`](./03-design-philosophy-and-polish.md).
@@ -11,7 +11,7 @@
 
 - **Board**: `5×5` → `8×8` (up to 64 tiles, `MaxGridTiles = 64`), each tile a pearl with a permanent sharp arrow (`▲ ► ▼ ◄`). Tapping a pearl slides it along its arrow; it leaves only if the lane is clear.
 - **Hoop queue**: 3–6 colors, revealed in order (active colors glow top-left). A freed pearl of an active color flies straight to the hoop (**direct stitch**); any other color lands in the **5-slot silk tray**. When a color becomes active, matching tray pearls cascade out.
-- **Tray full**: `PhaseTrayFull` when 5 slots are taken and no direct stitch exists → modal offers **Undo** or **Restart**.
+- **Tray full**: `PhaseTrayFull` when 5 slots are taken and no direct stitch exists → a non-blocking "Tray full" pill above the controls and glowing **Undo** / **Restart** (no modal, v4.3.0).
 - **3 embroidery layers** (Core, Mid Ring, Outer Crown) fill in as colors complete.
 - **Zero spoilers (`Locked`)**: free tiles are never marked. A blocked tap recoils and beams to its exact blocker. No GPU flag may encode solvability (`check:contracts` guards `flags |= 2`).
 - **Final-color rush**: on the last color, music speeds up, wiggles stop, and taps auto-resolve the domino cascade.
@@ -30,7 +30,7 @@
 - Direct stitch `100 × multiplier`, tray cascade `125 × multiplier`; multiplier `×(1 + streak)` capped at `×12`; a tray drop resets the streak.
 - `+500` per color clear, `+750` per ring/layer, completion bonuses; Hint `−250`, Undo `−150` (`public/config.json` `scoring`).
 - **Stars are score thresholds** per board vs `DirectPerfectScore`: `2★ ≥ 40%`, `3★ ≥ 60%` (rounded to 50). Exported in `State[74..76]` (`StateFloats = 77`) and stored per board in D1 `level_bounds`. Every board has a solver-verified 3★ path.
-- Level Complete shows score, peak streak, clean %, `+N pts to ★★★`, rank spotlight and earned `+N ★`.
+- **Level end** (v4.3.0): the finished hoop stays on screen for 1.6 s ("Tap to continue", tap skips), then a compact card: stars, `+N pts to ★★★`, hero score, one line with peak streak + clean %, rank line (rival ladder expands on tap) and earned `+N ★`.
 
 ## 4. Modes & Content (`Locked`)
 
@@ -61,5 +61,6 @@
 
 ## 8. Open / Prototyping
 
+- Calm level end + inline full-tray nudge ([spike](./spikes/calm-level-end.md)) — tune `COMPLETE_ADMIRE_MS` after on-device play.
 - December-only seasonal cosmetics (history §22) — awaiting real December play.
 - Crash telemetry spike — `Prototyping` until a month of issues shows it's useful.
