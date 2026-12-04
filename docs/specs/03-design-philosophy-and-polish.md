@@ -31,8 +31,8 @@ Every system in **Pearl Loom** is audited against these concrete principles draw
 
 - **Never Spoil Unblocked Tiles**: Every alive board tile renders with **identical crispness and an equally sharp, bold directional arrow (`▲ ► ▼ ◄`)**. The player deduces clear paths honestly — the game never gives away answers by dimming blocked tiles or hiding arrows.
 - **Crystal-Clear Causal Feedback**: Tapping a blocked tile physically lunges toward its **exact blocking tile** and briefly flashes a crisp **blocker pulse/beam** between the tapped tile and the blocker so the player immediately sees *why* it couldn't escape.
-- **Substantial, Satisfying Boards**: Boards scale from **5×5 (21–25 pearls)** up to **7×7 (45 pearls)** across 3 embroidery layers, verified 100% solvable under the 5-slot tray constraint.
-- **High-Pop Visual Separation + 5 Visual Themes**: Unmistakable jewel-tone chroma on high-contrast craft tables, plus **Cyber Neon**, **Noir Monochrome (with geometric B&W pearl patterns)**, **Pop Art**, and **Stained Glass**.
+- **Substantial, Satisfying Boards**: Boards scale from **5×5 (16–25 pearls)** up to **8×8 (up to 64 pearls)**, verified 100% solvable under the 5-slot tray constraint.
+- **High-Pop Visual Separation + 5 Visual Themes**: Unmistakable jewel-tone chroma on high-contrast craft tables across **Jewel Atelier**, **Cyber Arcade**, **Pop Studio**, **Cathedral Glass**, and the seasonal **Winter Advent** world.
 
 ## 4. Hideo Kojima — Real-World Solar Link & Player Control
 

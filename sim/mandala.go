@@ -374,4 +374,3 @@ func GenerateCustomArtwork(seed uint32, theme, cols, rows, colorCount int, speci
 		Stitches:    stitches,
 	}
 }
-

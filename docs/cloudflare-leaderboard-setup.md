@@ -12,8 +12,11 @@ Run the live Worker locally on `http://localhost:8787` alongside `pnpm dev` (`ht
 # Install Worker deps once
 pnpm --dir workers/leaderboard install
 
-# Apply numbered D1 migrations + 220 level bounds + 2,048 realistic mock scores + start Worker
+# Apply numbered D1 migrations + 220 campaign & 24 seasonal level bounds + 5 AI rivals, then start the Worker
 pnpm lb:dev
+
+# Optional: load the realistic local mock players & scores (seed-mock.sql)
+pnpm --dir workers/leaderboard run db:local:mock
 ```
 
 To point your local PWA at your local Worker, temporarily set `public/config.json`:

@@ -64,7 +64,7 @@ func ComputeSolarLighting(hours float32) SolarLighting {
 
 	sx := math.Cos(elev) * math.Sin(azimuth)
 	sy := math.Sin(elev)
-	sz := math.Cos(elev) * math.Cos(azimuth) * 0.55 - 0.12
+	sz := math.Cos(elev)*math.Cos(azimuth)*0.55 - 0.12
 	slen := math.Sqrt(sx*sx + sy*sy + sz*sz)
 	if slen < 1e-5 {
 		slen = 1

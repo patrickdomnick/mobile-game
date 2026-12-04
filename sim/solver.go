@@ -395,10 +395,6 @@ func buildBoardBitboards(tiles []Tile) boardBitboards {
 	return bb
 }
 
-func isUnblockedBB(bb *boardBitboards, mask uint64, idx int) bool {
-	return (mask&(uint64(1)<<uint(idx))) != 0 && (mask&bb.rayMask[idx]) == 0
-}
-
 func isPlayableBB(tiles []Tile, bb *boardBitboards, mask uint64, idx int) bool {
 	if (mask&(uint64(1)<<uint(idx))) == 0 || (mask&bb.rayMask[idx]) != 0 {
 		return false
@@ -1870,7 +1866,7 @@ func generateHardcoreBoard(
 		// Check if it's TOO easy (solvable in <= easyTrayCut tray drops)
 		tooEasy, _, _ := solveWithTrayBudgetBB(tiles, &bb, st, easyTrayCut, 4000)
 
-		challengeSc := fails*180 + miss3*110 + (traySum*8) + lockedPlaced*45 + blockedCount*6
+		challengeSc := fails*180 + miss3*110 + (traySum * 8) + lockedPlaced*45 + blockedCount*6
 		if !tooEasy {
 			challengeSc += 320
 		}

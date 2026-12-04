@@ -38,9 +38,10 @@ type adventDaySpec struct {
 
 // 24-Day Winter Advent progressive curve mirroring the normal campaign's gentle ramp,
 // sculpted holiday breather boards, and gradual Special Pearl introductions:
-//   Day 1: Warm-Up (No Blockers) -> Day 2: ♥ Intro -> Day 6: Sculpted Christmas Tree
-//   Day 9: 🌈 Intro -> Day 10: Gift Box -> Day 12: Snowflake -> Day 13: ? Hidden Intro
-//   Day 17: 🔒 Locked Intro -> Day 18: Yuletide Bell -> Day 21: Advent Wreath -> Day 24: Grand 8x8 Finale!
+//
+//	Day 1: Warm-Up (No Blockers) -> Day 2: ♥ Intro -> Day 6: Sculpted Christmas Tree
+//	Day 9: 🌈 Intro -> Day 10: Gift Box -> Day 12: Snowflake -> Day 13: ? Hidden Intro
+//	Day 17: 🔒 Locked Intro -> Day 18: Yuletide Bell -> Day 21: Advent Wreath -> Day 24: Grand 8x8 Finale!
 var christmasAdventLadder = [ChristmasEventDays]adventDaySpec{
 	// Days 1-5: 5x5 Cozy Opening Week (Warm-Up -> ♥ Intro -> Gentle Interlocks)
 	{name: "Advent Candle", cols: 5, rows: 5, pearls: 14, colorCount: 3, difficulty: 0, noBlockers: true, maxHearts: 0, maxRainbows: 0, maxHidden: 0, maxLocked: 0, archetype: HoopShapeStarburst},

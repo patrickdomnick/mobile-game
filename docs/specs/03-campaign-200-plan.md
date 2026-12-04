@@ -1,4 +1,6 @@
-# Spec 03 — 200-Level Four-Campaign Sawtooth Progression & Content Architecture (`Status: Locked`)
+# Spec 03 — 200-Level Four-Campaign Sawtooth Progression & Content Architecture (`Status: Superseded`)
+
+> **Superseded (historical plan)**: v3.2–v3.3 grew the campaigns to **4 × 55 = 220 levels** across **11 tiers** (adding the Tier 11 `8×8 HARDCORE` crucible, `L51–L55`), and `public/levels.json` is now `version: 6`. The current progression lives in [`01-game-vision.md` §14](./01-game-vision.md). This file is kept as the original 200-level design record.
 
 > **Intent**: Architectural specification for Pearl Loom's full **4 independent × 50-level campaigns (`200` levels total)** delivered via compact remote-cached `public/levels.json` (`version: 4`), featuring a **Sawtooth Wave progression** across every board size (`5×5` → `8×8`) and **sculpted 3-color fun-shape breather boards** on every square `.1` tier entry (`6×6`, `7×7`, `8×8`).
 

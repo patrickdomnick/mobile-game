@@ -499,15 +499,6 @@ export function getEmblemDef(id: string | null | undefined): PearlEmblemDef | nu
   return EMBLEM_BY_ID.get(id) ?? null;
 }
 
-export function isFreeCosmetic(id: string | null | undefined): boolean {
-  const item = getCosmeticById(id);
-  return Boolean(item && item.price === 0);
-}
-
-export function getCosmeticPrice(id: string | null | undefined): number {
-  return getCosmeticById(id)?.price ?? 0;
-}
-
 export function sanitizeOwnedCosmetics(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();

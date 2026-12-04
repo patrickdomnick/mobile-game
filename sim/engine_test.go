@@ -1502,8 +1502,10 @@ func TestScoreBasedStarThresholdsAndTelemetry(t *testing.T) {
 	}
 }
 
-
-
+// isUnblockedBB is the ray-only bitboard check, kept as a test oracle against isUnblockedMask.
+func isUnblockedBB(bb *boardBitboards, mask uint64, idx int) bool {
+	return (mask&(uint64(1)<<uint(idx))) != 0 && (mask&bb.rayMask[idx]) == 0
+}
 
 // The hint glow pulses briefly, then settles to a steady highlight so the frame loop can idle at 0 FPS.
 func TestHintGlowSettlesSoRendererCanIdle(t *testing.T) {

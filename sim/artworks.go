@@ -234,7 +234,7 @@ var campaignSquareFunShapes = [NumChapters][5]uint8{
 }
 
 var campaignNames = [NumChapters][LevelsPerChapter]string{
-	// Campaign 0: Jewel Atelier (50 unique artisan titles; L02/L12/L22/L32 = Special Pearl Showcases)
+	// Campaign 0: Jewel Atelier (55 unique artisan titles; L02/L12/L22/L32 = Special Pearl Showcases)
 	{
 		// T1 5x5
 		"Sunbeam Brooch", "Jewel Heart", "Dewdrop Ring", "Amber Starlet", "Royal Locket",

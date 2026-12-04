@@ -13,7 +13,7 @@ Use this workflow whenever proposing, prototyping, or refining game mechanics, v
    - E2E verification uses isolated port **`4173`**, so keep `5173` alive continuously while working.
 
 2. **Read current truth**:
-   - Read `AGENTS.md`, `docs/specs/00-platform-and-tech.md`, `docs/specs/01-game-vision.md`, `docs/specs/02-verification-and-playtest.md`, and `docs/specs/03-design-philosophy-and-polish.md`.
+   - Read `AGENTS.md`, `docs/specs/00-platform-and-tech.md`, `docs/specs/01-game-vision.md`, `docs/specs/02-verification-and-playtest.md`, and `docs/specs/03-design-philosophy-and-polish.md` (`docs/specs/03-campaign-200-plan.md` is a superseded historical plan).
    - Confirm no locked constraint or Pitfalls Ledger rule in `AGENTS.md` is violated.
 
 3. **Write or update the spec delta FIRST**:
@@ -27,7 +27,7 @@ Use this workflow whenever proposing, prototyping, or refining game mechanics, v
    - Update `window.__GAME_TEST__` only by extending (never breaking) the contract.
 
 5. **Verify end-to-end autonomously**:
-   - Run `pnpm verify` (`check:contracts` → `test:go` → `build:wasm` → `typecheck` → `vite build` → `test:e2e` with automated pixel contrast/saturation audits).
+   - Run `pnpm verify` (`check:contracts` → `test:go` → `test:unit` → `build:wasm` → `typecheck` → `vite build` → `test:e2e` with automated pixel contrast/saturation audits).
    - Visually inspect generated screenshots in `test-results/` via file viewing to verify lighting pop, color separation, safe-area layout, and crisp typography.
 
 6. **Close the loop & commit to `main`**:
