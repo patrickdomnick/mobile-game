@@ -812,3 +812,42 @@ test('POST /api/me/sync skips no-op writes: unchanged scores and profile cause z
   const row = db.prepare(`SELECT score FROM scores WHERE board_key = 'curated:0' AND user_id = ?`).get(auth.data.userId);
   assert.equal(row.score, 12500);
 });
+
+test('GET /api/boards ranks a player outside the top 50 with correct neighbours above and below', async () => {
+  const { db, d1 } = createSqliteD1();
+  const env = { DB: d1, ALLOWED_ORIGINS: 'https://pearl-loom.neuenfeldt.dev' };
+
+  const auth = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: { displayName: 'DeepRank', avatarColor: '#14b56a', platform: 'ios-pwa' },
+  });
+  assert.equal(auth.status, 201);
+
+  // 60 rivals: scores 20000, 19900, ... so the player's 14150 lands at rank 60 (59 ahead, 1 behind).
+  const insUser = db.prepare(
+    `INSERT INTO users (user_id, display_name, avatar_color, last_submit_ms, created_at, updated_at) VALUES (?, ?, '#e8245a', 0, 1000, 1000)`,
+  );
+  const insScore = db.prepare(
+    `INSERT INTO scores (board_key, user_id, score, stars, max_streak, clean_pct, updated_at) VALUES ('curated:0', ?, ?, 2, 8, 90, 1000)`,
+  );
+  for (let i = 0; i < 60; i++) {
+    insUser.run(`rival-${i}`, `Rival ${i}`);
+    insScore.run(`rival-${i}`, 20000 - i * 100);
+  }
+  const sync = await reqJson(env, 'POST', '/api/me/sync', {
+    token: auth.data.token,
+    body: { scores: [{ boardKey: 'curated:0', score: 14150, stars: 2, maxStreak: 8, cleanPct: 90 }] },
+  });
+  assert.equal(sync.status, 200);
+
+  const board = await reqJson(env, 'GET', '/api/boards/curated:0', { token: auth.data.token });
+  assert.equal(board.status, 200);
+  assert.equal(board.data.totalPlayers, 61);
+  assert.equal(board.data.topEntries.length, 50);
+  assert.equal(board.data.userEntry.rank, 60);
+  assert.equal(board.data.userEntry.score, 14150);
+  assert.equal(board.data.rivalAbove.rank, 59);
+  assert.equal(board.data.rivalAbove.score, 14200);
+  assert.equal(board.data.rivalBelow.rank, 61);
+  assert.equal(board.data.rivalBelow.score, 14100);
+  assert.equal(board.data.nextRankGap, 50);
+});
