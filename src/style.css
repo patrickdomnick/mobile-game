@@ -4975,24 +4975,6 @@ html.is-standalone #app {
   text-align: center;
 }
 
-.complete-rank-head {
-  cursor: pointer;
-}
-
-.complete-rank-chevron {
-  font-size: 12px;
-  opacity: 0.7;
-  transition: transform 180ms ease;
-}
-
-.complete-rank-card.is-expanded .complete-rank-chevron {
-  transform: rotate(180deg);
-}
-
-.complete-rank-card:not(.is-expanded) .complete-rank-ladder {
-  display: none;
-}
-
 .tray-full-nudge {
   position: fixed;
   left: 50%;

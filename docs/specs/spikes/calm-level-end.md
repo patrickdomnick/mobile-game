@@ -5,7 +5,7 @@
 
 ## Changes
 1. **Admire beat**: once the board is solved and every pearl has landed, the finished hoop stays on screen for `COMPLETE_ADMIRE_MS = 1600` ms (`src/main.ts`) with a soft "Tap to continue" pill; tapping the board skips straight to the card. Completion is recorded and submitted immediately, unchanged; only the card waits.
-2. **Compact results card**: stars, title and a single hero **Score** tile up front; best streak and clean % move to one quiet line under it; the rank card shows only the rank line + "View Full Top 50", and the rival ladder expands on tapping the rank line (`.complete-rank-card.is-expanded`).
+2. **Compact results card**: stars, title and a single hero **Score** tile up front; best streak and clean % move to one quiet line under it; the rank card keeps the rank line, the 3-row rival ladder (player above, you, player below) and "View Full Top 50". *(v4.3.2: Patrick wants the neighbors visible without a tap, so the collapsible ladder from v4.3.0 was removed.)*
 3. **Full tray = inline nudge**: the `#overlay-tray-full` modal is gone. In `tray_full` a non-blocking pill ("Tray full · Undo a step (-150) or restart.") sits above the controls and the Undo/Restart buttons glow (Undo gently pulses unless reduced motion). The sim phase, penalties and scoring are unchanged.
 4. **Tutorial copy**: "Other colors wait in the 5-slot tray. If all 5 fill up, just Undo a step." (EN + DE).
 
