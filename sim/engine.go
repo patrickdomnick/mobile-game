@@ -247,12 +247,12 @@ type Engine struct {
 	TrayPulse  [TrayCapacity]float32
 	Flying     [MaxFlying]FlyingPearl
 
-	ColorQueue           [NumColors]uint8
-	QueueLen             int
-	QueuePos             int
-	Remain               [NumColors]int
-	Active               [ActiveSlots]int
-	ColorGlowT           [NumColors]float32
+	ColorQueue    [NumColors]uint8
+	QueueLen      int
+	QueuePos      int
+	Remain        [NumColors]int
+	Active        [ActiveSlots]int
+	ColorGlowT    [NumColors]float32
 	wiggleRng     prng
 	lastWiggleIdx int
 
@@ -587,7 +587,7 @@ func (e *Engine) StartIntroUnravel() {
 		e.IntroTileForHoop[h] = -1
 		targetCol := e.HoopPearls[h].Color
 		for ti := 0; ti < e.TileCount; ti++ {
-			if (usedTile&(uint64(1)<<uint(ti))) != 0 {
+			if (usedTile & (uint64(1) << uint(ti))) != 0 {
 				continue
 			}
 			if e.Tiles[ti].Color == targetCol {
@@ -599,7 +599,7 @@ func (e *Engine) StartIntroUnravel() {
 		// Fallback to any remaining tile if counts ever differed
 		if e.IntroTileForHoop[h] < 0 {
 			for ti := 0; ti < e.TileCount; ti++ {
-				if (usedTile&(uint64(1)<<uint(ti))) == 0 {
+				if (usedTile & (uint64(1) << uint(ti))) == 0 {
 					usedTile |= (uint64(1) << uint(ti))
 					e.IntroTileForHoop[h] = ti
 					break
@@ -837,4 +837,3 @@ func (e *Engine) loadArtwork(art ArtworkDef) {
 	e.recomputeStarThresholds()
 	e.syncBuffers()
 }
-

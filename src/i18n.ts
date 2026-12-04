@@ -446,8 +446,6 @@ const EN_TRANSLATIONS = {
   'boutique.buyBtn': 'Buy for {cost} ★',
   'boutique.needMore': 'Need {missing} more ★',
   'boutique.resetPreview': 'Reset',
-  'boutique.editNameBtn': 'Edit Name',
-  'boutique.nameSaved': 'Saved!',
   'boutique.profileAria': 'Open Pearl Boutique ({name}, {stars} stars)',
 
   // Cosmetic Items — Skins
@@ -992,8 +990,6 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'boutique.buyBtn': 'Für {cost} ★ kaufen',
   'boutique.needMore': 'Noch {missing} ★ nötig',
   'boutique.resetPreview': 'Zurück',
-  'boutique.editNameBtn': 'Name ändern',
-  'boutique.nameSaved': 'Gespeichert!',
   'boutique.profileAria': 'Perlen-Boutique öffnen ({name}, {stars} Sterne)',
 
   // Cosmetic Items — Skins
@@ -1128,10 +1124,6 @@ export function setLanguagePref(
   currentPref = pref === 'de' || pref === 'en' ? pref : 'auto';
   activeLocale = currentPref === 'auto' ? detectDeviceLocale(nav) : currentPref;
   return activeLocale;
-}
-
-export function getLanguagePref(): LanguagePref {
-  return currentPref;
 }
 
 export function getActiveLocale(): AppLocale {

@@ -56,10 +56,11 @@ pnpm verify
 1. **Fail-Fast Contract & Pitfall Guard (`< 100ms`)**: `pnpm check:contracts` (`scripts/check-contracts.mjs`)
    - Enforces exact float-count ABI parity across `sim/engine.go`, `src/main.ts` (`SCENE_BUFFER_BYTES`), and `src/renderer/raytrace.wgsl` (`SceneData`).
    - Blocks WGSL reserved keywords (`meta`, `ref`, `self`, `type`, etc.), double-gamma shader regressions (requires `toLinear`), accidental GPU tile visual spoilers (`flags |= 2`), and non-relative PWA paths.
-2. **Go simulation unit tests**: `cd sim && go test ./...`
-3. **TinyGo WASM build**: `pnpm build:wasm` (compiles `public/game.wasm` and checks binary size budget)
-4. **TypeScript typecheck & Vite production build**: `pnpm typecheck && pnpm build`
-5. **Autonomous Headless Browser E2E & WebGPU Playtest**: `pnpm test:e2e`
+2. **Go simulation unit tests**: `pnpm test:go` (`cd sim && go test -v ./...`)
+3. **Node unit tests**: `pnpm test:unit` (`node --test tests/unit/*.test.mjs`, covering the local store, previews, and Worker API)
+4. **TinyGo WASM build**: `pnpm build:wasm` (compiles `public/game.wasm` and checks binary size budget)
+5. **TypeScript typecheck & Vite production build**: `pnpm typecheck && vite build`
+6. **Autonomous Headless Browser E2E & WebGPU Playtest**: `pnpm test:e2e`
    - Runs against the built production app on `http://localhost:4173` in headless Chromium with SwiftShader WebGPU enabled and iPhone 16 viewport/touch emulation.
    - Asserts zero console/page/HTTP/WebGPU validation errors, automated canvas **luminance contrast & chromatic saturation pixel audits** (catching washed-out double-gamma or monochrome color bleed automatically), PWA manifest & Safari meta tags, zero-spoiler causal blocker feedback, and full autonomous gameplay completion.
    - Captures verification screenshots under `test-results/` — **always inspect captured screenshots visually** before declaring a visual change done.

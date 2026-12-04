@@ -1,7 +1,7 @@
-# Spec 02 — Autonomous AI E2E Verification & Playtest Contract (v2.0)
+# Spec 02 — Autonomous AI E2E Verification & Playtest Contract
 
 - **Status**: `Locked`
-- **Last Updated**: 2026-11-24
+- **Last Updated**: 2026-12-04
 
 ---
 
@@ -13,24 +13,24 @@ Playwright runs **Chromium** (`channel: "chromium"`) emulating **iPhone 16** (`3
 
 ## 2. Required Test Bridge (`window.__GAME_TEST__`)
 
-Exposes:
+The typed contract lives in `src/testBridge.ts` (`GameTestBridge`); extend it, never break it. It exposes:
 - `ready(): Promise<void>`
-- `getState()` — includes `screen` (`'menu' | 'playing'`), `themeIndex` (`0..4`), `themeName`, `timeOverrideEnabled`, `timeOfDayHours`, `score`, `streak`, `maxStreak`, `multiplier`, `directCount`, `trayUses`, `undoUsed`, `stars`, `layersCompleted`, `totalLayers`, `trayTension`, `lastBlockerTileIdx`, `phase`, `tiles[]` (with projected `screenX`/`screenY`), `audio`, `gallery`, `renderer`.
-- `stepTicks(ticks)`, `tapTile(idx)`, `undo()`, `hint()`, `reset()`, `loadLevel(idx)`, `loadMandala(seed)`, `loadDaily(dateKey?)`, `setTheme(idx)`, `setTimeOfDayOverride(hours | null)`, `enterGame()`.
+- `getState()` — read-only snapshot including `screen` (`'intro' | 'menu' | 'playing'`), `activeSheet`, `themeIndex` (`0..4`), `themeName`, solar time override, `score`, `streak`, `multiplier`, `stars`, `phase`, `tiles[]` (with projected `screenX`/`screenY`), `audio`, `gallery`, star wallet & loadout, levels catalog, seasonal event state, and `renderer` diagnostics.
+- Deterministic stepping & input: `stepTicks(ticks)`, `tapTile(idx)`, `undo()`, `hint()`, `reset()`.
+- Level loading: `loadLevel(idx)`, `loadEventLevel(eventId, day)`, `loadMandala(seed)`, `loadCustomSeed(raw)`, `loadCustomGenerated(opts)`, `loadDaily(dateKey?)`.
+- Shell control: `setTheme(idx)`, `setTimeOfDayOverride(hours | null)`, `setCalendarDateOverride(isoDate | null)`, `enterGame()`, `openStartMenu()`, `startIntro()`, `skipIntro()`, `openSheet(name)`, `openLeaderboard(levelId?)`, `setPlayerName(name)`, `getLeaderboardStatus()`, `simulateUpdateAvailable()`.
 
 ---
 
-## 3. Mandatory E2E Verification Gates (v2.0)
+## 3. Mandatory E2E Verification Gates
 
-1. **Start Menu & Settings**:
-   - Boots cleanly onto the **Start Menu** over the live raytraced 3D scene (`screen === 'menu'`), captures `test-results/v2-start-menu.png`.
-   - Tests switching all **5 Visual Themes** (`Jewel Atelier`, `Cyber Neon`, `Noir B&W`, `Pop Art`, `Stained Glass`), captures theme screenshots, and asserts visually distinct renders + 0 WebGPU validation errors.
-   - Opens **Settings**, toggles **24h Solar Time Override** slider (Noon vs Sunset vs Midnight), verifies lighting updates live, and returns to `Auto` real-world clock sync.
-2. **Gameplay Mechanics, Difficulty & Zero-Spoiler Rules**:
-   - Enters Journey Level 0 (*Jewel Heart*, `5×5`, 21 pearls — confirms substantial board size `>= 20` pearls).
-   - Verifies blocked tile tap highlights `lastBlockerTileIdx >= 0` (causal feedback) without removing the tile.
-   - Verifies direct stitch builds `streak` & `multiplier > 1` and increases `score` with rolling display & floating callout.
-   - Verifies Undo & Hint work cleanly.
-   - Autonomously solves Level 0 completely via real pointer taps until `phase === 'complete'`, verifying `score > 0`, `layersCompleted === totalLayers`, `stars >= 1`, `audio.notesScheduled > 0`, and Gallery persistence across `page.reload()`.
-3. **PWA, Touch Targets, Battery & Zero Errors**:
-   - Zero console errors, zero page errors, zero WebGPU validation errors, zero HTTP >= 400 responses, zero overflow, idle battery throttle verified.
+`tests/e2e/playtest.spec.ts` currently runs three end-to-end scenarios:
+
+1. **Onboarding, Menus & Full Gameplay**:
+   - First-load 3D unravel intro, tutorial tooltips & scoring guide, Start Menu, theme-synced Level Select (tier pills, star borders, hardcore tier), Daily Library, Random Studio, Custom Builder & archive, special pearl tooltips, leaderboard sheets, Sync settings, German locale, and the in-app update banner.
+   - Gameplay: blocked tile taps produce causal blocker feedback without removing the tile, direct stitches build `streak`/`multiplier` and `score`, Undo & Hint work, line-clear trails render, and boards are solved autonomously via real pointer taps until `phase === 'complete'` with progress persisting across `page.reload()`.
+   - Canvas luminance-contrast & chromatic-saturation pixel audits across the campaign worlds.
+2. **Seasonal Winter Advent**: December 1–24 gating via `setCalendarDateOverride`, the Christmas WebGPU world, festive music, event leaderboard, and the off-season archive.
+3. **Pearl Boutique**: Start Menu profile pill, star awards, try-on preview, star purchase, and the custom leaderboard avatar.
+
+Across all scenarios: zero console errors, zero page errors, zero WebGPU validation errors, zero HTTP >= 400 responses, and zero layout overflow. Screenshots are written to `test-results/` for visual inspection.

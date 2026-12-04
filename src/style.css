@@ -599,10 +599,6 @@ html.is-standalone #app {
   opacity: 0.85;
 }
 
-.start-top-bar-end {
-  justify-content: flex-end;
-}
-
 .tactile-pill-btn {
   display: inline-flex;
   align-items: center;
@@ -1435,16 +1431,6 @@ html.is-standalone #app {
   color: var(--primary-ink);
   font-size: 11.5px;
   font-weight: 900;
-}
-
-.install-kbd {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid var(--hud-border);
-  font-weight: 800;
-  font-size: 12px;
 }
 
 /* ========================================================================= */
@@ -3632,10 +3618,6 @@ html.is-standalone #app {
   font-weight: 800;
   cursor: pointer;
   transition: transform 0.14s ease, border-color 0.16s ease;
-}
-
-.lb-name-sparkle {
-  color: var(--accent);
 }
 
 .lb-name-edit-icon {

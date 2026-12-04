@@ -917,7 +917,6 @@ func simulateSingleAttempt(
 			}
 		}
 
-
 		if chosen < 0 || !e.TapTile(chosen) {
 			if len(e.undoStack) > 0 && rescueLoops < 24 {
 				doUndo()
@@ -1252,7 +1251,7 @@ func replayCappedRun(base *Engine, ops []aiReplayOp, targetBelow uint32, maxCycl
 	// Every absorbed hint removes exactly HintPenalty, so fewer than ceil(required / HintPenalty) insertions can
 	// never reach the target: start there instead of re-replaying from one hint.
 	required := int(baseline.Score) - int(targetBelow-1)
-	for extra := (required+int(HintScorePenalty)-1)/int(HintScorePenalty); extra <= len(eligible); extra++ {
+	for extra := (required + int(HintScorePenalty) - 1) / int(HintScorePenalty); extra <= len(eligible); extra++ {
 		insertAt := make(map[int]bool, extra)
 		for k := 0; k < extra; k++ {
 			insertAt[eligible[len(eligible)-1-k]] = true
