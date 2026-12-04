@@ -1,42 +1,15 @@
 ---
 name: verify-playtest
-description: Runs fail-fast ABI/shader contract guards, Go simulation tests, TinyGo WASM build, Vite production build, and headless Chromium WebGPU Playwright playtests (including automated contrast/saturation pixel audits) and visually inspects rendered screenshots.
+description: Verifies a Pearl Loom change end to end — fast contract guard, Go and Node tests, WASM and Vite builds, Playwright WebGPU playtests, and targeted screenshot checks — and reports evidence.
 ---
-# Autonomous Build & Playtest Verification
+# Build & Playtest Verification
 
-Use this workflow after any code, simulation, or shader change to prove end-to-end correctness before reporting completion.
+Use after code, sim or shader changes, before reporting completion.
 
-## Steps
-
-1. **Run the fail-fast contract guard first (during rapid edits)**:
-   ```bash
-   pnpm check:contracts
-   ```
-   Catches Go/TS/WGSL `SceneData` float mismatches, WGSL reserved keywords (`meta`, etc.), missing `toLinear` linear-space lighting, accidental GPU visual spoiler flags, and broken relative PWA URLs in `< 100ms`.
-
-2. **Run the full verification pipeline** (runs on port `4173`, safe alongside live `pnpm dev` on port `5173`):
-   ```bash
-   pnpm verify
-   ```
-   This runs:
-   - `pnpm check:contracts` (`scripts/check-contracts.mjs`)
-   - `pnpm test:go` (`go test -v ./...` inside `sim/`)
-   - `pnpm test:unit` (`node --test tests/unit/*.test.mjs`)
-   - `pnpm build:wasm` (`scripts/build-wasm.sh` → `public/game.wasm`)
-   - `pnpm typecheck` (`tsc --noEmit`)
-   - `vite build` (production bundle)
-   - `pnpm test:e2e` (Playwright iPhone 16 + Chromium SwiftShader WebGPU playtest against `vite preview`)
-
-3. **Visually inspect raytraced frames**:
-   - Open key screenshots under `test-results/` (for example `start-menu.png`, `level-select-jewel.png`, `level-select-neon.png`, `level-select-pop.png`, `hardcore-l55-jewel.png`, `line-clear-trail.png`, `leaderboard-complete.png`, `christmas-gameplay.png`, `boutique-sheet.png`) to confirm:
-     - Colors pop with strong figure-ground contrast (no double-gamma washout or grey fog).
-     - All directional arrows are razor-sharp and identical across blocked/unblocked tiles (zero visual spoilers).
-     - All buttons and modals fit iPhone 16 portrait safe areas (`393×852`) with zero clipping.
-
-4. **Check budgets & diagnostics**:
-   - Confirm zero console errors, zero page errors, zero HTTP >= 400 responses, and zero WebGPU validation errors.
-   - Verify automated pixel contrast/saturation gates pass across the campaign worlds.
-   - Confirm `public/game.wasm` stays lean (< 100 KB raw target, < 250 KB hard budget) and DOM-only animations never wake the 3D GPU loop.
-
-5. **Report concrete evidence**:
-   - Include exact command pass/fail results, WASM & gzipped bundle sizes, and visual observations from the inspected screenshots.
+1. **While editing**: `pnpm check:contracts` (< 100 ms) and only the tests you touched, e.g. `node --test --test-name-pattern "<name>" tests/unit/<file>.test.mjs` or `cd sim && go test -run <TestName> ./...`.
+2. **Before reporting**: `pnpm verify` = `pnpm verify:fast` (contracts → `test:go` → `test:unit` → `build:wasm` → `typecheck` → `vite build`) + `pnpm test:e2e` (3 Playwright iPhone 16 WebGPU playtests, ~2–3 min). Ports: preview :4173, dev :5173.
+   - **No working WebGPU** (cloud containers): E2E needs the Linux `--use-angle=vulkan` flag and a Playwright browser matching the pinned version. If it can't run, run `pnpm verify:fast` and state that E2E was not run. Don't loop on a gate that can't pass.
+   - If a step fails, re-run only that step while fixing.
+3. **Screenshots** (`test-results/`): only for visual changes, and only the frames that show the change (e.g. `start-menu.png`, `level-select-*.png`, `hardcore-l55-jewel.png`, `line-clear-trail.png`, `leaderboard-complete.png`, `christmas-gameplay.png`, `boutique-sheet.png`). Check contrast/pop (no grey double-gamma wash), identical sharp arrows on blocked and free tiles (no spoilers), and nothing clipped at `393×852` safe areas.
+4. **Budgets**: zero console/page/HTTP ≥ 400/WebGPU validation errors (E2E asserts these); `public/game.wasm` < 100 KB target, < 250 KB hard (`build:wasm` checks).
+5. **Report**: which commands passed or failed (and which were skipped), WASM/bundle size if relevant, and what you saw in any screenshots you inspected.
