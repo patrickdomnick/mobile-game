@@ -4933,3 +4933,108 @@ html.is-standalone #app {
 
 
 
+
+/* ── Calm level end (v4.3): admire beat, compact results, inline full-tray nudge ─────────── */
+.complete-admire-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+  animation: admireHintIn 420ms ease-out 650ms forwards;
+}
+
+@keyframes admireHintIn {
+  to {
+    opacity: 0.82;
+  }
+}
+
+.metric-tile-hero {
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+.metric-tile-hero .metric-value {
+  font-size: 26px;
+}
+
+.complete-substats {
+  margin: -4px 0 12px;
+  font-size: 13px;
+  opacity: 0.78;
+  text-align: center;
+}
+
+.complete-rank-head {
+  cursor: pointer;
+}
+
+.complete-rank-chevron {
+  font-size: 12px;
+  opacity: 0.7;
+  transition: transform 180ms ease;
+}
+
+.complete-rank-card.is-expanded .complete-rank-chevron {
+  transform: rotate(180deg);
+}
+
+.complete-rank-card:not(.is-expanded) .complete-rank-ladder {
+  display: none;
+}
+
+.tray-full-nudge {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 14px;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  white-space: nowrap;
+  border-radius: 999px;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  font-size: 13px;
+  pointer-events: none;
+  z-index: 13;
+}
+
+.control-btn.is-nudge {
+  box-shadow: 0 0 0 2px rgba(255, 214, 120, 0.85), 0 0 18px rgba(255, 196, 90, 0.55);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .control-undo.is-nudge {
+    animation: trayNudgePulse 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes trayNudgePulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .complete-admire-hint {
+    animation: none;
+    opacity: 0.82;
+  }
+}
