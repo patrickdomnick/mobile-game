@@ -535,7 +535,13 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
       if (!ev) return;
       const lvl = ev.levels.find((l) => l.id === day) ?? ev.levels[Math.max(0, Math.min(ev.levels.length - 1, day - 1))];
       if (!lvl) return;
-      const editionYear = getEventEditionYear(getTrustedNow());
+      const trustedNow = getTrustedNow();
+      // December-only: never start a door that isn't open yet, or any door outside the season.
+      if (!isEventDayUnlocked(ev, lvl.id, trustedNow)) {
+        openEventsSheet();
+        return;
+      }
+      const editionYear = getEventEditionYear(trustedNow);
       prepareRunStart(false, { eventId: ev.id, editionYear, day: lvl.id });
       if (lvl.stitches && lvl.stitches.length > 0) {
         sim.loadCustomLevel({ ...lvl, isEvent: true });
@@ -644,6 +650,11 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
     const updateMgr = setupPwaUpdateManager(() => {
       updateBannerDismissed = false;
       syncUpdateBanner();
+    });
+    // The Worker refuses score writes from builds older than its minimum (426). Those runs stay queued,
+    // so look for the newer build right away and offer the 1-tap Update banner.
+    leaderboard.setUpgradeRequiredHandler?.(() => {
+      void updateMgr.checkForUpdate(true);
     });
 
     const updateInstallUi = (): void => {
