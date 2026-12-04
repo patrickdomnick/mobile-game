@@ -75,10 +75,6 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
 
-      - name: TEMP WebGPU flag probe
-        continue-on-error: true
-        run: bash .ci-probe/run.sh
-
       - name: Run headless E2E playtest (SwiftShader WebGPU, no GPU)
         run: pnpm test:e2e --trace off
 

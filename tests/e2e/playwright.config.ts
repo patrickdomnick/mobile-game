@@ -1,12 +1,7 @@
 import { defineConfig } from '@playwright/test';
+import { resolveAngleBackend, webgpuArgs } from './webgpu-flags';
 
-// On Linux (GitHub CI, cloud containers, GPU-less boxes) WebGPU runs on SwiftShader's
-// Vulkan ICD. The canvas swap chain must be composited through ANGLE on that same Vulkan
-// device: with ANGLE on its GL SwiftShader backend Chromium can't create the WebGPU
-// swap-chain shared image, the device is destroyed on the first submit and every
-// queue.onSubmittedWorkDone()/mapAsync rejects with "A valid external Instance reference
-// no longer exists". Other platforms keep the original flags (Dawn uses Metal/D3D there).
-const angleBackend = process.platform === 'linux' ? 'vulkan' : 'swiftshader';
+const angleBackend = await resolveAngleBackend();
 
 export default defineConfig({
   testDir: '.',
@@ -25,15 +20,7 @@ export default defineConfig({
     channel: 'chromium',
     headless: true,
     launchOptions: {
-      args: [
-        '--enable-unsafe-webgpu',
-        '--use-gl=angle',
-        `--use-angle=${angleBackend}`,
-        '--enable-unsafe-swiftshader',
-        '--enable-features=Vulkan',
-        '--use-vulkan=swiftshader',
-        '--ignore-gpu-blocklist',
-      ],
+      args: webgpuArgs(angleBackend),
     },
   },
   webServer: {
