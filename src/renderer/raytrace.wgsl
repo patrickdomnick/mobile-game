@@ -9,7 +9,7 @@ struct PearlNode {
   props: vec4<f32>,  // x = colorIdx, y = dir/bloom/occ, z = flags/shimmer/pulse, w = interiorGlowT/active/tension
 };
 
-// Exact 1256-float (5,024-byte) scene buffer matching sim/engine.go
+// Exact 1320-float (5,280-byte) scene buffer matching sim/engine.go
 struct SceneData {
   cameraPos: vec4<f32>,     // [0] xyz = pos (with micro-shake), w = elapsed
   cameraTarget: vec4<f32>,  // [1] xyz = target, w = fovY
@@ -34,6 +34,7 @@ struct SceneData {
   hoopPearls: array<PearlNode, 64>,
   trayPearls: array<PearlNode, 5>,
   flyingPearls: array<PearlNode, 12>,
+  cellToTile: array<vec4<f32>, 16>, // grid cell (row * cols + col) -> tile index + 1, 0 = empty
 };
 
 @group(0) @binding(0) var<uniform> renderU: RenderUniforms;
@@ -459,6 +460,27 @@ fn boardPearlCenter(tl: PearlNode, pitch: f32) -> vec3<f32> {
   return vec3<f32>(tl.posRad.x + backOff.x + wig, 0.22 + hop, tl.posRad.z + backOff.y);
 }
 
+// Board grid cell containing world point xz (may be outside the grid; cellTile() bounds-checks).
+fn boardCell(xz: vec2<f32>) -> vec2<i32> {
+  let pitch = max(scene.boardInfo.z, 0.0001);
+  let halfCR = (scene.boardInfo.xy - vec2<f32>(1.0)) * 0.5;
+  return vec2<i32>(round((xz - scene.boardBounds.xy) / pitch + halfCR));
+}
+
+// Tile index at grid cell (col, row), or -1 when the cell is empty or off the board.
+fn cellTile(col: i32, row: i32) -> i32 {
+  let cols = i32(scene.boardInfo.x);
+  let rows = i32(scene.boardInfo.y);
+  if (col < 0 || row < 0 || col >= cols || row >= rows) {
+    return -1;
+  }
+  let cell = row * cols + col;
+  if (cell >= 64) {
+    return -1;
+  }
+  return i32(scene.cellToTile[cell / 4][cell % 4] + 0.5) - 1;
+}
+
 fn computeDeskShadow(p: vec3<f32>, sunDir: vec3<f32>) -> f32 {
   var shadow: f32 = 1.0;
   let orig = p + vec3<f32>(0.0, 0.004, 0.0);
@@ -500,9 +522,14 @@ fn computeDeskShadow(p: vec3<f32>, sunDir: vec3<f32>) -> f32 {
       }
     }
   } else if (abs(p.x - boardC.x) < boardHalf.x + 0.42 && abs(p.z - boardC.y) < boardHalf.y + 0.42) {
-    let tCount = min(u32(scene.boardInfo.w), 64u);
     let pitch = scene.boardInfo.z;
-    for (var i: u32 = 0u; i < tCount; i = i + 1u) {
+    let cellBase = boardCell(p.xz);
+    for (var nb: i32 = 0; nb < 9; nb = nb + 1) {
+      let ti = cellTile(cellBase.x + nb % 3 - 1, cellBase.y + nb / 3 - 1);
+      if (ti < 0) {
+        continue;
+      }
+      let i = u32(ti);
       let tl = scene.tiles[i];
       let flags = u32(tl.props.z);
       if ((flags & 1u) == 0u) {
@@ -931,11 +958,16 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
           boardCol = mix(boardCol, fRimCol, frameRim);
         }
 
-      let tCount = min(u32(scene.boardInfo.w), 64u);
       let pitch = scene.boardInfo.z;
       let tileHalf = pitch * 0.445;
+      let cellBase = boardCell(p.xz);
 
-      for (var i: u32 = 0u; i < tCount; i = i + 1u) {
+      for (var nb: i32 = 0; nb < 9; nb = nb + 1) {
+        let ti = cellTile(cellBase.x + nb % 3 - 1, cellBase.y + nb / 3 - 1);
+        if (ti < 0) {
+          continue;
+        }
+        let i = u32(ti);
         let tl = scene.tiles[i];
         let flags = u32(tl.props.z);
         if ((flags & 1u) == 0u) {
@@ -1499,9 +1531,14 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
       }
     }
   } else if (abs(pDesk.x - boardC.x) < boardHalf.x + 0.42 && abs(pDesk.z - boardC.y) < boardHalf.y + 0.42) {
-    let tCount = min(u32(scene.boardInfo.w), 64u);
     let pitch = scene.boardInfo.z;
-    for (var i: u32 = 0u; i < tCount; i = i + 1u) {
+    let cellBase = boardCell(pDesk.xz);
+    for (var nb: i32 = 0; nb < 9; nb = nb + 1) {
+      let ti = cellTile(cellBase.x + nb % 3 - 1, cellBase.y + nb / 3 - 1);
+      if (ti < 0) {
+        continue;
+      }
+      let i = u32(ti);
       let tl = scene.tiles[i];
       let flags = u32(tl.props.z);
       if ((flags & 1u) == 0u) {

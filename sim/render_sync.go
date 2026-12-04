@@ -659,6 +659,21 @@ func (e *Engine) syncBuffers() {
 		e.TileTelemetry[tBase+7] = wz
 	}
 
+	// --- Cell -> tile lookup (lets the shader test only nearby tiles instead of looping over all 64) ---
+	for k := 0; k < SceneCellLUTFloats; k++ {
+		e.Scene[SceneCellLUTOffset+k] = 0
+	}
+	for i := 0; i < e.TileCount; i++ {
+		c, r := e.Tiles[i].Col, e.Tiles[i].Row
+		if c < 0 || r < 0 || c >= e.GridCols || r >= e.GridRows {
+			continue
+		}
+		cell := r*e.GridCols + c
+		if cell < SceneCellLUTFloats {
+			e.Scene[SceneCellLUTOffset+cell] = float32(i + 1)
+		}
+	}
+
 	// --- Embroidery Hoop Pearls (64 * 8 floats) ---
 	stitchedCount := 0
 	hoopPearlR := float32(0.125)
