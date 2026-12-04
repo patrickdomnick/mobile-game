@@ -249,7 +249,7 @@ export const PEARL_SKINS: readonly PearlSkinDef[] = [
   {
     id: 'skin-peppermint',
     slot: 'skin',
-    price: 8,
+    price: 24,
     colorHex: '#e8243c',
     darkInk: true,
     tier: 'seasonal',
@@ -370,7 +370,7 @@ export const PEARL_FRAMES: readonly PearlFrameDef[] = [
   {
     id: 'frame-fairy-lights',
     slot: 'frame',
-    price: 8,
+    price: 24,
     animated: true,
     tier: 'seasonal',
     seasonMonth: 12,
@@ -471,7 +471,7 @@ export const PEARL_EMBLEMS: readonly PearlEmblemDef[] = [
   {
     id: 'emblem-fir-tree',
     slot: 'emblem',
-    price: 8,
+    price: 24,
     tier: 'seasonal',
     seasonMonth: 12,
     nameKey: 'cosmetic.emblemFirTreeName',

@@ -465,15 +465,15 @@ Coordinated breaking release resolving [Issue #14](https://github.com/patrickdom
 
 Adds a small, limited-time Boutique drop so the Winter Advent's `72★` per edition has a festive star sink:
 
-1. **3 Seasonal Items, One Per Slot, `8★` Each (`src/cosmetics.ts`)**:
+1. **3 Seasonal Items, One Per Slot, `24★` Each (`src/cosmetics.ts`)**:
    - **Pearl Skin — Peppermint** (`skin-peppermint`): candy-cane red & white spiral finish.
    - **Decoration Frame — Fairy Lights** (`frame-fairy-lights`): dark wire ring strung with 8 warm multicolor bulbs (gentle reduced-motion-safe twinkle).
    - **Center Emblem — Christmas Tree** (`emblem-fir-tree`): tiered fir with a gold star topper.
-   - `8★` per item sits mid-catalog (the same price as Obsidian, Sparkles and Moon), so the drop adds exactly `24★` to the catalog (`39` unlockables totaling **`644★`**), well below one Advent edition's `72★`.
+   - `24★` per item (raised from `8★` in v4.2.x at Patrick's request) so the drop costs exactly one Advent edition's `72★` (`24` doors × `3★` ÷ `3` items). The catalog grows by `72★` (`39` unlockables totaling **`692★`**).
 2. **December-Only Purchase Window (`seasonMonth: 12`)**:
    - Items are buyable only while the trusted clock (`getTrustedNow()`, Cloudflare-synced like the Advent doors) is in December. Outside December, unowned seasonal items stay visible but locked with a **`Back in December`** badge, the buy button is disabled, `purchaseCosmetic` returns `out_of_season`, and they never light the Profile Pill's affordable pip.
    - **Owned items stay equippable all year.** The Worker does not gate by date (purchases stay CRDT-merged against `earnedStars` only), so cross-device sync and January loads never strip a paid item.
-   - In December, seasonal cards show a **`❄ ★ 8`** price badge, a red-to-green `tier-seasonal` card tint, and item copy that says *December only, yours to keep*.
+   - In December, seasonal cards show a **`❄ ★ 24`** price badge, a red-to-green `tier-seasonal` card tint, and item copy that says *December only, yours to keep*.
 3. **Acceptance Checks**: EN + DE copy, catalog ID/price parity with `workers/leaderboard/src/index.ts` (Check #6), unit tests for in-season purchase, off-season refusal and year-round ownership, and zero WebGPU / WASM ABI changes.
 
 ---
