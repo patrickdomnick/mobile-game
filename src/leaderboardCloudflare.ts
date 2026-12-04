@@ -41,7 +41,9 @@ const CLIENT_VERSION = typeof __APP_VERSION__ === 'string' && __APP_VERSION__.le
 
 const MAX_CACHED_BOARDS = 24;
 const MAX_OUTBOX_ITEMS = 60;
-const MAX_SYNC_PAYLOAD_ITEMS = 320;
+// Must stay <= the Worker's MAX_SYNC_SCORES. Anything cut here never reaches D1, so the server would count
+// fewer stars than the device and refuse cosmetics bought with the difference.
+const MAX_SYNC_PAYLOAD_ITEMS = 2000;
 const CIRCUIT_FAILURE_THRESHOLD = 2;
 const CIRCUIT_BACKOFFS_MS = [8_000, 15_000, 30_000];
 
@@ -155,6 +157,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
   private circuitOpenUntil = 0;
   private lastStatus: 'online' | 'offline' | 'degraded' = 'online';
   private lastRejection: LeaderboardRejectionInfo | null = null;
+  private onUpgradeRequired: (() => void) | null = null;
   private authPromise: Promise<StoredAuth | null> | null = null;
   private syncInFlight: Promise<FullSyncResult> | null = null;
 
@@ -491,6 +494,19 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     }
   }
 
+  /** Called when the Worker answers 426 (this build is older than its minimum): the UI should look for an app update. */
+  setUpgradeRequiredHandler(handler: (() => void) | null): void {
+    this.onUpgradeRequired = handler;
+  }
+
+  private notifyUpgradeRequired(): void {
+    try {
+      this.onUpgradeRequired?.();
+    } catch {
+      // never let UI callbacks break score submission
+    }
+  }
+
   private enqueueOutbox(item: OutboxItem): void {
     const idx = this.outbox.findIndex((x) => x.boardKey === item.boardKey);
     if (idx >= 0) {
@@ -644,9 +660,11 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       return this.hydrateSnapshot(params, res.data, 'live');
     }
 
-    // Queue on network / 5xx / 429 rate-limit; log & record structured diagnostics on 4xx validation rejections
-    if (res.networkError || res.status === 429) {
+    // Queue on network / 5xx / 429 rate-limit / 426 outdated build (the run uploads after the app updates);
+    // log & record structured diagnostics on other 4xx validation rejections
+    if (res.networkError || res.status === 429 || res.status === 426) {
       this.enqueueOutbox(item);
+      if (res.status === 426) this.notifyUpgradeRequired();
     } else if (res.status >= 400 && res.status < 500) {
       const errPayload = res.data as { error?: unknown; maxAllowed?: unknown } | null;
       const reason = typeof errPayload?.error === 'string' ? errPayload.error : `http_${res.status}`;
@@ -745,11 +763,14 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
           });
         }
       };
-      for (const s of localScores) addItem(s);
+      // Queued runs go first so the payload cap can never cut them off.
       for (const o of this.outbox) addItem(o);
+      for (const s of localScores) addItem(s);
 
       const payloadScores = Array.from(combinedMap.values()).slice(0, MAX_SYNC_PAYLOAD_ITEMS);
-      const outboxKeysSent = new Set(this.outbox.map((o) => o.boardKey));
+      const payloadKeys = new Set(payloadScores.map((p) => p.boardKey));
+      // Only drop queued runs that actually went out in this request.
+      const outboxKeysSent = new Set(this.outbox.map((o) => o.boardKey).filter((k) => payloadKeys.has(k)));
       const profile = this.getAvatarProfile();
       const body = {
         displayName: (opts.displayName ?? this.getPlayerName()).trim() || 'You',
@@ -840,6 +861,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
         };
       }
 
+      if (res.status === 426) this.notifyUpgradeRequired();
       return { ok: false, remoteScores: [] };
     })();
 

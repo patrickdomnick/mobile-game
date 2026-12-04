@@ -117,6 +117,8 @@ export class MenuSheetsController {
   private readonly menuSeasonalMain = document.getElementById('menu-seasonal-main');
   private readonly menuSeasonalMeta = document.getElementById('menu-seasonal-meta');
   private readonly settingsEventsSub = document.getElementById('settings-events-sub');
+  private readonly settingsEventsCard = document.getElementById('settings-events-card');
+  private readonly settingsAdvancedLabel = document.getElementById('settings-advanced-label');
   private readonly menuJourneyBadge = document.getElementById('menu-journey-badge');
   private readonly menuJourneyMain = document.getElementById('menu-journey-main');
   private readonly menuJourneyMeta = document.getElementById('menu-journey-meta');
@@ -323,7 +325,7 @@ export class MenuSheetsController {
     const diffDef = SEED_DIFFICULTIES[prog.seedDifficulty] ?? SEED_DIFFICULTIES[1];
     const cp = prog.customPrefs;
 
-    // Seasonal Event Start Menu visibility (in-season directly on Start Menu; off-season inside Settings -> Advanced)
+    // Seasonal Event visibility: December only (Start Menu + Settings -> Advanced); hidden everywhere off-season
     const ev = this.getPrimarySeasonalEvent();
     if (ev) {
       const trustedNow = getTrustedNow();
@@ -333,6 +335,9 @@ export class MenuSheetsController {
       const evProg = this.gallery.getEventProgress(ev.id, editionYear, ev.levels.length);
 
       this.menuSeasonalBtn?.classList.toggle('hidden', !inSeason);
+      // December-only event: no off-season archive in Settings either.
+      this.settingsEventsCard?.classList.toggle('hidden', !inSeason);
+      this.settingsAdvancedLabel?.classList.toggle('hidden', !inSeason);
       if (this.menuSeasonalBadge) {
         this.menuSeasonalBadge.textContent = t('menu.seasonalBadge', { year: editionYear });
       }
@@ -380,6 +385,8 @@ export class MenuSheetsController {
       }
     } else {
       this.menuSeasonalBtn?.classList.add('hidden');
+      this.settingsEventsCard?.classList.add('hidden');
+      this.settingsAdvancedLabel?.classList.add('hidden');
     }
 
     if (this.menuChapterLabel) {
