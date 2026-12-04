@@ -50,17 +50,19 @@ export class WebGPURaytracer {
     this.format = format;
     this.sceneByteLength = sceneByteLength;
     this.isSoftwareAdapter = isSoftwareAdapter;
-
-    this.initDeviceResources(device);
+    this.device = device;
   }
 
   setOnDeviceRecovered(callback: () => void): void {
     this.onDeviceRecovered = callback;
   }
 
-  private initDeviceResources(device: GPUDevice): void {
+  /**
+   * Builds all GPU resources for a device. The render pipeline is compiled with
+   * createRenderPipelineAsync so the large WGSL shader never blocks the main thread.
+   */
+  private async initDeviceResources(device: GPUDevice): Promise<void> {
     this.device = device;
-    this.deviceLost = false;
 
     this.device.addEventListener('uncapturederror', (event) => {
       this.validationErrors.push(event.error.message);
@@ -89,7 +91,7 @@ export class WebGPURaytracer {
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });
 
-    this.pipeline = this.device.createRenderPipeline({
+    this.pipeline = await this.device.createRenderPipelineAsync({
       label: 'pearl-loom-raytrace-pipeline',
       layout: 'auto',
       vertex: {
@@ -120,6 +122,7 @@ export class WebGPURaytracer {
       format: this.format,
       alphaMode: 'opaque',
     });
+    this.deviceLost = false;
   }
 
   private async recoverLostDevice(): Promise<void> {
@@ -132,7 +135,7 @@ export class WebGPURaytracer {
         (await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
       if (!adapter) return;
       const nextDevice = await adapter.requestDevice();
-      this.initDeviceResources(nextDevice);
+      await this.initDeviceResources(nextDevice);
       this.resize();
       this.onDeviceRecovered?.();
     } catch {
@@ -173,6 +176,7 @@ export class WebGPURaytracer {
 
     const format = navigator.gpu.getPreferredCanvasFormat();
     const instance = new WebGPURaytracer(canvas, context, device, format, sceneByteLength, isSoftware);
+    await instance.initDeviceResources(device);
     instance.resize();
 
     return instance;

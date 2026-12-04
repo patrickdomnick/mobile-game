@@ -64,6 +64,34 @@ function watchSimWasmPlugin(): Plugin {
   };
 }
 
+/**
+ * Production builds ship the WGSL shader without comments and indentation (~70 KB source -> ~45 KB).
+ * Dev keeps the readable source so shader errors point at real lines.
+ */
+function minifyWgsl(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '')
+    .split('\n')
+    .map((line) => line.trim().replace(/\s+/g, ' '))
+    .filter((line) => line.length > 0)
+    .join('\n');
+}
+
+function minifyWgslPlugin(): Plugin {
+  return {
+    name: 'minify-wgsl-raw',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      const [file, query] = id.split('?');
+      if (!file.endsWith('.wgsl') || query !== 'raw') return null;
+      const source = fs.readFileSync(file, 'utf8');
+      return `export default ${JSON.stringify(minifyWgsl(source))};`;
+    },
+  };
+}
+
 const APP_BUILD_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 /**
@@ -104,7 +132,7 @@ export default defineConfig({
     __APP_BUILD_ID__: JSON.stringify(APP_BUILD_ID),
     __APP_VERSION__: JSON.stringify(PKG_VERSION),
   },
-  plugins: [watchSimWasmPlugin(), emitVersionJsonPlugin()],
+  plugins: [watchSimWasmPlugin(), emitVersionJsonPlugin(), minifyWgslPlugin()],
   server: {
     host: true,
     port: 5173,

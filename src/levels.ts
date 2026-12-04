@@ -301,11 +301,12 @@ export function getBuiltinLevelsCatalog(): LevelsCatalog {
 }
 
 /**
- * Fetches curated levels from server JSON (`./levels.json`) network-first and caches them locally
- * so new levels can be pushed without updating the app while preserving 100% offline play!
+ * Fetches curated levels from server JSON (`./levels.json`) so new levels can be pushed without an app update.
+ * Offline play is served by the Service Worker cache (levels.json is precached), so the catalog is no longer
+ * copied into localStorage on every launch (that was a ~200 KB synchronous write on the main thread).
  */
 export async function loadLevelsCatalog(url = './levels.json'): Promise<LevelsCatalog> {
-  // 1. Network-first fetch so fresh server-pushed levels arrive immediately on launch
+  // 1. Network (via the Service Worker, which falls back to its cache when the network is slow or offline)
   try {
     const res = await fetch(url, { cache: 'no-cache' });
     if (res.ok) {
@@ -313,9 +314,10 @@ export async function loadLevelsCatalog(url = './levels.json'): Promise<LevelsCa
       const parsed = normalizePayload(raw, 'network');
       if (parsed) {
         try {
-          localStorage.setItem(LEVELS_CACHE_KEY, JSON.stringify(raw));
+          // Free the legacy localStorage copy written by earlier versions.
+          localStorage.removeItem(LEVELS_CACHE_KEY);
         } catch {
-          // Non-fatal if storage quota is full
+          // Storage unavailable -> nothing to clean up
         }
         return parsed;
       }
@@ -324,7 +326,7 @@ export async function loadLevelsCatalog(url = './levels.json'): Promise<LevelsCa
     // Offline or restricted network -> fall through to cached catalog
   }
 
-  // 2. Offline localStorage cache fallback
+  // 2. Legacy localStorage copy from earlier versions (offline without a Service Worker cache)
   try {
     const cachedStr = localStorage.getItem(LEVELS_CACHE_KEY);
     if (cachedStr) {

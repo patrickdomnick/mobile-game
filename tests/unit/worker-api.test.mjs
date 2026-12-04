@@ -768,3 +768,47 @@ test('migration 0004 wipes every pre-v4.0.0 score, token, link code and user whi
   assert.ok(curated0.star2_threshold > 0 && curated0.star3_threshold > curated0.star2_threshold);
   db.close();
 });
+
+test('POST /api/me/sync skips no-op writes: unchanged scores and profile cause zero D1 row updates', async () => {
+  const { db, d1 } = createSqliteD1();
+  const env = { DB: d1, ALLOWED_ORIGINS: 'https://pearl-loom.neuenfeldt.dev' };
+  db.exec(`
+    CREATE TABLE write_log (tbl TEXT NOT NULL);
+    CREATE TRIGGER log_scores_update AFTER UPDATE ON scores BEGIN INSERT INTO write_log VALUES ('scores'); END;
+    CREATE TRIGGER log_users_update AFTER UPDATE ON users BEGIN INSERT INTO write_log VALUES ('users'); END;
+  `);
+  const countWrites = (tbl) => db.prepare('SELECT COUNT(*) AS n FROM write_log WHERE tbl = ?').get(tbl).n;
+
+  const auth = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: { displayName: 'QuietLoom', avatarColor: '#14b56a', platform: 'ios-pwa' },
+  });
+  assert.equal(auth.status, 201);
+
+  const body = {
+    displayName: 'QuietLoom',
+    scores: [
+      { boardKey: 'curated:0', score: 12000, stars: 2, maxStreak: 8, cleanPct: 90 },
+      { boardKey: 'curated:1', score: 12100, stars: 2, maxStreak: 8, cleanPct: 90 },
+    ],
+  };
+  const first = await reqJson(env, 'POST', '/api/me/sync', { token: auth.data.token, body });
+  assert.equal(first.status, 200);
+
+  const scoresBefore = countWrites('scores');
+  const usersBefore = countWrites('users');
+  const again = await reqJson(env, 'POST', '/api/me/sync', { token: auth.data.token, body });
+  assert.equal(again.status, 200);
+  assert.equal(countWrites('scores'), scoresBefore, 'identical scores must not rewrite rows');
+  assert.equal(countWrites('users'), usersBefore, 'unchanged profile must not rewrite the users row');
+  assert.equal(again.data.scores.length, 2);
+
+  // A better score still lands (and only that row is written).
+  const better = await reqJson(env, 'POST', '/api/me/sync', {
+    token: auth.data.token,
+    body: { ...body, scores: [{ boardKey: 'curated:0', score: 12500, stars: 2, maxStreak: 8, cleanPct: 90 }, body.scores[1]] },
+  });
+  assert.equal(better.status, 200);
+  assert.equal(countWrites('scores'), scoresBefore + 1);
+  const row = db.prepare(`SELECT score FROM scores WHERE board_key = 'curated:0' AND user_id = ?`).get(auth.data.userId);
+  assert.equal(row.score, 12500);
+});

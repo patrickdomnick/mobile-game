@@ -1504,3 +1504,37 @@ func TestScoreBasedStarThresholdsAndTelemetry(t *testing.T) {
 
 
 
+
+// The hint glow pulses briefly, then settles to a steady highlight so the frame loop can idle at 0 FPS.
+func TestHintGlowSettlesSoRendererCanIdle(t *testing.T) {
+	var e Engine
+	e.LoadCuratedLevel(2)
+	for i := 0; i < 360; i++ { // let the start spotlight and load wiggles finish
+		e.Step(FixedDT)
+	}
+	if e.IsAnimating() {
+		t.Fatalf("expected idle board before hint")
+	}
+
+	hIdx := e.ComputeHint()
+	if hIdx < 0 {
+		t.Fatalf("expected a valid hint, got %d", hIdx)
+	}
+	e.Step(FixedDT)
+	if !e.IsAnimating() || e.Scene[59] <= 0.9 {
+		t.Fatalf("expected hint pulse to animate right after the hint (scene59=%v)", e.Scene[59])
+	}
+
+	for i := 0; i < 300; i++ { // 5s
+		e.Step(FixedDT)
+	}
+	if e.HintTileIdx != hIdx {
+		t.Fatalf("hint highlight must stay on tile %d after the pulse settles, got %d", hIdx, e.HintTileIdx)
+	}
+	if e.Scene[59] != 0 {
+		t.Fatalf("expected settled hint pulse weight 0, got %v", e.Scene[59])
+	}
+	if e.IsAnimating() {
+		t.Fatalf("expected IsAnimating()=false once the hint pulse settles (battery idle)")
+	}
+}

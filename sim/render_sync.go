@@ -2,9 +2,12 @@ package sim
 
 import "math"
 
+// hintPulseDecayRate makes the hint glow animate for about 4 seconds before settling.
+const hintPulseDecayRate = 0.25
+
 // IsAnimating reports whether any pearl flight, wobble, bloom, shockwave, shake, intro unravel, or queued cascade needs 60 FPS.
 func (e *Engine) IsAnimating() bool {
-	if e.IntroActive || e.CelebrateT > 0.005 || e.HintTileIdx >= 0 || e.ShakeAmt > 0.005 ||
+	if e.IntroActive || e.CelebrateT > 0.005 || (e.HintTileIdx >= 0 && e.HintPulse > 0.005) || e.ShakeAmt > 0.005 ||
 		e.ColorBurstPulse > 0.005 || e.LayerBurstPulse > 0.005 || e.BlockerFlashT > 0.005 ||
 		e.LineClearT > 0.005 || e.hasReadyQueuedTile() {
 		return true
@@ -321,6 +324,13 @@ func (e *Engine) Step(dt float32) {
 			}
 		}
 	}
+	// Hint glow pulses for ~4s, then settles to a steady highlight so the frame loop can idle (battery).
+	if e.HintPulse > 0 {
+		e.HintPulse -= dt * hintPulseDecayRate
+		if e.HintPulse < 0 || e.HintTileIdx < 0 {
+			e.HintPulse = 0
+		}
+	}
 	if e.CelebrateT > 0 {
 		e.CelebrateT -= dt * 0.55
 		if e.CelebrateT < 0 {
@@ -481,7 +491,7 @@ func (e *Engine) syncBuffers() {
 	e.Scene[56] = e.BlockerFlashT
 	e.Scene[57] = float32(e.Streak)
 	e.Scene[58] = layerRatio
-	e.Scene[59] = float32(e.HintTileIdx)
+	e.Scene[59] = e.HintPulse // extraFX.w: hint glow animation weight (1 -> 0)
 
 	// 15: reserved (multiplier, nextQueuedColor, levelIndex, spotlightMaxGlowT)
 	maxGlow := float32(0)
