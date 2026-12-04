@@ -20,6 +20,10 @@ const MIGRATION_0003 = fs.readFileSync(
   path.join(ROOT, 'workers/leaderboard/migrations/0003_cosmetics.sql'),
   'utf8',
 );
+const MIGRATION_0004 = fs.readFileSync(
+  path.join(ROOT, 'workers/leaderboard/migrations/0004_v4_scoring_reset.sql'),
+  'utf8',
+);
 const SEED_BOUNDS = fs.readFileSync(path.join(ROOT, 'workers/leaderboard/seed-bounds.sql'), 'utf8');
 
 /** Minimal Cloudflare D1 adapter backed by Node 22 built-in SQLite for real SQL integration testing. */
@@ -29,6 +33,7 @@ function createSqliteD1() {
   db.exec(MIGRATION_0001);
   db.exec(MIGRATION_0002);
   db.exec(MIGRATION_0003);
+  db.exec(MIGRATION_0004);
   db.exec(SEED_BOUNDS);
 
   const makeStmt = (sql, params = []) => ({
@@ -74,8 +79,12 @@ function createSqliteD1() {
   return { db, d1 };
 }
 
-async function reqJson(env, method, pathStr, { token, body, headers: extraHeaders } = {}) {
+/** v4.0.0+ clients announce themselves on every request; pass clientVersion: null to simulate a stale PWA. */
+async function reqJson(env, method, pathStr, { token, body, headers: extraHeaders, clientVersion = '4.0.0' } = {}) {
   const headers = { Origin: 'https://pearl-loom.neuenfeldt.dev', ...extraHeaders };
+  if (clientVersion !== null && !('X-Client-Version' in headers)) {
+    headers['X-Client-Version'] = clientVersion;
+  }
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   const req = new Request(`https://lb.example.test${pathStr}`, {
@@ -101,10 +110,11 @@ test('Cloudflare Worker API executes end-to-end against real SQLite D1: health, 
   });
   assert.equal(health.status, 200);
   assert.equal(health.headers.get('Access-Control-Allow-Origin'), 'https://pearl-loom.neuenfeldt.dev');
-  assert.equal(health.headers.get('X-API-Version'), '1');
+  assert.equal(health.headers.get('X-API-Version'), '2');
   assert.equal(health.data.ok, true);
   assert.equal(health.data.db, 'ok');
-  assert.equal(health.data.apiVersion, 1);
+  assert.equal(health.data.apiVersion, 2);
+  assert.equal(health.data.minClientVersion, '4.0.0');
   assert.equal(health.data.boundsCount, 244);
 
   // Disallowed legacy GitHub Pages origin falls back to primary custom domain (never echoed)
@@ -390,7 +400,7 @@ test('Cloudflare Worker emits X-Server-Time and validates future-proof yearly se
   db.close();
 });
 
-test('10 AI leaderboard players seed all 220 campaign + 24 Winter Advent boards, respect bounds & rock-bottom #10, and preserve human scores on re-seed', async () => {
+test('5 renamed AI leaderboard players seed all 220 campaign + 24 Winter Advent boards with score-based star tiers, a rock-bottom #5 and board star thresholds', async () => {
   const aiSeedPath = path.join(ROOT, 'workers/leaderboard/seed-ai-players.sql');
   const aiSeedSql = fs.readFileSync(aiSeedPath, 'utf8');
   const { db, d1 } = createSqliteD1();
@@ -400,19 +410,60 @@ test('10 AI leaderboard players seed all 220 campaign + 24 Winter Advent boards,
 
   const userCnt = db.prepare(`SELECT COUNT(*) AS cnt FROM users WHERE user_id LIKE 'ai-player-%'`).get().cnt;
   const scoreCnt = db.prepare(`SELECT COUNT(*) AS cnt FROM scores WHERE user_id LIKE 'ai-player-%'`).get().cnt;
-  assert.equal(userCnt, 10);
-  assert.equal(scoreCnt, 2440);
+  assert.equal(userCnt, 5);
+  assert.equal(scoreCnt, 5 * 244);
+  // The retired v3.x roster must never linger after a re-seed
+  assert.equal(db.prepare(`SELECT COUNT(*) AS cnt FROM users WHERE user_id IN ('ai-player-06','ai-player-07','ai-player-08','ai-player-09','ai-player-10')`).get().cnt, 0);
 
-  // Verify sample Campaign & Winter Advent boards return all 10 AI players with MiloStitch at #10
+  // Every board: Linnea M. holds the only 3★ slot, Henrik_K / Yumi.S / Mateo_R are tiered 2★, Pippin is strictly #5
+  const names = db.prepare(`SELECT user_id, display_name FROM users WHERE user_id LIKE 'ai-player-%' ORDER BY user_id`).all();
+  assert.deepEqual(
+    names.map((r) => r.display_name),
+    ['Linnea M.', 'Henrik_K', 'Yumi.S', 'Mateo_R', 'Pippin'],
+  );
+  const tierRows = db
+    .prepare(
+      `SELECT s.user_id, s.stars, COUNT(*) AS cnt, MIN(s.score) AS minScore, MAX(s.score) AS maxScore
+       FROM scores s WHERE s.user_id LIKE 'ai-player-%' GROUP BY s.user_id, s.stars ORDER BY s.user_id, s.stars`,
+    )
+    .all();
+  const tiersByUser = new Map();
+  for (const r of tierRows) {
+    if (!tiersByUser.has(r.user_id)) tiersByUser.set(r.user_id, []);
+    tiersByUser.get(r.user_id).push(`${r.stars}★x${r.cnt}`);
+  }
+  assert.deepEqual(tiersByUser.get('ai-player-01'), ['3★x244'], 'Linnea M. must always be 3★');
+  for (const uid of ['ai-player-02', 'ai-player-03', 'ai-player-04']) {
+    assert.deepEqual(tiersByUser.get(uid), ['2★x244'], `${uid} must always be 2★`);
+  }
+  const pippinTiers = tiersByUser.get('ai-player-05');
+  assert.ok(pippinTiers && !pippinTiers.some((t) => t.startsWith('3★')), 'Pippin must never reach 3★');
+  const pippinOneStar = pippinTiers?.find((t) => t.startsWith('1★')) ?? '1★x0';
+  assert.ok(Number(pippinOneStar.split('x')[1]) >= 240, `Pippin should be 1★ on nearly every board (got ${pippinTiers})`);
+
+  // Sample Campaign & Winter Advent boards return all 5 AI players with Pippin at #5 + exact star thresholds
+  const bounds = db.prepare(`SELECT board_key, star2_threshold, star3_threshold FROM level_bounds`).all();
+  const boundsByKey = new Map(bounds.map((r) => [r.board_key, r]));
   for (const key of ['curated:0', 'curated:54', 'curated:219', 'event:christmas-2026:1', 'event:christmas-2026:24']) {
     const res = await reqJson(env, 'GET', `/api/boards/${encodeURIComponent(key)}`);
     assert.equal(res.status, 200);
-    assert.equal(res.data.totalPlayers, 10, `${key} should have 10 AI players`);
+    assert.equal(res.data.totalPlayers, 5, `${key} should have 5 AI players`);
     assert.equal(res.data.podium.length, 3);
-    assert.equal(res.data.topEntries.length, 10);
-    assert.equal(res.data.topEntries[9].playerName, 'MiloStitch', `${key} #10 must be MiloStitch`);
-    assert.ok(res.data.topEntries[0].score > res.data.topEntries[9].score);
+    assert.equal(res.data.topEntries.length, 5);
+    assert.equal(res.data.topEntries[0].playerName, 'Linnea M.', `${key} #1 must be Linnea M.`);
+    assert.equal(res.data.topEntries[0].stars, 3);
+    assert.equal(res.data.topEntries[4].playerName, 'Pippin', `${key} #5 must be Pippin`);
+    assert.ok(res.data.topEntries[0].score > res.data.topEntries[4].score);
+    const row = boundsByKey.get(key) ?? boundsByKey.get(key.replace(/^event:([a-z0-9_]+)-20\d{2}:/, 'event:$1:'));
+    assert.equal(res.data.star2Threshold, row.star2_threshold, `${key} star2Threshold`);
+    assert.equal(res.data.star3Threshold, row.star3_threshold, `${key} star3Threshold`);
   }
+
+  // Daily boards have no seeded bounds row -> thresholds are 0 so clients derive them from their own sim
+  const daily = await reqJson(env, 'GET', '/api/boards/daily%3A20261201');
+  assert.equal(daily.status, 200);
+  assert.equal(daily.data.star2Threshold, 0);
+  assert.equal(daily.data.star3Threshold, 0);
 
   // Register a real human user, claim #1 on curated:0 & event:christmas-2026:1, then re-run seed-ai-players.sql
   const human = await reqJson(env, 'POST', '/api/auth/anon', {
@@ -426,7 +477,7 @@ test('10 AI leaderboard players seed all 220 campaign + 24 Winter Advent boards,
   });
   assert.equal(subCampaign.status, 200);
   assert.equal(subCampaign.data.userEntry.rank, 1);
-  assert.equal(subCampaign.data.totalPlayers, 11);
+  assert.equal(subCampaign.data.totalPlayers, 6);
 
   db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(human.data.userId);
   const subAdvent = await reqJson(env, 'POST', '/api/scores', {
@@ -435,13 +486,13 @@ test('10 AI leaderboard players seed all 220 campaign + 24 Winter Advent boards,
   });
   assert.equal(subAdvent.status, 200);
   assert.equal(subAdvent.data.userEntry.rank, 1);
-  assert.equal(subAdvent.data.totalPlayers, 11);
+  assert.equal(subAdvent.data.totalPlayers, 6);
 
   // Re-applying AI seed must be 100% idempotent and NEVER disturb real human records!
   db.exec(aiSeedSql);
   const afterReseed = await reqJson(env, 'GET', '/api/boards/curated:0', { token: human.data.token });
   assert.equal(afterReseed.status, 200);
-  assert.equal(afterReseed.data.totalPlayers, 11);
+  assert.equal(afterReseed.data.totalPlayers, 6);
   assert.equal(afterReseed.data.userEntry.rank, 1);
   assert.equal(afterReseed.data.userEntry.score, 18_500);
 
@@ -525,7 +576,7 @@ test('Cloudflare Worker API persists cosmetics, enforces earned-star bounds, pre
   // Seed a classic AI player using 0003 defaults
   db.prepare(
     `INSERT INTO users (user_id, display_name, avatar_color, last_submit_ms, created_at, updated_at)
-     VALUES ('ai-player-01', 'Clara V.', '#e8245a', 0, 1000, 1000)`,
+     VALUES ('ai-player-01', 'Linnea M.', '#e8245a', 0, 1000, 1000)`,
   ).run();
   db.prepare(
     `INSERT INTO scores (board_key, user_id, score, stars, max_streak, clean_pct, updated_at)
@@ -600,7 +651,7 @@ test('Cloudflare Worker API persists cosmetics, enforces earned-star bounds, pre
   assert.equal(scoreRes.data.userEntry.avatarEmblem, 'emblem-heart');
 
   // AI player stays on classic plain pearl
-  const aiEntry = scoreRes.data.topEntries.find((e) => e.playerName === 'Clara V.');
+  const aiEntry = scoreRes.data.topEntries.find((e) => e.playerName === 'Linnea M.');
   assert.ok(aiEntry);
   assert.equal(aiEntry.avatarSkin, '');
   assert.equal(aiEntry.avatarFrame, 'frame-none');
@@ -623,3 +674,97 @@ test('Cloudflare Worker API persists cosmetics, enforces earned-star bounds, pre
 
 
 
+
+test('v4.0.0 write gate: stale or missing X-Client-Version gets 426 client_upgrade_required on every score/sync write route', async () => {
+  const { db, d1 } = createSqliteD1();
+  const env = { DB: d1, ALLOWED_ORIGINS: 'https://pearl-loom.neuenfeldt.dev' };
+
+  const auth = await reqJson(env, 'POST', '/api/auth/anon', {
+    body: { displayName: 'Stale', platform: 'ios-pwa' },
+    clientVersion: null,
+  });
+  assert.equal(auth.status, 201, 'anonymous registration stays open to old clients');
+  const token = auth.data.token;
+
+  // Missing header, pre-4.0 versions and garbage values are all rejected before any write happens
+  for (const clientVersion of [null, '3.10.0', '3.99.99', 'not-a-version']) {
+    const score = await reqJson(env, 'POST', '/api/scores', {
+      token,
+      clientVersion,
+      body: { boardKey: 'curated:0', score: 9_000, stars: 2, maxStreak: 8, cleanPct: 90, durationMs: 14_000 },
+    });
+    assert.equal(score.status, 426, `/api/scores with X-Client-Version ${clientVersion}`);
+    assert.equal(score.data.error, 'client_upgrade_required');
+    assert.equal(score.data.minVersion, '4.0.0');
+
+    const sync = await reqJson(env, 'POST', '/api/me/sync', {
+      token,
+      clientVersion,
+      body: { scores: [{ boardKey: 'curated:0', score: 9_000, stars: 2, maxStreak: 8 }] },
+    });
+    assert.equal(sync.status, 426, `/api/me/sync with X-Client-Version ${clientVersion}`);
+    assert.equal(sync.data.error, 'client_upgrade_required');
+
+    const link = await reqJson(env, 'POST', '/api/auth/link', {
+      clientVersion,
+      body: { code: 'PL-7K4M-9X', localScores: [] },
+    });
+    assert.equal(link.status, 426, `/api/auth/link with X-Client-Version ${clientVersion}`);
+    assert.equal(link.data.error, 'client_upgrade_required');
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM scores').get().cnt, 0, 'rejected writes must never persist');
+
+  // Current clients pass the gate
+  const ok = await reqJson(env, 'POST', '/api/scores', {
+    token,
+    clientVersion: '4.0.1',
+    body: { boardKey: 'curated:0', score: 9_000, stars: 2, maxStreak: 8, cleanPct: 90, durationMs: 14_000 },
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.userEntry.stars, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM scores').get().cnt, 1);
+
+  db.close();
+});
+
+test('migration 0004 wipes every pre-v4.0.0 score, token, link code and user while preserving feedback_reports', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec(MIGRATION_0001);
+  db.exec(MIGRATION_0002);
+  db.exec(MIGRATION_0003);
+  db.prepare(
+    `INSERT INTO users (user_id, display_name, avatar_color, last_submit_ms, created_at, updated_at)
+     VALUES ('legacy-human', 'Patrick', '#f5b82e', 0, 1000, 1000)`,
+  ).run();
+  db.prepare(
+    `INSERT INTO device_tokens (token_hash, user_id, platform, created_at, last_seen_at)
+     VALUES ('abc', 'legacy-human', 'ios-pwa', 1000, 1000)`,
+  ).run();
+  db.prepare(
+    `INSERT INTO link_codes (code_hash, user_id, expires_at, created_at) VALUES ('def', 'legacy-human', 9999, 1000)`,
+  ).run();
+  db.prepare(
+    `INSERT INTO scores (board_key, user_id, score, stars, max_streak, clean_pct, updated_at)
+     VALUES ('curated:0', 'legacy-human', 18500, 3, 14, 100, 1000)`,
+  ).run();
+  db.prepare(
+    `INSERT INTO feedback_reports (id, client_hash, category, message, created_at)
+     VALUES ('fb-1', 'hash', 'feedback', 'Love it', 1000)`,
+  ).run();
+
+  db.exec(MIGRATION_0004);
+
+  for (const table of ['scores', 'link_codes', 'device_tokens', 'users']) {
+    assert.equal(db.prepare(`SELECT COUNT(*) AS cnt FROM ${table}`).get().cnt, 0, `${table} must be wiped`);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM feedback_reports').get().cnt, 1, 'feedback is preserved');
+  const cols = db.prepare('PRAGMA table_info(level_bounds)').all().map((c) => c.name);
+  assert.ok(cols.includes('star2_threshold') && cols.includes('star3_threshold'), 'threshold columns added');
+  // Fresh bounds (with star thresholds) are re-seeded right after the migration by the deploy workflow
+  db.exec(SEED_BOUNDS);
+  assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM level_bounds').get().cnt, 244);
+  const curated0 = db.prepare(`SELECT star2_threshold, star3_threshold FROM level_bounds WHERE board_key = 'curated:0'`).get();
+  assert.ok(curated0.star2_threshold > 0 && curated0.star3_threshold > curated0.star2_threshold);
+  db.close();
+});

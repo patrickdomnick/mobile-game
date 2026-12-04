@@ -21,8 +21,8 @@ const (
 	SceneFlyingOffset  = SceneTrayOffset + TrayCapacity*8
 	SceneFloats        = SceneFlyingOffset + MaxFlying*8
 
-	// Telemetry / state buffer layout for JS & E2E bridge (74 floats incl. seed halves, Special Pearl & Line Clear events)
-	StateFloats          = 74
+	// Telemetry / state buffer layout for JS & E2E bridge (77 floats incl. seed halves, Special Pearl, Line Clear & Star Thresholds)
+	StateFloats          = 77
 	MaxHeartsPerLevel    = 3
 	CustomLevelHeaderLen = 14
 	CustomLevelBufFloats = CustomLevelHeaderLen + MaxHoopPearls*4
@@ -181,15 +181,20 @@ type Engine struct {
 	IntroLaunchedMask uint64
 
 	// Meaningful Balatro-style mastery & scoring state
-	Score            uint32
-	Streak           uint32
-	MaxStreak        uint32
-	DirectCount      int
-	TrayUses         int
-	UndoUsed         int
-	HintsUsed        int
-	Stars            int
-	LastPenaltyDelta uint32
+	Score               uint32
+	Streak              uint32
+	MaxStreak           uint32
+	DirectCount         int
+	TrayUses            int
+	UndoUsed            int
+	HintsUsed           int
+	Stars               int
+	InitialHeartCount   int
+	InitialRainbowCount int
+	DirectPerfectScore  uint32
+	Star2Threshold      uint32
+	Star3Threshold      uint32
+	LastPenaltyDelta    uint32
 
 	// Last scoring callout payload for JS floating popups
 	LastScoreDelta  uint32
@@ -297,8 +302,8 @@ func (e *Engine) ensureTuningDefaults() {
 		TopLight:        1.0,
 		GlowIntensity:   1.0,
 		ShakeIntensity:  1.0,
-		HeartBonusMax:   600,
-		HeartBonusMin:   150,
+		HeartBonusMax:   2000,
+		HeartBonusMin:   200,
 		HintPenalty:     HintScorePenalty,
 		UndoPenalty:     UndoScorePenalty,
 	}
@@ -330,12 +335,14 @@ func (e *Engine) SetTuning(paramID int, val float32) {
 	case TuningShakeIntensity:
 		e.Tuning.ShakeIntensity = clampF(val, 0.0, 2.5)
 	case TuningHeartBonusMax:
-		if val >= 50 && val <= 5000 {
+		if val >= 100 && val <= 5000 {
 			e.Tuning.HeartBonusMax = uint32(val)
+			e.recomputeStarThresholds()
 		}
 	case TuningHeartBonusMin:
 		if val >= 0 && val <= 2000 {
 			e.Tuning.HeartBonusMin = uint32(val)
+			e.recomputeStarThresholds()
 		}
 	case TuningHintPenalty:
 		if val >= 0 && val <= 2000 {
@@ -756,8 +763,16 @@ func (e *Engine) loadArtwork(art ArtworkDef) {
 
 	tiles, colorOrder, colorCount := generateSolvableBoard(art)
 	e.TileCount = len(tiles)
+	e.InitialHeartCount = 0
+	e.InitialRainbowCount = 0
 	for i := 0; i < e.TileCount; i++ {
 		e.Tiles[i] = tiles[i]
+		if tiles[i].IsHeart || tiles[i].Special == SpecialHeart {
+			e.InitialHeartCount++
+		}
+		if tiles[i].Special == SpecialRainbow {
+			e.InitialRainbowCount++
+		}
 		r, c := tiles[i].Row, tiles[i].Col
 		if r >= 0 && r < len(e.RowInitialCount) {
 			e.RowInitialCount[r]++
@@ -819,6 +834,7 @@ func (e *Engine) loadArtwork(art ArtworkDef) {
 	e.updateSpecialStates(true)
 	e.refillActiveColorsWithDelay(e.Tuning.LoadDelaySec)
 	e.updateSpecialStates(true)
+	e.recomputeStarThresholds()
 	e.syncBuffers()
 }
 

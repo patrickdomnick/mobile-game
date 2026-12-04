@@ -5,6 +5,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
 // Allow Node 22 native TypeScript runner to resolve Vite-style extensionless relative .ts imports
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -166,7 +168,7 @@ test('EmbroideryGalleryStore tracks sequential unlocks, onboarding, specials, an
   assert.equal(reloaded.getCustomHistory()[0].rows, 5);
 });
 
-test('EmbroideryGalleryStore v3 -> v5 legacy migration resets campaign completions while preserving archives & onboarding', () => {
+test('EmbroideryGalleryStore v3 -> v6 legacy migration wipes all progression (v4.0.0 scoring reset) while preserving onboarding & settings', () => {
   const storage = installMemoryStorage();
   storage.set(
     'pearl-loom-gallery-v2',
@@ -202,44 +204,92 @@ test('EmbroideryGalleryStore v3 -> v5 legacy migration resets campaign completio
   assert.equal(snap.catalogVersion, CURRENT_CATALOG_VERSION);
   assert.deepEqual(snap.completedCurated, {});
   assert.equal(snap.onboardingCompleted, true);
-  assert.deepEqual(snap.seenSpecials, ['heart', 'rainbow']);
-  assert.equal(snap.dailyHistory.length, 1);
+  assert.deepEqual(snap.seenSpecials, []);
+  assert.equal(snap.dailyHistory.length, 0);
+  assert.deepEqual(snap.completedDailyDates, []);
   assert.equal(snap.settings.hapticsEnabled, false);
   assert.equal(snap.settings.manualHour, 19.5);
 });
 
-test('EmbroideryGalleryStore v4 -> v5 lossless migration preserves all 1-50 stars across all 4 campaigns and unlocks Level 51', () => {
+test('EmbroideryGalleryStore v5 -> v6 (Pearl Loom v4.0.0) wipes every pre-reset score, star, archive & cosmetic but keeps name, language & settings', () => {
   const storage = installMemoryStorage();
   storage.set(
     'pearl-loom-gallery-v2',
     JSON.stringify({
-      catalogVersion: 4,
+      catalogVersion: 5,
       completedCurated: {
-        23: { bestScore: 4100, bestStars: 2, bestMaxStreak: 6, completedAt: '2026-11-29' }, // Jewel L24
-        49: { bestScore: 8900, bestStars: 3, bestMaxStreak: 12, completedAt: '2026-11-29' }, // Jewel L50
-        50: { bestScore: 3100, bestStars: 3, bestMaxStreak: 7, completedAt: '2026-11-29' }, // Neon L01 -> id 55
-        102: { bestScore: 2900, bestStars: 2, bestMaxStreak: 5, completedAt: '2026-11-29' }, // Pop L03 -> id 112
-        199: { bestScore: 9200, bestStars: 3, bestMaxStreak: 14, completedAt: '2026-11-29' }, // Prism L50 -> id 214
+        0: { bestScore: 4100, bestStars: 3, bestMaxStreak: 6, completedAt: '2026-11-29' },
+        49: { bestScore: 8900, bestStars: 3, bestMaxStreak: 12, completedAt: '2026-11-29' },
       },
+      completedEvents: { 'christmas:2026:1': { bestScore: 12000, bestStars: 3, bestMaxStreak: 9, completedAt: '2026-12-01' } },
+      completedDailyDates: ['2026-12-01'],
+      dailyStarsByDate: { 20261201: 3 },
+      dailyHistory: [
+        { dateKey: 20261201, dateLabel: '2026-12-01', theme: 1, bestScore: 4100, bestStars: 3, bestMaxStreak: 7, grid: '6×6', pearls: 28, stitches: [[0, 0, 0]] },
+      ],
+      randomHistory: [{ seed: 1, difficulty: 1, theme: 0, bestScore: 100, bestStars: 1, bestMaxStreak: 1 }],
+      mandalasCompleted: 4,
+      selectedCampaign: 2,
+      ownedCosmetics: ['emblem-heart'],
       onboardingCompleted: true,
       seenSpecials: ['heart', 'rainbow', 'hidden', 'locked'],
+      playerName: 'Patrick',
+      nameConfirmed: true,
+      settings: { hapticsEnabled: false, timeMode: 'manual', manualHour: 9, language: 'de' },
     }),
   );
 
   const migrated = new EmbroideryGalleryStore();
   const snap = migrated.getSnapshot();
-  assert.equal(snap.catalogVersion, 5);
-  assert.equal(snap.completedCurated[23]?.bestStars, 2);
-  assert.equal(snap.completedCurated[49]?.bestStars, 3);
-  assert.equal(snap.completedCurated[55]?.bestScore, 3100);
-  assert.equal(snap.completedCurated[112]?.bestStars, 2);
-  assert.equal(snap.completedCurated[214]?.bestScore, 9200);
-  assert.equal(snap.completedCurated[50], undefined, 'old Neon L01 id 50 must NOT bleed into Jewel L51!');
+  assert.equal(snap.catalogVersion, 6);
+  assert.equal(CURRENT_CATALOG_VERSION, 6);
+  assert.deepEqual(snap.completedCurated, {});
+  assert.deepEqual(snap.completedEvents, {});
+  assert.deepEqual(snap.completedDailyDates, []);
+  assert.deepEqual(snap.dailyStarsByDate, {});
+  assert.equal(snap.dailyHistory.length, 0);
+  assert.equal(snap.randomHistory.length, 0);
+  assert.equal(snap.mandalasCompleted, 0);
+  assert.equal(snap.selectedCampaign, 0);
+  assert.deepEqual(snap.ownedCosmetics, []);
+  assert.deepEqual(snap.seenSpecials, []);
+  assert.equal(migrated.getStarWallet().earned, 0);
+  // Identity & preferences survive the reset
+  assert.equal(snap.playerName, 'Patrick');
+  assert.equal(snap.nameConfirmed, true);
+  assert.equal(snap.onboardingCompleted, true);
+  assert.equal(snap.settings.language, 'de');
+  assert.equal(snap.settings.hapticsEnabled, false);
 
-  // Jewel L51 (id 50) must be immediately unlocked right after Jewel L50 (id 49) was completed!
-  const jewelIds = Array.from({ length: 55 }, (_, i) => i);
-  assert.equal(migrated.isLevelUnlocked(50, jewelIds), true);
-  assert.equal(migrated.isLevelUnlocked(51, jewelIds), false);
+  // Reset is persisted exactly once: a reload keeps new v6 progress
+  migrated.recordCompletion('curated', 0, 9000, 2, 6);
+  const reloaded = new EmbroideryGalleryStore();
+  assert.equal(reloaded.getSnapshot().completedCurated[0]?.bestScore, 9000);
+});
+
+test('v4.0.0 score-based star helpers mirror sim/gameplay.go thresholds and compute exact next-star gaps', async () => {
+  const lb = await import('../../src/leaderboard.ts');
+  // Level 1 (curated:0): DirectPerfectScore 17,300 -> 6,900 / 10,400 (matches seed-bounds.sql & the Go sim)
+  assert.deepEqual(lb.computeStarThresholdsFromDirectPerfect(17_300), { star2Threshold: 6_900, star3Threshold: 10_400 });
+  const t = { star2Threshold: 6_900, star3Threshold: 10_400 };
+  assert.equal(lb.starsForScore(6_899, t), 1);
+  assert.equal(lb.starsForScore(6_900, t), 2);
+  assert.equal(lb.starsForScore(10_400, t), 3);
+  assert.deepEqual(lb.computeNextStarGap(6_480, t), { nextStars: 2, points: 420 });
+  assert.deepEqual(lb.computeNextStarGap(9_160, t), { nextStars: 3, points: 1_240 });
+  assert.equal(lb.computeNextStarGap(12_000, t), null);
+  assert.equal(lb.computeNextStarGap(5_000, { star2Threshold: 0, star3Threshold: 0 }), null, 'unknown thresholds never show a gap');
+
+  // Every seeded curated / event bound equals the client-side derivation from public/levels.json
+  const levels = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/levels.json'), 'utf8'));
+  const seed = fs.readFileSync(path.join(ROOT, 'workers/leaderboard/seed-bounds.sql'), 'utf8');
+  const rows = new Map(
+    [...seed.matchAll(/VALUES \('([^']+)',\s*\d+,\s*\d+,\s*(\d+),\s*(\d+)\);/g)].map((m) => [m[1], [Number(m[2]), Number(m[3])]]),
+  );
+  for (const lvl of levels.levels) {
+    const got = lb.computeStarThresholdsFromLevel(lvl);
+    assert.deepEqual([got.star2Threshold, got.star3Threshold], rows.get(`curated:${lvl.id}`), `curated:${lvl.id}`);
+  }
 });
 
 test('MockLeaderboardProvider produces deterministic rankings, live user merge, neighbor rivals, and rank climb deltas', async () => {
@@ -296,6 +346,13 @@ test('MockLeaderboardProvider produces deterministic rankings, live user merge, 
   assert.ok(ranked.rivalBelow && ranked.rivalBelow.rank === 6);
   assert.ok(ranked.rankDelta !== null && ranked.rankDelta >= 15, `expected strong climb delta, got ${ranked.rankDelta}`);
   assert.ok(ranked.nextRankGap !== null && ranked.nextRankGap > 0);
+
+  // v4.0.0: every mock row's stars follow the board's score thresholds, and the snapshot exposes them
+  assert.ok(browseA.star2Threshold > 0 && browseA.star3Threshold > browseA.star2Threshold);
+  for (const e of browseA.topEntries) {
+    const expected = e.score >= browseA.star3Threshold ? 3 : e.score >= browseA.star2Threshold ? 2 : 1;
+    assert.equal(e.stars, expected, `mock row #${e.rank} (${e.score}) stars`);
+  }
 });
 
 test('EmbroideryGalleryStore persists sanitized playerName and returns previousBestScore from recordCompletion', async () => {
@@ -965,7 +1022,7 @@ test('v3.9 playerName generator, legacy migration confirmation, and EN/DE i18n p
   globalThis.localStorage.setItem(
     'pearl-loom-gallery-v2',
     JSON.stringify({
-      catalogVersion: 5,
+      catalogVersion: 6,
       completedCurated: { '0': { bestScore: 4200, bestStars: 3, bestMaxStreak: 6, completedAt: '2026-12-01' } },
       playerName: 'You',
     }),
@@ -980,7 +1037,7 @@ test('v3.9 playerName generator, legacy migration confirmation, and EN/DE i18n p
   globalThis.localStorage.setItem(
     'pearl-loom-gallery-v2',
     JSON.stringify({
-      catalogVersion: 5,
+      catalogVersion: 6,
       completedCurated: {},
       playerName: 'Patrick',
     }),
@@ -1105,3 +1162,29 @@ test('Pearl Boutique cosmetics catalog, Star Wallet math, purchases, equips, and
 
 
 
+
+test('CloudflareLeaderboardProvider purges pre-v4.0.0 v1 storage keys and announces X-Client-Version on every request', async () => {
+  const storage = installMemoryStorage();
+  for (const k of ['pearl-loom-cf-auth-v1', 'pearl-loom-lb-ranks-v1', 'pearl-loom-lb-boards-v1', 'pearl-loom-lb-outbox-v1']) {
+    storage.set(k, JSON.stringify({ stale: true }));
+  }
+  const { CloudflareLeaderboardProvider } = await import('../../src/leaderboardCloudflare.ts');
+  const seenVersions = [];
+  const provider = new CloudflareLeaderboardProvider({
+    apiBaseUrl: 'https://lb.example.test',
+    getPlayerName: () => 'Patrick',
+    fetchImpl: async (_input, init = {}) => {
+      seenVersions.push(init.headers?.['X-Client-Version']);
+      return new Response(JSON.stringify({ ok: true, serverTimeMs: Date.now() }), { status: 200 });
+    },
+  });
+  for (const k of ['pearl-loom-cf-auth-v1', 'pearl-loom-lb-ranks-v1', 'pearl-loom-lb-boards-v1', 'pearl-loom-lb-outbox-v1']) {
+    assert.equal(globalThis.localStorage.getItem(k), null, `${k} must be purged`);
+  }
+  assert.equal(provider.getConnectionState().hasDeviceToken, false, 'stale v1 tokens are never reused');
+  await provider.syncServerClock();
+  assert.equal(seenVersions.length, 1);
+  assert.match(String(seenVersions[0]), /^\d+\.\d+\.\d+/);
+  const [major] = String(seenVersions[0]).split('.').map(Number);
+  assert.ok(major >= 4, 'client must announce >= 4.0.0');
+});

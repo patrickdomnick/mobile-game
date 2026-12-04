@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Generates deterministic Cloudflare D1 SQL seed files directly from public/levels.json:
- *   1. workers/leaderboard/seed-bounds.sql — Production physics max-score ceilings for all 220 curated levels.
+ *   1. workers/leaderboard/seed-bounds.sql — Production physics max-score ceilings + v4.0.0 score-based star thresholds for all 220 curated levels.
  *   2. workers/leaderboard/seed-mock.sql   — Local/dev realistic mock players & scores for testing the real Worker locally.
  */
 import fs from 'node:fs';
@@ -64,10 +64,46 @@ export function extractLevelStats(lvl) {
 }
 
 /**
+ * Mirrors sim/engine.go default tuning (public/config.json scoring.heartBonusMax / heartBonusMin).
+ * seed-bounds.sql thresholds are only exact while the live config keeps these defaults (enforced by check-contracts).
+ */
+export const DEFAULT_HEART_BONUS_MAX = 2000;
+export const DEFAULT_HEART_BONUS_MIN = 200;
+export const STAR2_THRESHOLD_RATIO = 0.4;
+export const STAR3_THRESHOLD_RATIO = 0.6;
+
+function roundToNearest50(v) {
+  return v <= 50 ? 50 : Math.round(v / 50) * 50;
+}
+
+/** Exact mirror of sim/gameplay.go ComputeStarThresholdsFromDirectPerfect. */
+export function computeStarThresholdsFromDirectPerfect(directPerfect) {
+  const star2 = roundToNearest50(directPerfect * STAR2_THRESHOLD_RATIO);
+  const star3 = roundToNearest50(directPerfect * STAR3_THRESHOLD_RATIO);
+  return { star2, star3: star3 <= star2 ? star2 + 50 : star3 };
+}
+
+/**
+ * Exact mirror of sim/gameplay.go computeDirectPerfectScore() with default tuning: the score of a flawless
+ * all-direct run (unbroken streak, every color/layer/special bonus, each Heart collected at its expected
+ * two-thirds-of-decay reference bonus). Star thresholds are 40% / 60% of this value.
+ */
+export function computeDirectPerfectScore(lvl) {
+  const { pearls, colors, layers, hearts, rainbows } = extractLevelStats(lvl);
+  let multSum = 0;
+  for (let i = 1; i <= pearls; i++) {
+    multSum += Math.min(12, 1 + i);
+  }
+  const heartRef =
+    DEFAULT_HEART_BONUS_MIN + Math.round((DEFAULT_HEART_BONUS_MAX - DEFAULT_HEART_BONUS_MIN) * (2 / 3));
+  return 100 * multSum + colors * 500 + layers * 750 + 2250 + hearts * heartRef + rainbows * 250;
+}
+
+/**
  * Exact theoretical upper bound matching sim/gameplay.go (+20% safety margin for live config tuning):
  * - currentMultiplier() = min(12, 1 + Streak) -> first 11 pearls pay multipliers 2..12 (sum = 77), rest pay 12x
  * - Tray cascade pearls pay 125 * multiplier (25% above direct 100 * multiplier), upper-bounded safely
- * - Plus color clear (+500 each), layer clear (+750 each), no-tray (+1500), no-undo/hint (+750), hearts (+600), rainbows (+250)
+ * - Plus color clear (+500 each), layer clear (+750 each), no-tray (+1500), no-undo/hint (+750), hearts (+2,000 each), rainbows (+250)
  */
 export function computeLevelMaxScore(lvl) {
   const { pearls, colors, layers, hearts, rainbows } = extractLevelStats(lvl);
@@ -77,7 +113,7 @@ export function computeLevelMaxScore(lvl) {
   }
   // Upper bound allowing up to full 125-pt cascade scoring + direct-play bonuses so real runs never false-positive
   const maxStitchPts = 125 * multSum;
-  const rawMax = maxStitchPts + colors * 500 + layers * 750 + 2250 + hearts * 600 + rainbows * 250;
+  const rawMax = maxStitchPts + colors * 500 + layers * 750 + 2250 + hearts * DEFAULT_HEART_BONUS_MAX + rainbows * 250;
   return Math.ceil((rawMax * 1.2) / 100) * 100;
 }
 
@@ -96,8 +132,9 @@ for (const lvl of levels) {
   const boardKey = `curated:${lvl.id}`;
   const { pearls } = extractLevelStats(lvl);
   const maxScore = computeLevelMaxScore(lvl);
+  const { star2, star3 } = computeStarThresholdsFromDirectPerfect(computeDirectPerfectScore(lvl));
   boundsLines.push(
-    `INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('${boardKey}', ${pearls}, ${maxScore});`,
+    `INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score, star2_threshold, star3_threshold) VALUES ('${boardKey}', ${pearls}, ${maxScore}, ${star2}, ${star3});`,
   );
 }
 if (events.length > 0) {
@@ -109,8 +146,9 @@ if (events.length > 0) {
       const boardKey = `event:${ev.id}:${lvl.id}`;
       const { pearls } = extractLevelStats(lvl);
       const maxScore = computeLevelMaxScore(lvl);
+      const { star2, star3 } = computeStarThresholdsFromDirectPerfect(computeDirectPerfectScore(lvl));
       boundsLines.push(
-        `INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score) VALUES ('${sqlEsc(boardKey)}', ${pearls}, ${maxScore});`,
+        `INSERT OR REPLACE INTO level_bounds (board_key, pearls, max_score, star2_threshold, star3_threshold) VALUES ('${sqlEsc(boardKey)}', ${pearls}, ${maxScore}, ${star2}, ${star3});`,
       );
       eventBoundCount++;
     }
@@ -157,7 +195,8 @@ for (let ch = 0; ch < 4; ch++) {
       const raw = ceiling - q * (ceiling - floor) + (rng() - 0.5) * 320;
       const score = Math.max(1800, Math.min(maxScore - 100, Math.round(raw / 10) * 10));
       const ratio = (score - floor) / Math.max(1, ceiling - floor);
-      const stars = ratio >= 0.55 ? 3 : ratio >= 0.25 ? 2 : 1;
+      const { star2, star3 } = computeStarThresholdsFromDirectPerfect(computeDirectPerfectScore(lvl));
+      const stars = score >= star3 ? 3 : score >= star2 ? 2 : 1;
       const maxStreak = Math.max(3, Math.min(pearls, Math.round(3 + ratio * pearls * 0.75)));
       const cleanPct = Math.max(52, Math.min(100, Math.round(58 + ratio * 42)));
       const ts = now - Math.floor(rng() * 86_400_000 * 7);
@@ -187,7 +226,8 @@ for (const ev of events) {
       const raw = ceiling - q * (ceiling - floor) + (rng() - 0.5) * 320;
       const score = Math.max(1800, Math.min(maxScore - 100, Math.round(raw / 10) * 10));
       const ratio = (score - floor) / Math.max(1, ceiling - floor);
-      const stars = ratio >= 0.55 ? 3 : ratio >= 0.25 ? 2 : 1;
+      const { star2, star3 } = computeStarThresholdsFromDirectPerfect(computeDirectPerfectScore(lvl));
+    const stars = score >= star3 ? 3 : score >= star2 ? 2 : 1;
       const maxStreak = Math.max(3, Math.min(pearls, Math.round(3 + ratio * pearls * 0.75)));
       const cleanPct = Math.max(52, Math.min(100, Math.round(58 + ratio * 42)));
       const ts = now - Math.floor(rng() * 86_400_000 * 7);

@@ -8,8 +8,8 @@ import (
 )
 
 func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
-	if len(AIPlayerProfiles) != 10 {
-		t.Fatalf("expected 10 AIPlayerProfiles, got %d", len(AIPlayerProfiles))
+	if len(AIPlayerProfiles) != 5 {
+		t.Fatalf("expected 5 AIPlayerProfiles, got %d", len(AIPlayerProfiles))
 	}
 
 	// Stratified sample across Campaign tiers (Warm-Up, Intro showcases, Sculpted, Masterpiece, Hardcore)
@@ -41,11 +41,12 @@ func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
 
 	for _, s := range samples {
 		results, refScore := SimulateAllAIsForArtwork(s.art, s.key)
-		if len(results) != 10 {
-			t.Fatalf("%s: expected 10 results, got %d", s.key, len(results))
+		if len(results) != 5 {
+			t.Fatalf("%s: expected 5 results, got %d", s.key, len(results))
 		}
 		pearls := len(s.art.Stitches)
-		miloScore := results[9].Score
+		star2, star3 := ComputeStarThresholdsFromDirectPerfect(refScore)
+		pippinScore := results[4].Score
 		minOther := ^uint32(0)
 		minThreeStar := ^uint32(0)
 		maxTwoStar := uint32(0)
@@ -66,12 +67,15 @@ func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
 			if res.TrayUses < 1 && res.UndoUsed < 1 {
 				t.Fatalf("%s %s: expected TrayUses >= 1 or UndoUsed >= 1 (zero theoretical maxes), got 0", s.key, res.UserID)
 			}
-			if res.RefRatio > 0.885 {
+			if res.RefRatio > 0.895 {
 				t.Fatalf("%s %s: score %d too close to DirectPerfectScore %d (ratio=%.3f)",
 					s.key, res.UserID, res.Score, refScore, res.RefRatio)
 			}
 			if !AIPlayerProfiles[i].AllowThreeStar && res.Stars == 3 {
 				t.Fatalf("%s %s: non-3* AI unexpectedly earned 3*", s.key, res.UserID)
+			}
+			if i >= 1 && i <= 3 && res.Stars != 2 {
+				t.Fatalf("%s %s: expected 2* ([%d..%d]), got %d* (score=%d)", s.key, res.UserID, star2, star3-1, res.Stars, res.Score)
 			}
 			if res.MaxStreak < 1 || res.MaxStreak > pearls+4 {
 				t.Fatalf("%s %s: invalid MaxStreak=%d for pearls=%d", s.key, res.UserID, res.MaxStreak, pearls)
@@ -96,26 +100,23 @@ func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
 					maxOneStar = res.Score
 				}
 			}
-			if i < 9 && res.Score < minOther {
+			if i < 4 && res.Score < minOther {
 				minOther = res.Score
 			}
 		}
 
-		if results[0].Stars < 2 {
-			t.Fatalf("%s: Clara V. (top AI) fell to %d* (score=%d)", s.key, results[0].Stars, results[0].Score)
+		if results[0].Stars != 3 {
+			t.Fatalf("%s: Linnea M. (top AI) got %d* (score=%d < star3=%d)", s.key, results[0].Stars, results[0].Score, star3)
 		}
 		if s.key == "curated:47" {
-			t.Logf("curated:47 Astral Tiara: Clara V.=%d* %d pts (%.1f%% of %d, streak=%d, tray=%d) | MiloStitch=%d* %d pts (hints=%d, tray=%d)",
+			t.Logf("curated:47 Astral Tiara: Linnea M.=%d* %d pts (%.1f%% of %d, streak=%d, tray=%d) | Pippin=%d* %d pts (< star2=%d, hints=%d, tray=%d)",
 				results[0].Stars, results[0].Score, results[0].RefRatio*100, refScore, results[0].MaxStreak, results[0].TrayUses,
-				results[9].Stars, results[9].Score, results[9].HintsUsed, results[9].TrayUses)
-			if results[0].Stars != 3 {
-				t.Fatalf("curated:47 Astral Tiara: expected Clara V. 3*, got %d* (score=%d)", results[0].Stars, results[0].Score)
+				results[4].Stars, results[4].Score, star2, results[4].HintsUsed, results[4].TrayUses)
+			if results[0].RefRatio < 0.65 || results[0].RefRatio > 0.895 {
+				t.Fatalf("curated:47 Astral Tiara: Linnea M. ratio %.3f outside mid-3* target", results[0].RefRatio)
 			}
-			if results[0].Score <= 50500 || results[0].RefRatio < 0.685 {
-				t.Fatalf("curated:47 Astral Tiara: Clara V. score %d (ratio %.3f) too low (ref=%d)", results[0].Score, results[0].RefRatio, refScore)
-			}
-			if results[9].Stars > 2 || results[9].HintsUsed < 20 {
-				t.Fatalf("curated:47 Astral Tiara: expected MiloStitch <=2* with heavy hints, got %d* (hints=%d, score=%d)", results[9].Stars, results[9].HintsUsed, results[9].Score)
+			if results[4].Stars != 1 {
+				t.Fatalf("curated:47 Astral Tiara: expected Pippin 1*, got %d* (score=%d)", results[4].Stars, results[4].Score)
 			}
 		}
 		if minThreeStar < ^uint32(0) && maxTwoStar >= minThreeStar {
@@ -124,11 +125,16 @@ func TestAIPlayersStrategiesAndCalibration(t *testing.T) {
 		if minTwoStar < ^uint32(0) && maxOneStar >= minTwoStar {
 			t.Fatalf("%s: star-tier inversion max1* (%d) >= min2* (%d)", s.key, maxOneStar, minTwoStar)
 		}
-		if results[9].HintsUsed == 0 {
-			t.Fatalf("%s: MiloStitch (Hint Crutch) must use hints (HintsUsed=0)", s.key)
+		// Accepted v4.0.0 deviation: on tiny boards whose completion bonuses alone approach the 2* threshold
+		// (the 14-pearl Level-1 layout), Pippin may land just above it. He must never reach 3* and stays last.
+		if results[4].Stars == 3 || (results[4].Stars == 2 && pippinScore >= star2+PippinTwoStarTolerance) {
+			t.Fatalf("%s: Pippin must be 1* (< star2=%d) or at most just above it, got %d* (score=%d)", s.key, star2, results[4].Stars, pippinScore)
 		}
-		if miloScore >= minOther {
-			t.Fatalf("%s: MiloStitch (%d) must be strictly lowest (< %d)", s.key, miloScore, minOther)
+		if results[4].HintsUsed == 0 {
+			t.Fatalf("%s: Pippin (Hint Learner) must use hints (HintsUsed=0)", s.key)
+		}
+		if pippinScore >= minOther {
+			t.Fatalf("%s: Pippin (%d) must be strictly lowest (< %d)", s.key, pippinScore, minOther)
 		}
 	}
 

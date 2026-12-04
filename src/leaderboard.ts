@@ -38,6 +38,18 @@ export interface LeaderboardUserRun {
   previousBestScore?: number | null;
 }
 
+/** v4.0.0 score-based star thresholds: Score >= star3Threshold → 3★, >= star2Threshold → 2★, else 1★. */
+export interface StarThresholds {
+  star2Threshold: number;
+  star3Threshold: number;
+}
+
+/** Points still needed to reach the next star tier (null once 3★ is earned or thresholds are unknown). */
+export interface NextStarGap {
+  nextStars: 2 | 3;
+  points: number;
+}
+
 export interface LeaderboardBoardMeta {
   boardKey: LeaderboardBoardKey;
   title: string;
@@ -49,8 +61,13 @@ export interface LeaderboardBoardMeta {
   colorCount: number;
   maxHearts?: number;
   maxRainbows?: number;
+  /** Distinct concentric stitch layers (derived from the catalog stitches when available). */
+  layerCount?: number;
   noBlockers?: boolean;
   isHardcore?: boolean;
+  /** Exact thresholds from the played sim board (takes precedence over derived / Worker values). */
+  star2Threshold?: number;
+  star3Threshold?: number;
 }
 
 export interface LeaderboardQueryParams {
@@ -85,6 +102,9 @@ export interface LeaderboardSnapshot {
   nextRankGap: number | null;
   topTenScore: number;
   leaderScore: number;
+  /** v4.0.0 score-based star thresholds of this board (0 = unknown, e.g. an unplayed Daily). */
+  star2Threshold: number;
+  star3Threshold: number;
   source: 'mock' | 'live' | 'cache' | 'offline';
   offlineNotice?: string;
 }
@@ -280,6 +300,127 @@ export function extractInitials(name: string): string {
   return cleaned.slice(0, 2).toUpperCase();
 }
 
+// ---------------------------------------------------------------------------
+// v4.0.0 score-based stars — exact mirrors of sim/gameplay.go (default tuning). Parity is enforced by
+// sim/seed_bounds_parity_test.go and scripts/check-contracts.mjs for every shipped board.
+// ---------------------------------------------------------------------------
+export const STAR2_THRESHOLD_RATIO = 0.4;
+export const STAR3_THRESHOLD_RATIO = 0.6;
+export const DEFAULT_HEART_BONUS_MAX = 2000;
+export const DEFAULT_HEART_BONUS_MIN = 200;
+
+function roundToNearest50(v: number): number {
+  return v <= 50 ? 50 : Math.round(v / 50) * 50;
+}
+
+/** Mirror of sim/gameplay.go ComputeStarThresholdsFromDirectPerfect (40% / 60% of DirectPerfectScore). */
+export function computeStarThresholdsFromDirectPerfect(directPerfect: number): StarThresholds {
+  const star2Threshold = roundToNearest50(directPerfect * STAR2_THRESHOLD_RATIO);
+  const rounded3 = roundToNearest50(directPerfect * STAR3_THRESHOLD_RATIO);
+  return { star2Threshold, star3Threshold: rounded3 <= star2Threshold ? star2Threshold + 50 : rounded3 };
+}
+
+/**
+ * Mirror of sim/gameplay.go computeDirectPerfectScore(): the score of a flawless all-direct run (unbroken streak,
+ * every colour/layer/special bonus, each Heart Pearl at its two-thirds-of-decay reference bonus).
+ */
+export function computeDirectPerfectScoreFromStats(stats: {
+  pearls: number;
+  colorCount: number;
+  layerCount: number;
+  maxHearts: number;
+  maxRainbows: number;
+}): number {
+  const pearls = Math.max(1, Math.round(stats.pearls));
+  let multSum = 0;
+  for (let i = 1; i <= pearls; i++) multSum += Math.min(12, 1 + i);
+  const heartRef = DEFAULT_HEART_BONUS_MIN + Math.round((DEFAULT_HEART_BONUS_MAX - DEFAULT_HEART_BONUS_MIN) * (2 / 3));
+  return (
+    100 * multSum +
+    Math.max(1, stats.colorCount) * 500 +
+    Math.max(1, stats.layerCount) * 750 +
+    2250 +
+    Math.max(0, stats.maxHearts) * heartRef +
+    Math.max(0, stats.maxRainbows) * 250
+  );
+}
+
+/** Counts distinct concentric stitch layers in a catalog level (falls back to 3). */
+export function countStitchLayers(stitches?: readonly unknown[]): number {
+  const layers = new Set<number>();
+  if (Array.isArray(stitches)) {
+    for (const st of stitches) {
+      if (Array.isArray(st) && typeof st[3] === 'number') layers.add(st[3]);
+    }
+  }
+  return layers.size > 0 ? layers.size : 3;
+}
+
+/** Derives exact star thresholds from a catalog level definition (stitches give colours & layers). */
+export function computeStarThresholdsFromLevel(lvl: {
+  pearls?: number;
+  colors?: readonly unknown[];
+  maxHearts?: number;
+  maxRainbows?: number;
+  stitches?: readonly unknown[];
+}): StarThresholds {
+  const stitches = Array.isArray(lvl.stitches) ? lvl.stitches : [];
+  const colorSet = new Set<number>();
+  for (const st of stitches) {
+    if (Array.isArray(st) && typeof st[2] === 'number') colorSet.add(st[2]);
+  }
+  const directPerfect = computeDirectPerfectScoreFromStats({
+    pearls: stitches.length > 0 ? stitches.length : (lvl.pearls ?? 25),
+    colorCount: colorSet.size > 0 ? colorSet.size : (lvl.colors?.length ?? 4),
+    layerCount: countStitchLayers(stitches),
+    maxHearts: lvl.maxHearts ?? 0,
+    maxRainbows: lvl.maxRainbows ?? 0,
+  });
+  return computeStarThresholdsFromDirectPerfect(directPerfect);
+}
+
+/**
+ * Resolves the thresholds for a board: exact sim values on the meta win, then the Worker payload (D1
+ * level_bounds), then the catalog-derived mirror. Returns zeros for boards none of them can describe.
+ */
+export function resolveBoardStarThresholds(
+  meta: LeaderboardBoardMeta,
+  remote?: { star2Threshold?: number; star3Threshold?: number },
+): StarThresholds {
+  const valid = (s2: number, s3: number) =>
+    Number.isFinite(s2) && Number.isFinite(s3) && s2 > 0 && s3 > s2
+      ? { star2Threshold: Math.round(s2), star3Threshold: Math.round(s3) }
+      : null;
+  if (meta.boardKey.kind === 'daily') {
+    return valid(meta.star2Threshold ?? 0, meta.star3Threshold ?? 0) ?? { star2Threshold: 0, star3Threshold: 0 };
+  }
+  return (
+    valid(meta.star2Threshold ?? 0, meta.star3Threshold ?? 0) ??
+    valid(remote?.star2Threshold ?? 0, remote?.star3Threshold ?? 0) ??
+    computeStarThresholdsFromLevel({
+      pearls: meta.pearls,
+      colors: Array.from({ length: Math.max(1, meta.colorCount || 4) }, (_, i) => i),
+      maxHearts: meta.maxHearts,
+      maxRainbows: meta.maxRainbows,
+    })
+  );
+}
+
+/** Score-based star rating (1..3) for a finished run, or null when the thresholds are unknown. */
+export function starsForScore(score: number, t: StarThresholds): number | null {
+  if (!(t.star2Threshold > 0 && t.star3Threshold > t.star2Threshold)) return null;
+  return score >= t.star3Threshold ? 3 : score >= t.star2Threshold ? 2 : 1;
+}
+
+/** Exact points missing to the next star tier; null once 3★ is earned or the thresholds are unknown. */
+export function computeNextStarGap(score: number, t: StarThresholds): NextStarGap | null {
+  const stars = starsForScore(score, t);
+  if (stars === null || stars === 3) return null;
+  return stars === 1
+    ? { nextStars: 2, points: Math.max(1, t.star2Threshold - score) }
+    : { nextStars: 3, points: Math.max(1, t.star3Threshold - score) };
+}
+
 /**
  * Estimates realistic Pearl Loom score ceiling & floor directly from sim/gameplay.go physics:
  *   - Base stitch: 100 * min(12, 1 + streak) -> exact triangular ramp up to 12x!
@@ -294,37 +435,34 @@ function estimateScoreBand(meta: LeaderboardBoardMeta): {
   elite: number;
   ceiling: number;
   maxCleanStreak: number;
+  star2: number;
+  star3: number;
+  oneStarCeiling: number;
+  topThreeStarFloor: number;
 } {
   const pearls = Math.max(12, meta.pearls || 25);
-  const colors = Math.max(3, Math.min(6, meta.colorCount || 4));
-  const estLayers = pearls >= 54 ? 4 : pearls >= 24 ? 3 : 2;
-  const hearts = Math.max(0, meta.maxHearts ?? 0);
-  const rainbows = Math.max(0, meta.maxRainbows ?? 0);
+  const direct = computeDirectPerfectScoreFromStats({
+    pearls,
+    colorCount: meta.colorCount || 4,
+    layerCount: meta.layerCount ?? 3,
+    maxHearts: Math.max(0, meta.maxHearts ?? 0),
+    maxRainbows: Math.max(0, meta.maxRainbows ?? 0),
+  });
+  const { star2Threshold: star2, star3Threshold: star3 } = resolveBoardStarThresholds(meta);
+  const round10 = (v: number) => Math.round(v / 10) * 10;
 
-  // Exact perfect-streak stitch sum: sum_{k=1..pearls} 100 * min(12, k)
-  const perfectStitchPts =
-    pearls <= 12 ? 100 * ((pearls * (pearls + 1)) / 2) : 100 * (78 + (pearls - 12) * 12);
-
-  const colorBonus = colors * 500;
-  const layerBonus = estLayers * 750;
-  const heartMax = hearts * 450;
-  const rainbowBonus = rainbows * 250;
-  const theoreticalMax = perfectStitchPts + colorBonus + layerBonus + 2250 + heartMax + rainbowBonus;
-
-  // On no-blocker warmups, top humans hit ~92% of theoretical max (so true perfection claims #1!).
-  // On denser blocked boards, occasional tray resets keep realistic #1 around ~76%-86% of max.
-  const topScale = meta.noBlockers ? 0.93 : meta.isHardcore ? 0.74 : pearls >= 48 ? 0.78 : 0.85;
-  const ceiling = Math.round((theoreticalMax * topScale) / 10) * 10;
-  const elite = Math.round((ceiling * 0.87) / 10) * 10;
-  const median = Math.round((ceiling * 0.60) / 10) * 10;
-  const floor = Math.round((ceiling * 0.27) / 10) * 10;
-
+  // Mock field shaped like the live board (~20% 3★ · 60% 2★ · 20% 1★). The mock ceiling (88% of a flawless
+  // all-direct run) stays beatable by a strong but imperfect human run.
   return {
-    floor: Math.max(2200, floor),
-    median: Math.max(4500, median),
-    elite: Math.max(6800, elite),
-    ceiling: Math.max(8200, ceiling),
+    floor: round10(direct * 0.24),
+    median: round10(star2 + (star3 - star2) * 0.55),
+    elite: round10(star3),
+    ceiling: round10(direct * 0.88),
     maxCleanStreak: Math.min(pearls, Math.max(8, Math.round(pearls * 0.78))),
+    star2,
+    star3,
+    oneStarCeiling: round10(star2 * 0.96),
+    topThreeStarFloor: round10(direct * 0.74),
   };
 }
 
@@ -346,8 +484,10 @@ export function buildCuratedBoardMeta(
     colorCount: lvl.colors.length,
     maxHearts: lvl.maxHearts ?? 0,
     maxRainbows: lvl.maxRainbows ?? 0,
+    layerCount: countStitchLayers(lvl.stitches),
     noBlockers: Boolean(lvl.noBlockers),
     isHardcore: posInChapter >= 50,
+    ...computeStarThresholdsFromLevel(lvl),
   };
 }
 
@@ -359,6 +499,8 @@ export function buildDailyBoardMeta(
   themeName: string,
   pearls = 32,
   grid = '6×6',
+  star2Threshold = 0,
+  star3Threshold = 0,
 ): LeaderboardBoardMeta {
   return {
     boardKey: { kind: 'daily', dateKey },
@@ -373,6 +515,8 @@ export function buildDailyBoardMeta(
     maxRainbows: 1,
     noBlockers: false,
     isHardcore: false,
+    star2Threshold,
+    star3Threshold,
   };
 }
 
@@ -395,8 +539,10 @@ export function buildEventBoardMeta(
     colorCount: lvl.colors.length,
     maxHearts: lvl.maxHearts ?? 0,
     maxRainbows: lvl.maxRainbows ?? 0,
+    layerCount: countStitchLayers(lvl.stitches),
     noBlockers: Boolean(lvl.noBlockers),
     isHardcore: day >= 24,
+    ...computeStarThresholdsFromLevel(lvl),
   };
 }
 
@@ -449,24 +595,41 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
     for (let i = 0; i < basePlayers; i++) {
       // Stratified quantile + slight Gaussian jitter for an organic arcade score curve
       const q = (i + 0.35 + rng() * 0.5) / basePlayers; // 0 = top player, 1 = bottom player
-      let rawScore: number;
-      if (q < 0.08) {
-        // Elite podium & Top 8% cluster
-        const t = q / 0.08;
-        rawScore = band.ceiling - t * (band.ceiling - band.elite) + (rng() - 0.5) * 260;
-      } else if (q < 0.52) {
-        // Solid 3★ & strong 2★ middle pack
-        const t = (q - 0.08) / 0.44;
-        rawScore = band.elite - t * (band.elite - band.median) + (rng() - 0.5) * 340;
+      // Four star bands (0..6% podium, 6..20% 3★ pack, 20..80% 2★ pack, 80..100% 1★ tail): higher quantiles
+      // score lower inside their band, so each band's star tier is implied by the board's score thresholds.
+      let lo: number;
+      let hi: number;
+      let bandStart: number;
+      let bandEnd: number;
+      if (q < 0.06) {
+        bandStart = 0;
+        bandEnd = 0.06;
+        lo = band.topThreeStarFloor;
+        hi = band.ceiling;
+      } else if (q < 0.2) {
+        bandStart = 0.06;
+        bandEnd = 0.2;
+        lo = band.star3;
+        hi = band.topThreeStarFloor;
+      } else if (q < 0.8) {
+        bandStart = 0.2;
+        bandEnd = 0.8;
+        lo = band.star2;
+        hi = band.star3;
       } else {
-        // Casual 2★ & 1★ tail
-        const t = (q - 0.52) / 0.48;
-        rawScore = band.median - t * (band.median - band.floor) + (rng() - 0.5) * 420;
+        bandStart = 0.8;
+        bandEnd = 1;
+        lo = Math.max(1200, band.floor);
+        hi = band.oneStarCeiling;
       }
+      const t = (q - bandStart) / (bandEnd - bandStart);
+      let rawScore = hi - t * (hi - lo) + (rng() - 0.5) * Math.max(120, (hi - lo) * 0.08);
+      // Jitter must never push a row across its band's star threshold (keep 100 pts clear of it)
+      rawScore = Math.min(hi - 100, Math.max(lo + 100, rawScore));
 
       const score = Math.max(1200, Math.round(rawScore / 10) * 10);
       const ratio = Math.max(0, Math.min(1, (score - band.floor) / Math.max(1, band.ceiling - band.floor)));
-      const stars = ratio >= 0.56 ? 3 : ratio >= 0.28 ? 2 : 1;
+      const stars = starsForScore(score, { star2Threshold: band.star2, star3Threshold: band.star3 }) ?? 1;
       const maxStreak = Math.max(
         3,
         Math.min(meta.pearls, Math.round(3 + ratio * band.maxCleanStreak + (rng() - 0.4) * 3)),
@@ -529,6 +692,7 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
 
   getBoardSnapshot(params: LeaderboardQueryParams): LeaderboardSnapshot {
     const field = this.getOrBuildField(params.meta);
+    const thresholds = resolveBoardStarThresholds(params.meta);
     const palette = getThemePalette(params.meta.themeId);
     const avatarProfile = this.getAvatarProfile?.();
     const userAvatar = avatarProfile?.avatarColor || palette[0]?.hex || '#f5b82e';
@@ -625,6 +789,8 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
         nextRankGap,
         topTenScore: merged[9]?.score ?? field.rows[9]?.score ?? 0,
         leaderScore: merged[0]?.score ?? field.rows[0]?.score ?? 0,
+        star2Threshold: thresholds.star2Threshold,
+        star3Threshold: thresholds.star3Threshold,
         source: 'mock',
       };
     }
@@ -658,6 +824,8 @@ export class MockLeaderboardProvider implements LeaderboardProvider {
       nextRankGap: null,
       topTenScore: merged[9]?.score ?? 0,
       leaderScore: merged[0]?.score ?? 0,
+      star2Threshold: thresholds.star2Threshold,
+      star3Threshold: thresholds.star3Threshold,
       source: 'mock',
     };
   }

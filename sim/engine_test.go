@@ -179,41 +179,16 @@ func TestAll220CampaignArtworksSawtoothHardcoreAndThreeStar(t *testing.T) {
 		}
 
 		starLimit := ThreeStarTrayLimit(e.HoopCount)
-		for step := 0; step < 96 && e.Phase != PhaseComplete; step++ {
-			var aliveMask uint64
-			for i := 0; i < e.TileCount; i++ {
-				if e.Tiles[i].Alive {
-					aliveMask |= (uint64(1) << uint(i))
-				}
-			}
-			st := solverState{
-				aliveMask: aliveMask,
-				tray:      e.Tray,
-				trayLen:   e.TrayLen,
-				trayUses:  e.TrayUses,
-				remain:    e.Remain,
-				active:    e.Active,
-				queue:     e.ColorQueue,
-				queueLen:  e.QueueLen,
-				queuePos:  e.QueuePos,
-			}
-			ok, mv := solveWithTrayBudget(e.Tiles[:e.TileCount], e.GridCols, e.GridRows, st, starLimit, 20000)
-			if !ok || mv < 0 {
-				t.Fatalf("level %d (%s, %dx%d): no 3-star winning move at step %d (trayUses=%d/%d)", lvlIdx, art.Name, art.Cols, art.Rows, step, e.TrayUses, starLimit)
-			}
-			if !e.TapTile(mv) {
-				t.Fatalf("level %d (%s): TapTile(%d) failed", lvlIdx, art.Name, mv)
-			}
-		}
-
-		for i := 0; i < 260; i++ {
-			e.Step(FixedDT)
+		// Every shipped board must be 100% 3-star achievable under the score-based thresholds.
+		if mode := playForThreeStars(&e, func() { e.LoadCuratedLevel(lvlIdx) }); mode < 0 {
+			t.Fatalf("level %d (%s): expected guaranteed 3 stars (score=%d < Star3=%d, directPerfect=%d, trayUses=%d/%d), got %d",
+				lvlIdx, art.Name, e.Score, e.Star3Threshold, e.DirectPerfectScore, e.TrayUses, starLimit, e.Stars)
 		}
 		if e.Phase != PhaseComplete {
 			t.Fatalf("level %d (%s): expected PhaseComplete, got %d", lvlIdx, art.Name, e.Phase)
 		}
-		if e.Stars != 3 {
-			t.Fatalf("level %d (%s): expected guaranteed 3 stars, got %d (trayUses=%d limit=%d)", lvlIdx, art.Name, e.Stars, e.TrayUses, starLimit)
+		if e.TrayUses > starLimit {
+			t.Fatalf("level %d (%s): expected optimal trayUses <= %d, got %d", lvlIdx, art.Name, starLimit, e.TrayUses)
 		}
 	}
 	t.Logf("All %d campaign artworks across %d Campaigns (10-tier sawtooth + Tier 11 Hardcore Crucible) mathematically verified 100%% 3-STAR achievable!", len(CuratedArtworks), NumChapters)
@@ -691,10 +666,11 @@ func TestHeartPearlsEarlyBonusAndCustomJsonLevel(t *testing.T) {
 		t.Fatalf("expected early active Heart Pearl tap to succeed")
 	}
 	earlyBonus := e.LastHeartBonus
-	if e.HeartClearEvents != 1 || earlyBonus < 500 {
-		t.Fatalf("expected early Heart bonus >= 500 & HeartClearEvents==1, got bonus=%d ev=%d", earlyBonus, e.HeartClearEvents)
+	if e.HeartClearEvents != 1 || earlyBonus < 1600 {
+		t.Fatalf("expected early Heart bonus >= 1600 & HeartClearEvents==1, got bonus=%d ev=%d", earlyBonus, e.HeartClearEvents)
 	}
 
+	// Verify Heart Pearl bonus is strictly independent of streak multiplier (even at higher streak later, bonus decays cleanly!)
 	for step := 0; step < 30 && e.Phase != PhaseComplete; step++ {
 		h := e.ComputeHint()
 		if h < 0 {
@@ -707,6 +683,10 @@ func TestHeartPearlsEarlyBonusAndCustomJsonLevel(t *testing.T) {
 	}
 	if e.LastHeartBonus >= earlyBonus {
 		t.Fatalf("expected later Heart bonus (%d) < early Heart bonus (%d)", e.LastHeartBonus, earlyBonus)
+	}
+	if e.LastHeartBonus < e.Tuning.HeartBonusMin || earlyBonus > e.Tuning.HeartBonusMax {
+		t.Fatalf("Heart bonuses out of configured bounds [%d..%d]: early=%d late=%d",
+			e.Tuning.HeartBonusMin, e.Tuning.HeartBonusMax, earlyBonus, e.LastHeartBonus)
 	}
 }
 
@@ -791,39 +771,10 @@ func TestSeeded4DifficultiesAndSpecialPearlRules(t *testing.T) {
 				}
 			}
 
-			// Solve entire board within 3-star tray limit!
-			starLimit := ThreeStarTrayLimit(e.HoopCount)
-			for step := 0; step < 96 && e.Phase != PhaseComplete; step++ {
-				var aliveMask uint64
-				for i := 0; i < e.TileCount; i++ {
-					if e.Tiles[i].Alive {
-						aliveMask |= (uint64(1) << uint(i))
-					}
-				}
-				st := solverState{
-					aliveMask: aliveMask,
-					tray:      e.Tray,
-					trayLen:   e.TrayLen,
-					trayUses:  e.TrayUses,
-					remain:    e.Remain,
-					active:    e.Active,
-					queue:     e.ColorQueue,
-					queueLen:  e.QueueLen,
-					queuePos:  e.QueuePos,
-				}
-				ok, mv := solveWithTrayBudget(e.Tiles[:e.TileCount], e.GridCols, e.GridRows, st, starLimit, 20000)
-				if !ok || mv < 0 {
-					t.Fatalf("seed %d tier %d: no 3-star move at step %d", seed, sp.tier, step)
-				}
-				if !e.TapTile(mv) {
-					t.Fatalf("seed %d tier %d: TapTile(%d) failed", seed, sp.tier, mv)
-				}
-			}
-			for i := 0; i < 120; i++ {
-				e.Step(FixedDT)
-			}
-			if e.Phase != PhaseComplete || e.Stars != 3 {
-				t.Fatalf("seed %d tier %d: expected 3-star completion, got phase=%d stars=%d", seed, sp.tier, e.Phase, e.Stars)
+			// Solve entire board to a score-based 3-star rating (within the 3-star tray limit)!
+			if mode := playForThreeStars(&e, func() { e.LoadMandalaWithDifficulty(seed, sp.tier) }); mode < 0 {
+				t.Fatalf("seed %d tier %d: expected 3-star completion, got phase=%d stars=%d (score=%d < Star3=%d, directPerfect=%d)",
+					seed, sp.tier, e.Phase, e.Stars, e.Score, e.Star3Threshold, e.DirectPerfectScore)
 			}
 		}
 	}
@@ -1491,6 +1442,64 @@ func TestChristmasAdvent24LevelsProgressionAndThreeStar(t *testing.T) {
 		t.Fatalf("expected Reset() to preserve seasonal event day 6, got mode=%d idx=%d theme=%d", e.Mode, e.LevelIndex, e.ThemeIndex)
 	}
 	t.Logf("All 24 Winter Advent Christmas levels mathematically verified 100%% 3-STAR achievable!")
+}
+
+func TestScoreBasedStarThresholdsAndTelemetry(t *testing.T) {
+	var e Engine
+	e.LoadCuratedLevel(2) // Dewdrop Ring (5x5, 19 pearls)
+	if e.DirectPerfectScore == 0 || e.Star2Threshold == 0 || e.Star3Threshold == 0 {
+		t.Fatalf("expected non-zero star thresholds, got direct=%d s2=%d s3=%d",
+			e.DirectPerfectScore, e.Star2Threshold, e.Star3Threshold)
+	}
+	if !(e.Star2Threshold < e.Star3Threshold && e.Star3Threshold < e.DirectPerfectScore) {
+		t.Fatalf("expected 0 < Star2 (%d) < Star3 (%d) < DirectPerfect (%d)",
+			e.Star2Threshold, e.Star3Threshold, e.DirectPerfectScore)
+	}
+	if uint32(e.State[74]) != e.Star2Threshold || uint32(e.State[75]) != e.Star3Threshold || uint32(e.State[76]) != e.DirectPerfectScore {
+		t.Fatalf("telemetry State[74..76] mismatch: got [%v,%v,%v] want [%d,%d,%d]",
+			e.State[74], e.State[75], e.State[76], e.Star2Threshold, e.Star3Threshold, e.DirectPerfectScore)
+	}
+
+	// Simulate completing with score < Star2Threshold -> 1 star (with TrayUses/UndoUsed > 0 so completion bonuses don't apply)
+	e.TrayUses = 1
+	e.UndoUsed = 1
+	e.Score = e.Star2Threshold - 50
+	for i := 0; i < e.HoopCount; i++ {
+		e.HoopPearls[i].Claimed = true
+	}
+	e.Phase = PhasePlaying
+	e.updatePhase()
+	if e.Stars != 1 {
+		t.Fatalf("expected 1 star for score %d < Star2 (%d), got %d", e.Score, e.Star2Threshold, e.Stars)
+	}
+
+	// Simulate completing with Star2Threshold <= score < Star3Threshold -> 2 stars
+	e.LoadCuratedLevel(2)
+	e.TrayUses = 1
+	e.UndoUsed = 1
+	e.Score = e.Star2Threshold
+	for i := 0; i < e.HoopCount; i++ {
+		e.HoopPearls[i].Claimed = true
+	}
+	e.Phase = PhasePlaying
+	e.updatePhase()
+	if e.Stars != 2 {
+		t.Fatalf("expected 2 stars for score %d == Star2 (%d), got %d", e.Score, e.Star2Threshold, e.Stars)
+	}
+
+	// Simulate completing with score >= Star3Threshold -> 3 stars (even if tray/undo were used!)
+	e.LoadCuratedLevel(2)
+	e.TrayUses = 8
+	e.UndoUsed = 2
+	e.Score = e.Star3Threshold
+	for i := 0; i < e.HoopCount; i++ {
+		e.HoopPearls[i].Claimed = true
+	}
+	e.Phase = PhasePlaying
+	e.updatePhase()
+	if e.Stars != 3 {
+		t.Fatalf("expected 3 stars for score %d >= Star3 (%d), got %d", e.Score, e.Star3Threshold, e.Stars)
+	}
 }
 
 

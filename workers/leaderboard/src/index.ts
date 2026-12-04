@@ -28,7 +28,10 @@ interface ScoreRow {
   updated_at: number;
 }
 
-const API_VERSION = 1;
+const API_VERSION = 2;
+// v4.0.0 reset the global scoring model (score-based stars, decaying Heart Pearl bonus) and wiped D1.
+// Every score/sync write route rejects older clients so stale pre-reset scores can never be re-uploaded.
+const MIN_WRITE_CLIENT_VERSION = '4.0.0';
 const BOARD_KEY_RE =
   /^(?:curated:(?:[0-9]|[1-9][0-9]|1[0-9]{2}|2[0-1][0-9])|daily:20[2-9][0-9](?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])|event:[a-z0-9_]{2,16}(?:-20[2-9][0-9])?:(?:[1-9]|[1-9][0-9]))$/;
 const EVENT_YEAR_KEY_RE = /^event:([a-z0-9_]{2,16})-20[2-9][0-9]:(\d+)$/;
@@ -281,6 +284,29 @@ function json(request: Request, env: Env, data: unknown, status = 200): Response
   });
 }
 
+function parseSemver(raw: string | null): number[] | null {
+  if (!raw) return null;
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(raw.trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function clientMeetsMinWriteVersion(request: Request): boolean {
+  const got = parseSemver(request.headers.get('X-Client-Version'));
+  const min = parseSemver(MIN_WRITE_CLIENT_VERSION) ?? [0, 0, 0];
+  if (!got) return false;
+  for (let i = 0; i < 3; i++) {
+    if (got[i] !== min[i]) return got[i] > min[i];
+  }
+  return true;
+}
+
+/** Returns the 426 upgrade response for write routes when the client predates MIN_WRITE_CLIENT_VERSION. */
+function rejectOutdatedClient(request: Request, env: Env): Response | null {
+  if (clientMeetsMinWriteVersion(request)) return null;
+  logEvent('client_upgrade_required', { endpoint: new URL(request.url).pathname, clientVersion: request.headers.get('X-Client-Version') });
+  return json(request, env, { error: 'client_upgrade_required', minVersion: MIN_WRITE_CLIENT_VERSION }, 426);
+}
+
 async function authenticate(request: Request, env: Env): Promise<AuthedUser | null> {
   const header = request.headers.get('Authorization') ?? '';
   if (!header.startsWith('Bearer ')) return null;
@@ -342,7 +368,12 @@ function toEntry(row: ScoreRow, rank: number, currentUserId: string | null) {
   };
 }
 
-async function buildBoardPayload(env: Env, boardKey: string, currentUserId: string | null) {
+async function buildBoardPayload(
+  env: Env,
+  boardKey: string,
+  currentUserId: string | null,
+  prefetchedBounds?: BoardBounds,
+) {
   const countRow = await env.DB.prepare(`SELECT COUNT(*) AS total FROM scores WHERE board_key = ?1`)
     .bind(boardKey)
     .first<{ total: number }>();
@@ -440,8 +471,12 @@ async function buildBoardPayload(env: Env, boardKey: string, currentUserId: stri
   const nextRankGap =
     userEntry && rivalAbove ? Math.max(1, rivalAbove.score - userEntry.score) : null;
 
+  const bounds = prefetchedBounds ?? (await getBoardBounds(env, boardKey));
+
   return {
     boardKey,
+    star2Threshold: bounds.star2Threshold,
+    star3Threshold: bounds.star3Threshold,
     totalPlayers,
     podium: topEntries.slice(0, 3),
     topEntries,
@@ -456,8 +491,19 @@ async function buildBoardPayload(env: Env, boardKey: string, currentUserId: stri
   };
 }
 
-const DAILY_BOUNDS = { pearls: 36, maxScore: 68_000 };
-const DEFAULT_FALLBACK_BOUNDS = { pearls: 64, maxScore: 125_000 };
+// Per-board anti-cheat bounds. star thresholds are 0 for boards without a seeded level_bounds row
+// (Daily Stitch) so clients fall back to their own sim-computed thresholds.
+interface BoardBounds {
+  pearls: number;
+  maxScore: number;
+  star2Threshold: number;
+  star3Threshold: number;
+}
+
+// Daily Stitch worst case: 36 pearls, 6 colors, 4 layers, 3 Hearts (+2,000 early each), 2 Rainbows -> 125x ceiling.
+const DAILY_BOUNDS: BoardBounds = { pearls: 36, maxScore: 72_000, star2Threshold: 0, star3Threshold: 0 };
+// Hardcore 8x8 worst case (64 pearls, 6 colors, 4 layers, 3 Hearts, 2 Rainbows) with the +20% tuning margin.
+const DEFAULT_FALLBACK_BOUNDS: BoardBounds = { pearls: 64, maxScore: 130_000, star2Threshold: 0, star3Threshold: 0 };
 const MAX_SYNC_SCORES = 400;
 const D1_BATCH_CHUNK = 40;
 
@@ -478,38 +524,60 @@ interface CloudUserScoreRow {
   updatedAt: number;
 }
 
-async function getBoardBounds(env: Env, boardKey: string): Promise<{ pearls: number; maxScore: number }> {
+async function getBoardBounds(env: Env, boardKey: string): Promise<BoardBounds> {
   if (boardKey.startsWith('daily:')) {
     return DAILY_BOUNDS;
   }
-  const bound = await env.DB.prepare(`SELECT pearls, max_score FROM level_bounds WHERE board_key = ?1`)
+  const bound = await env.DB.prepare(
+    `SELECT pearls, max_score, star2_threshold, star3_threshold FROM level_bounds WHERE board_key = ?1`,
+  )
     .bind(boardKey)
-    .first<{ pearls: number; max_score: number }>();
+    .first<{ pearls: number; max_score: number; star2_threshold: number; star3_threshold: number }>();
   if (bound) {
-    return { pearls: bound.pearls, maxScore: bound.max_score };
+    return toBoardBounds(bound);
   }
   // Future-proof seasonal event fallback: event:christmas-2027:1 -> event:christmas:1
   const templateKey = resolveTemplateBoardKey(boardKey);
   if (templateKey) {
-    const tpl = await env.DB.prepare(`SELECT pearls, max_score FROM level_bounds WHERE board_key = ?1`)
+    const tpl = await env.DB.prepare(
+      `SELECT pearls, max_score, star2_threshold, star3_threshold FROM level_bounds WHERE board_key = ?1`,
+    )
       .bind(templateKey)
-      .first<{ pearls: number; max_score: number }>();
+      .first<{ pearls: number; max_score: number; star2_threshold: number; star3_threshold: number }>();
     if (tpl) {
-      return { pearls: tpl.pearls, maxScore: tpl.max_score };
+      return toBoardBounds(tpl);
     }
   }
   return DEFAULT_FALLBACK_BOUNDS;
 }
 
-async function loadAllBoundsMap(env: Env): Promise<Map<string, { pearls: number; maxScore: number }>> {
-  const res = await env.DB.prepare(`SELECT board_key, pearls, max_score FROM level_bounds`).all<{
+function toBoardBounds(row: {
+  pearls: number | bigint;
+  max_score: number | bigint;
+  star2_threshold?: number | bigint;
+  star3_threshold?: number | bigint;
+}): BoardBounds {
+  return {
+    pearls: Number(row.pearls),
+    maxScore: Number(row.max_score),
+    star2Threshold: Number(row.star2_threshold ?? 0),
+    star3Threshold: Number(row.star3_threshold ?? 0),
+  };
+}
+
+async function loadAllBoundsMap(env: Env): Promise<Map<string, BoardBounds>> {
+  const res = await env.DB.prepare(
+    `SELECT board_key, pearls, max_score, star2_threshold, star3_threshold FROM level_bounds`,
+  ).all<{
     board_key: string;
     pearls: number;
     max_score: number;
+    star2_threshold: number;
+    star3_threshold: number;
   }>();
-  const map = new Map<string, { pearls: number; maxScore: number }>();
+  const map = new Map<string, BoardBounds>();
   for (const r of res.results ?? []) {
-    map.set(r.board_key, { pearls: Number(r.pearls), maxScore: Number(r.max_score) });
+    map.set(r.board_key, toBoardBounds(r));
   }
   return map;
 }
@@ -697,6 +765,7 @@ export default {
             ok: true,
             db: 'ok',
             apiVersion: API_VERSION,
+            minClientVersion: MIN_WRITE_CLIENT_VERSION,
             boundsCount: Number(row?.cnt ?? 0),
             service: 'pearl-loom-leaderboard',
             serverTimeMs: now,
@@ -795,6 +864,8 @@ export default {
 
       // 4. Link another device using a Sync Code + full bi-directional Highest-Score-Wins merge
       if (request.method === 'POST' && path === '/api/auth/link') {
+        const outdated = rejectOutdatedClient(request, env);
+        if (outdated) return outdated;
         const body = (await request.json().catch(() => ({}))) as {
           code?: unknown;
           platform?: unknown;
@@ -930,6 +1001,8 @@ export default {
 
       // 5. Bi-Directional Cloud Sync (backfills pre-update scores + pulls levels, higher PBs & cosmetics)
       if (request.method === 'POST' && path === '/api/me/sync') {
+        const outdated = rejectOutdatedClient(request, env);
+        if (outdated) return outdated;
         const user = await authenticate(request, env);
         if (!user) return json(request, env, { error: 'unauthorized' }, 401);
 
@@ -1115,6 +1188,8 @@ export default {
 
       // 9. Submit Score (Tier 1 Pragmatic Security Guard + Monotonic PB Upsert)
       if (request.method === 'POST' && path === '/api/scores') {
+        const outdated = rejectOutdatedClient(request, env);
+        if (outdated) return outdated;
         const user = await authenticate(request, env);
         if (!user) return json(request, env, { error: 'unauthorized' }, 401);
 
@@ -1221,7 +1296,7 @@ export default {
           buildUpsertScoreStmt(env, boardKey, user.userId, score, stars, maxStreak, cleanPct, now),
         ]);
 
-        const payload = await buildBoardPayload(env, boardKey, user.userId);
+        const payload = await buildBoardPayload(env, boardKey, user.userId, bounds);
         const rankDelta =
           previousRank !== null && payload.userEntry ? Math.max(0, previousRank - payload.userEntry.rank) : null;
 

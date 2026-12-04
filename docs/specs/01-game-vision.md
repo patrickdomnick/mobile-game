@@ -435,7 +435,33 @@ Resolving [Issue #11](https://github.com/patrickdomnick/pearl-loom/issues/11) by
 
 ---
 
-## 21. Iteration Log
+## 21. Pearl Loom v4.0.0 Design Delta — Breaking Scoring, Score-Based Stars, 5 Renamed AIs & Full Progression Reset (`Status: Locked`)
+
+Coordinated breaking release resolving [Issue #14](https://github.com/patrickdomnick/pearl-loom/issues/14) (bundling [#10](https://github.com/patrickdomnick/pearl-loom/issues/10), [#12](https://github.com/patrickdomnick/pearl-loom/issues/12), and [#13](https://github.com/patrickdomnick/pearl-loom/issues/13)) in one clean global & local reset:
+
+1. **High Decaying Heart Pearl Bonus (`#12`, `sim/gameplay.go`, `public/config.json`)**:
+   - Heart Pearls award a strong early-placement bonus decaying linearly from **`+2,000`** (`HeartBonusMax`) early in the board down to **`+200`** (`HeartBonusMin`) on the final pearl, strictly independent of the streak multiplier (`×1..×12`).
+   - This creates a genuine risk/reward trap: rushing a Heart Pearl early nets up to `+2,000` points even if it costs a tray drop or breaks a combo, whereas leaving it late forfeits up to `1,800` points.
+2. **Per-Level Score-Based Star Thresholds & Missing Points (`#10`, `sim/gameplay.go`, `sim/render_sync.go`)**:
+   - `1★` / `2★` / `3★` ratings are now strictly deterministic score thresholds calibrated against each board's `DirectPerfectScore`:
+     - **`2★` Threshold (`Star2Threshold`)**: `40%` of `DirectPerfectScore` (rounded to nearest `50` pts).
+     - **`3★` Threshold (`Star3Threshold`)**: `60%` of `DirectPerfectScore` (rounded to nearest `50` pts, minimum `Star2Threshold + 50`).
+   - Exported in `State[74..76]` (`StateFloats = 77`, zero WebGPU `SceneFloats` ABI change) and stored per level in D1 `level_bounds` (`star2_threshold`, `star3_threshold`).
+   - Level Complete (`#complete-star-gap`) and the Leaderboard Sheet (`#lb-star-targets` + sticky `#lb-you-banner` pill) display exact points missing to the next star (`+N pts to ★★` / `+N pts to ★★★` and German equivalents).
+3. **5 Calibrated, Renamed AI Leaderboard Players (`#13`, `sim/ai_players.go`)**:
+   - Reduced from 10 to **5** distinct AI competitors (`ai-player-01`..`ai-player-05`, `1,220` total D1 rows across 220 Campaign + 24 Seasonal boards):
+     - **`#1` `Linnea M.`** (`#e8245a`, *Ruby Silk Weaver*): mid `3★` (`~61%–88%` of `DirectPerfectScore`, avg `~77%`, strictly `>= Star3Threshold` & `<= 89%`, never a 0-tray max; falls back to the verified escalating 3★ solver so she holds `3★` on all 244 boards).
+     - **`#2` `Henrik_K`** (`#1fd1eb`, *Steady Stitcher*), **`#3` `Yumi.S`** (`#ffd026`, *Rim Sweeper*), **`#4` `Mateo_R`** (`#2ad474`, *Heart Chaser*): cleanly tiered `2★` progression (`[Star2Threshold .. Star3Threshold - 1]`).
+     - **`#5` `Pippin`** (`#f5c233`, *Hint Learner*): Hint-reliant benchmark calibrated just short of `2★` (`1★` on 241/244 boards, strictly `#5` everywhere). **Accepted deviation:** on the 14-pearl Level-1 layout (`curated:0`, `curated:110`, Advent Day 1) the fixed completion cascade (~6,300 pts) alone nearly reaches `Star2Threshold`, so his real run lands at 7,000 vs 6,900 (`2★`); tolerated up to `+500` pts above the threshold, never `3★` (`PippinTwoStarTolerance`, enforced by `pnpm check:contracts`).
+     - **Ceilings are the hard invariant:** every AI score stays beatable by a non-perfect run (`<= 89%` of `DirectPerfectScore`, with at least one tray drop or undo). Rows are always completed, authentic `sim.Engine` playthroughs: over-strong runs are replayed with board-neutral Hint / Undo fumbles instead of being edited.
+4. **Full Global & Local Progression Reset (`v4.0.0`)**:
+   - **Cloudflare D1 (`0004_v4_scoring_reset.sql`)**: Adds `star2_threshold` / `star3_threshold` columns to `level_bounds` and nukes all pre-`v4.0.0` rows from `scores`, `link_codes`, `device_tokens`, and `users` (preserving `feedback_reports`), then seeds fresh `seed-bounds.sql` and 5-AI `seed-ai-players.sql`.
+   - **API Version Gate (`workers/leaderboard/src/index.ts`)**: Bumps `API_VERSION = 2` and enforces `X-Client-Version >= 4.0.0` on score/sync writes (`426 client_upgrade_required`) so stale `v3.x` PWAs cannot re-upload wiped scores.
+   - **Client Local Nuke (`src/gallery.ts`, `src/leaderboardCloudflare.ts`)**: Bumps `CURRENT_CATALOG_VERSION = 6`, `levels.ts` cache `v7`, `config.ts` cache `v2`, `leaderboardCloudflare.ts` keys `-v2`, and `public/sw.js` `pearl-loom-v36`, wiping local saves cleanly into the Day-1 New Player Experience.
+
+---
+
+## 22. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
@@ -466,4 +492,5 @@ Resolving [Issue #11](https://github.com/patrickdomnick/pearl-loom/issues/11) by
 | 2026-12-02 | **Pearl Loom v3.8.0 — In-Game Feedback (D1 → Daily GitHub Issues) & Seasonal `HH:MM` Countdown** | **Shipped & Verified** | Replaced technical `"Cloudflare Time"` seasonal badge copy with a friendly `Next stage in HH:MM` countdown until the next Advent door opens; added in-game **Settings → Feedback & Bug Report** (`Bug` / `Feedback` / `Idea` + optional version/viewport diagnostics) backed by `POST /api/feedback` in Cloudflare D1 (`0002_feedback.sql`) with hashed IP/user rate limiting and automated daily sync to GitHub Issues via `.github/workflows/sync-feedback-issues.yml` (`pearl-loom-v33`). |
 | 2026-12-02 | **Pearl Loom v3.9.0 — Random 2-Word Names, Post-Level-1 Confirmation, Replay Score Delta, 3-Star Gap & German (`de`) i18n** | **Shipped & Verified** | Replaced anonymous `"You"` with a generated 2-word PascalCase name (`AmberLoom`, `VelvetPearl`, etc.) and added a one-time post-Level-1 inline name card (edit / `🎲` reroll / Apply); replays now display a concise score delta pill vs previous best and only submit scores when beating your best; added a compact 3-star gap pill under `<3★` results (Option A tray/Undo/Hint reasons; per-level score thresholds tracked in Issue #10); added auto-detected German (`de`) + English (`en`) UI localization with a live `Auto · English · Deutsch` Settings override (`pearl-loom-v34`). |
 | 2026-12-02 | **Pearl Loom v3.10.0 — Pearl Boutique & Star Meta Progression (Issue #11)** | **Shipped & Verified** | Replaced world-overwritten leaderboard pearl colors with a persistent, composable 3-slot **Pearl Avatar** (Pearl Skin + SVG Decoration Frame + Optional Center Emblem) purchased in the **Pearl Boutique** (`#overlay-boutique`) using spendable stars from Campaign, Seasonal Events, and Daily Stitch (`dailyStarsByDate`), with 36 unlockables totaling `620★` + 8 free starters, Start Menu top-left Profile Pill, Level Complete `+N★` badge, full EN+DE localization, and Cloudflare D1 `0003_cosmetics.sql` CRDT cloud sync while keeping AI players on classic plain pearls (`pearl-loom-v35`). |
+| 2026-12-03 | **Pearl Loom v4.0.0 — Breaking Scoring Overhaul, Score-Based Stars, 5 Renamed AIs & Full Progression Reset (#10, #12, #13, #14)** | **Shipped & Verified** | Replaced tray-based star ratings with deterministic `40%`/`60%` `DirectPerfectScore` thresholds (`State[74..76]`); raised Heart Pearl early bonus to decaying `+2,000 → +200` independent of multiplier; replaced 10 AIs with 5 renamed calibrated players (`Linnea M.` mid `3★`, `Henrik_K`/`Yumi.S`/`Mateo_R` `2★`, `Pippin` just short of `2★` / always `1★`); added Leaderboard `#lb-star-targets` & sticky missing-points pills; executed full D1 + local Day-1 reset (`0004_v4_scoring_reset.sql`, `API_VERSION = 2`, `X-Client-Version >= 4.0.0`, `pearl-loom-v36`). |
 

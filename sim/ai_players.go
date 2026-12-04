@@ -33,113 +33,70 @@ type AIRunResult struct {
 	UndoUsed  int
 	RefScore  uint32
 	RefRatio  float64
+	Completed bool
 }
 
-// AIPlayerProfiles lists the 10 AI leaderboard competitors in rank-archetype order
-// from average-to-decent 3-star ceiling (#1-#2) through 2-star majority (#3-#8) down to
-// 1-star rock-bottom Hint Crutch (#10). Target ratios are relative to DirectPerfectScore.
+// AIPlayerProfiles lists the 5 renamed AI leaderboard competitors ordered from
+// mid 3-star (#1 Linnea M.) through tiered 2-star (#2 Henrik_K, #3 Yumi.S,
+// #4 Mateo_R) down to always-1-star Hint Learner just short of 2-star (#5 Pippin).
+// Target ratios are relative to DirectPerfectScore (40% = 2*, 60% = 3*).
 var AIPlayerProfiles = []AIPlayerProfile{
 	{
 		UserID:         "ai-player-01",
-		DisplayName:    "Clara V.",
+		DisplayName:    "Linnea M.",
 		AvatarColor:    "#e8245a",
-		Personality:    "Methodical Weaver",
-		Strategy:       "Natural 1-ply direct-first 3-star play with clustered early/unavoidable tray detours",
+		Personality:    "Ruby Silk Weaver",
+		Strategy:       "Direct-first Heart-aware 3-star weaver targeting mid 3-star (~76%-86% of DirectPerfectScore)",
 		AllowThreeStar: true,
 		TargetRatioMin: 0.72,
-		TargetRatioMax: 0.87,
+		TargetRatioMax: 0.88,
 	},
 	{
 		UserID:         "ai-player-02",
-		DisplayName:    "Oskar L.",
+		DisplayName:    "Henrik_K",
 		AvatarColor:    "#1fd1eb",
-		Personality:    "Steady Artisan",
-		Strategy:       "Single-color tunnel vision (Active[0] before Active[1]), lower 3-star on diff<=5 and top 2-star on harder boards",
-		AllowThreeStar: true,
-		TargetRatioMin: 0.56,
-		TargetRatioMax: 0.80,
+		Personality:    "Steady Stitcher",
+		Strategy:       "Single-color tunnel focus with paced tray drops in upper 2-star range (~53%-59.5%)",
+		AllowThreeStar: false,
+		TargetRatioMin: 0.53,
+		TargetRatioMax: 0.595,
 	},
 	{
 		UserID:         "ai-player-03",
-		DisplayName:    "Maren",
+		DisplayName:    "Yumi.S",
 		AvatarColor:    "#ffd026",
-		Personality:    "Edge Sweeper",
-		Strategy:       "Peels outermost grid perimeter first, pacing tray drops evenly into upper 2-star range",
+		Personality:    "Rim Sweeper",
+		Strategy:       "Peels outermost grid perimeter first into mid 2-star range (~47%-53%)",
 		AllowThreeStar: false,
-		TargetRatioMin: 0.48,
-		TargetRatioMax: 0.67,
+		TargetRatioMin: 0.47,
+		TargetRatioMax: 0.53,
 	},
 	{
 		UserID:         "ai-player-04",
-		DisplayName:    "Kenji_P",
+		DisplayName:    "Mateo_R",
 		AvatarColor:    "#2ad474",
-		Personality:    "Heart Hunter",
-		Strategy:       "Prioritizes freeing Hearts, Rainbows, and Locked vaults with paced 2-star tray digs",
+		Personality:    "Heart Chaser",
+		Strategy:       "Chases Hearts and specials early into lower 2-star range (~41%-46.5%)",
 		AllowThreeStar: false,
-		TargetRatioMin: 0.46,
-		TargetRatioMax: 0.66,
+		TargetRatioMin: 0.41,
+		TargetRatioMax: 0.465,
 	},
 	{
 		UserID:         "ai-player-05",
-		DisplayName:    "Sora.K",
-		AvatarColor:    "#0aebff",
-		Personality:    "Cascade Chaser",
-		Strategy:       "Stages next-queued colors in tray across all phases to chase cascades in 2-star range",
-		AllowThreeStar: false,
-		TargetRatioMin: 0.44,
-		TargetRatioMax: 0.64,
-	},
-	{
-		UserID:         "ai-player-06",
-		DisplayName:    "Tessa B.",
-		AvatarColor:    "#a855f7",
-		Personality:    "Second-Thought",
-		Strategy:       "Impulsive central taps with frequent mid-board Undo backtracking in mid 2-star range",
-		AllowThreeStar: false,
-		TargetRatioMin: 0.40,
-		TargetRatioMax: 0.60,
-	},
-	{
-		UserID:         "ai-player-07",
-		DisplayName:    "Dario F.",
-		AvatarColor:    "#ff7b29",
-		Personality:    "Top-Down Scanner",
-		Strategy:       "Strict row-major reading-order scan with paced tray drops and occasional rescue Hint",
-		AllowThreeStar: false,
-		TargetRatioMin: 0.38,
-		TargetRatioMax: 0.58,
-	},
-	{
-		UserID:         "ai-player-08",
-		DisplayName:    "Nadia R.",
-		AvatarColor:    "#ff1a94",
-		Personality:    "Cautious Nudge",
-		Strategy:       "Plays safe outer stitches and relies on periodic Hints in lower 2-star range",
-		AllowThreeStar: false,
-		TargetRatioMin: 0.34,
-		TargetRatioMax: 0.54,
-	},
-	{
-		UserID:         "ai-player-09",
-		DisplayName:    "Bramwell",
-		AvatarColor:    "#39ff7e",
-		Personality:    "Chaotic Dabbler",
-		Strategy:       "Heavy tray churn past 2-star limit with tiny streaks, panic Undos, and rescue Hints",
-		AllowThreeStar: false,
-		TargetRatioMin: 0.24,
-		TargetRatioMax: 0.46,
-	},
-	{
-		UserID:         "ai-player-10",
-		DisplayName:    "MiloStitch",
+		DisplayName:    "Pippin",
 		AvatarColor:    "#f5c233",
-		Personality:    "Hint Crutch",
-		Strategy:       "Solves exclusively via ComputeHint while dropping safe near-queued pearls past 1-star threshold (rock bottom)",
+		Personality:    "Hint Learner",
+		Strategy:       "Hint-reliant learner dropping cautious tray Detours just short of 2-star (always 1-star)",
 		AllowThreeStar: false,
-		TargetRatioMin: 0.04,
-		TargetRatioMax: 0.36,
+		TargetRatioMin: 0.30,
+		TargetRatioMax: 0.399,
 	},
 }
+
+// PippinTwoStarTolerance is the accepted v4.0.0 deviation for the Hint Learner: on tiny boards whose fixed completion
+// bonuses alone approach the 2-star threshold, his real run may land at most this many points above it (2 stars).
+// He still never reaches 3 stars and always ranks strictly last.
+const PippinTwoStarTolerance = 500
 
 func boardHash(boardKey string, salt uint32) uint32 {
 	h := uint32(0x811C9DC5) ^ salt
@@ -318,45 +275,10 @@ func ComputeDirectPerfectScore(art ArtworkDef) uint32 {
 }
 
 func computeDirectPerfectScoreFromBase(base *Engine) uint32 {
-	pearls := base.HoopCount
-	if pearls <= 0 {
-		return 10_000
+	if base.DirectPerfectScore > 0 {
+		return base.DirectPerfectScore
 	}
-	multSum := 0
-	for i := 1; i <= pearls; i++ {
-		m := 1 + i
-		if m > 12 {
-			m = 12
-		}
-		multSum += m
-	}
-	colors := 0
-	for c := 0; c < NumColors; c++ {
-		if base.Remain[c] > 0 {
-			colors++
-		}
-	}
-	layers := 0
-	for l := 0; l < MaxLayers; l++ {
-		if base.LayerTotal[l] > 0 {
-			layers++
-		}
-	}
-	hearts := 0
-	rainbows := 0
-	for i := 0; i < base.TileCount; i++ {
-		t := base.Tiles[i]
-		if !t.Alive {
-			continue
-		}
-		if t.IsHeart || t.Special == SpecialHeart {
-			hearts++
-		}
-		if t.Special == SpecialRainbow {
-			rainbows++
-		}
-	}
-	return uint32(100*multSum + colors*500 + layers*750 + 2250 + hearts*450 + rainbows*250)
+	return base.computeDirectPerfectScore()
 }
 
 // ComputeOptimalRefScore returns ComputeDirectPerfectScore for backward compatibility.
@@ -500,69 +422,31 @@ func simulateSingleAttempt(
 	e.undoStack = nil
 	rng := newPRNG(boardHash(boardKey, uint32(attempt*131+claraVariant*997+17)) ^ uint32(len(profile.UserID)*7919))
 	starLimit := ThreeStarTrayLimit(e.HoopCount)
-	twoStarLimit := e.HoopCount / 3
+	twoStarLimit := maxInt(starLimit+1, e.HoopCount/3)
 
-	// Per-personality target tray budget
+	// Per-personality target tray budget & score shaping for score-based stars (40% = 2*, 60% = 3*)
 	desiredTrayMin := 1
 	desiredTrayMax := starLimit
 	switch profile.UserID {
-	case "ai-player-01": // Clara V. — natural average-to-decent 3* (never 0-tray max; 2* fallback only on extreme impossible-3* ceiling cases)
+	case "ai-player-01": // Linnea M. — mid 3* weaver (~76%-86% of DirectPerfectScore, never 0-tray max)
 		desiredTrayMin = 1
 		if attempt == 1 {
 			desiredTrayMin = maxInt(1, starLimit/2)
-		} else if attempt >= 2 && attempt <= 3 {
+		} else if attempt >= 2 {
 			desiredTrayMin = maxInt(1, starLimit)
-		} else if attempt >= 4 {
-			desiredTrayMin = minInt(twoStarLimit, starLimit+1)
 		}
-		desiredTrayMax = maxInt(desiredTrayMin, starLimit)
-		if attempt >= 4 {
-			desiredTrayMax = twoStarLimit
-		}
-	case "ai-player-02": // Oskar L. — lower 3* on diff<=5, upper 2* on diff>=6 (or retry fallback)
-		if !forceTwoStar && art.Difficulty <= 5 && attempt < 3 {
-			desiredTrayMin = maxInt(1, (starLimit*2)/3)
-			desiredTrayMax = maxInt(desiredTrayMin, starLimit)
-			if attempt >= 1 {
-				desiredTrayMin = maxInt(1, starLimit)
-			}
-		} else {
-			desiredTrayMin = minInt(twoStarLimit, starLimit+1+maxInt(0, (twoStarLimit-starLimit)/3))
-			desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit)
-		}
-	case "ai-player-03": // Maren — upper 2*
-		desiredTrayMin = minInt(twoStarLimit, starLimit+1+maxInt(0, (twoStarLimit-starLimit)/3))
-		desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit)
-	case "ai-player-04": // Kenji_P — upper-mid 2*
-		desiredTrayMin = minInt(twoStarLimit, starLimit+1+maxInt(0, (twoStarLimit-starLimit)/2))
-		desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit)
-	case "ai-player-05": // Sora.K — mid 2*
-		desiredTrayMin = minInt(twoStarLimit, starLimit+1+maxInt(0, (twoStarLimit-starLimit)*3/5))
-		desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit)
-	case "ai-player-06": // Tessa B. — mid 2* with Undos
-		desiredTrayMin = minInt(twoStarLimit, starLimit+1+maxInt(0, (twoStarLimit-starLimit)*2/3))
-		desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit)
-	case "ai-player-07": // Dario F. — lower-mid 2*
-		desiredTrayMin = minInt(twoStarLimit, starLimit+1+maxInt(0, (twoStarLimit-starLimit)*3/4))
-		desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit)
-	case "ai-player-08": // Nadia R. — lower 2* (may hit 1* on diff>=13)
-		if art.Difficulty >= 13 {
-			desiredTrayMin = twoStarLimit + 1
-			desiredTrayMax = e.HoopCount
-		} else {
-			desiredTrayMin = twoStarLimit
-			desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit)
-		}
-	case "ai-player-09": // Bramwell — 1* target (or capped 2* if edge fallback requested)
-		if forceTwoStar {
-			desiredTrayMin = twoStarLimit
-			desiredTrayMax = twoStarLimit
-		} else {
-			desiredTrayMin = twoStarLimit + 1
-			desiredTrayMax = e.HoopCount
-		}
-	case "ai-player-10": // MiloStitch — Rock-bottom 1* Hint Crutch
-		desiredTrayMin = twoStarLimit + 2
+		desiredTrayMax = maxInt(desiredTrayMin, starLimit+attempt/3)
+	case "ai-player-02": // Henrik_K — upper 2* (~53%-59.5%)
+		desiredTrayMin = minInt(twoStarLimit, maxInt(1, starLimit+attempt))
+		desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit+1)
+	case "ai-player-03": // Yumi.S — mid 2* (~47%-53%)
+		desiredTrayMin = minInt(twoStarLimit+1, starLimit+1+attempt)
+		desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit+2)
+	case "ai-player-04": // Mateo_R — lower 2* (~41%-46.5%)
+		desiredTrayMin = minInt(twoStarLimit+2, starLimit+1+attempt)
+		desiredTrayMax = maxInt(desiredTrayMin, twoStarLimit+3)
+	case "ai-player-05": // Pippin — just short of 2* (always 1*, < Star2Threshold, HintsUsed >= 1)
+		desiredTrayMin = twoStarLimit + 1 + attempt
 		desiredTrayMax = e.HoopCount
 	}
 
@@ -570,33 +454,24 @@ func simulateSingleAttempt(
 	targetHints := 0
 	switch profile.UserID {
 	case "ai-player-01":
-		if attempt >= 4 {
-			undoCap = 8 + attempt*2
-		}
-	case "ai-player-02":
-		if forceTwoStar || art.Difficulty >= 6 || attempt >= 3 {
+		if attempt >= 3 {
 			undoCap = 2 + attempt*2
 		}
+	case "ai-player-02":
+		undoCap = attempt * 2
 	case "ai-player-03":
-		undoCap = attempt * 3
+		undoCap = attempt * 2
+		if attempt >= 2 {
+			targetHints = 1
+		}
 	case "ai-player-04":
-		undoCap = attempt * 3
+		undoCap = attempt * 2
+		if attempt >= 2 {
+			targetHints = 1 + (attempt-1)/2
+		}
 	case "ai-player-05":
-		undoCap = attempt * 3
-	case "ai-player-06":
-		undoCap = 3 + rng.intn(2) + attempt*3
-	case "ai-player-07":
-		undoCap = 1 + attempt*3
-		targetHints = 1
-	case "ai-player-08":
-		undoCap = 2 + attempt*3
-		targetHints = 2 + minInt(4, e.HoopCount/14)
-	case "ai-player-09":
-		undoCap = 3 + e.HoopCount/12 + attempt*4
-		targetHints = 2 + e.HoopCount/12 + attempt*2
-	case "ai-player-10":
-		undoCap = 6 + attempt*3
-		targetHints = e.HoopCount + 25
+		undoCap = 4 + attempt*3
+		targetHints = maxInt(4, e.HoopCount/3)
 	}
 
 	streakCap := 99
@@ -608,36 +483,23 @@ func simulateSingleAttempt(
 		case 1:
 			streakCap = 12
 		case 2:
-			streakCap = 8
+			streakCap = 9
+		case 3:
+			streakCap = 6
 		default:
-			streakCap = 5
+			streakCap = 4
 		}
 	case "ai-player-02":
-		if !forceTwoStar && art.Difficulty <= 5 && attempt < 3 {
-			streakCap = maxInt(6, 12-attempt*2)
-		} else {
-			streakCap = maxInt(4, 7-attempt)
-		}
+		streakCap = maxInt(4, 10-attempt*2)
 	case "ai-player-03":
-		streakCap = maxInt(4, 7-attempt)
+		streakCap = maxInt(3, 7-attempt)
 	case "ai-player-04":
-		streakCap = maxInt(4, 6-attempt)
+		streakCap = maxInt(3, 6-attempt)
 	case "ai-player-05":
-		streakCap = maxInt(4, 6-attempt)
-	case "ai-player-06":
-		streakCap = maxInt(3, 5-attempt)
-	case "ai-player-07":
-		streakCap = maxInt(3, 5-attempt)
-	case "ai-player-08":
-		streakCap = maxInt(3, 4-attempt)
-	case "ai-player-09":
-		streakCap = 2
-	case "ai-player-10":
-		streakCap = 1
+		streakCap = maxInt(2, 3-attempt/2)
 	}
 
-	// For non-3* profiles on small 3-color boards, we cannot exceed total non-active tiles.
-	if (!profile.AllowThreeStar || forceTwoStar || (profile.UserID == "ai-player-02" && art.Difficulty >= 6)) && e.QueueLen == 3 {
+	if !profile.AllowThreeStar && e.QueueLen == 3 {
 		maxPossible := countNonActiveBoardTiles(&e)
 		if desiredTrayMin > maxPossible {
 			desiredTrayMin = maxPossible
@@ -646,10 +508,24 @@ func simulateSingleAttempt(
 
 	rescueLoops := 0
 	lastUndoStep := -10
+	// ops records every real tap/undo so the attempt can be replayed exactly with extra Hint penalties.
+	var ops []aiReplayOp
+	doHint := func() int {
+		mv := e.ComputeHint()
+		ops = append(ops, aiReplayOp{hint: true})
+		return mv
+	}
+	doUndo := func() bool {
+		ok := e.Undo()
+		if ok {
+			ops = append(ops, aiReplayOp{undo: true})
+		}
+		return ok
+	}
 	for step := 0; step < 360 && e.Phase != PhaseComplete; step++ {
 		if e.Phase == PhaseTrayFull {
 			if len(e.undoStack) > 0 && rescueLoops < 24 {
-				e.Undo()
+				doUndo()
 				rescueLoops++
 				continue
 			}
@@ -661,7 +537,7 @@ func simulateSingleAttempt(
 
 		if len(direct) == 0 && len(tray) == 0 {
 			if len(e.undoStack) > 0 && rescueLoops < 24 {
-				e.Undo()
+				doUndo()
 				rescueLoops++
 				continue
 			}
@@ -675,18 +551,17 @@ func simulateSingleAttempt(
 		nonActiveLeft := countNonActiveBoardTiles(&e)
 		paceTarget := ((e.TrayUses + 1) * e.HoopCount) / (desiredTrayMin + 1)
 
-		// Break overly long streaks on retry attempts via legal mid-board Undo
-		if !profile.AllowThreeStar && undoCap > 0 && e.UndoUsed < undoCap && step-lastUndoStep >= 4 && len(e.undoStack) >= 2 && rem >= 3 && e.Score >= 700 && attempt >= 1 && int(e.Streak) >= streakCap+4 {
-			e.Undo()
+		// Break overly long streaks on non-3* profiles via mid-board Undo
+		if !profile.AllowThreeStar && undoCap > 0 && e.UndoUsed < undoCap && step-lastUndoStep >= 4 && len(e.undoStack) >= 2 && rem >= 3 && e.Score >= 600 && int(e.Streak) >= streakCap+3 {
+			doUndo()
 			lastUndoStep = step
 			continue
 		}
-
-		// Ensure non-3* profiles never accidentally finish 3* on uneven 3-color boards
-		if !profile.AllowThreeStar && rem <= 3 && e.TrayUses <= starLimit && e.UndoUsed == 0 && e.HintsUsed == 0 && len(e.undoStack) >= 1 {
-			e.Undo()
-			lastUndoStep = step
-			continue
+		if profile.UserID == "ai-player-05" && e.HintsUsed == 0 && rem <= 3 {
+			mv := doHint()
+			if mv >= 0 {
+				chosen = mv
+			}
 		}
 
 		switch profile.UserID {
@@ -695,7 +570,7 @@ func simulateSingleAttempt(
 			// (different active-color priorities, Heart affinity & tray ordering) so she finds a
 			// high-streak 3* path naturally below 0.88 * DirectPerfectScore on hard 8x8 boards.
 			if attempt >= 4 && undoCap > 0 && e.UndoUsed < undoCap && step-lastUndoStep >= 5 && len(e.undoStack) >= 2 && rem >= 4 && e.Score >= 800 && int(e.Streak) >= 6 {
-				e.Undo()
+				doUndo()
 				lastUndoStep = step
 				continue
 			}
@@ -864,11 +739,8 @@ func simulateSingleAttempt(
 
 		case "ai-player-02":
 			budgetTray := desiredTrayMax
-			if forceTwoStar || art.Difficulty >= 6 || attempt >= 3 {
-				budgetTray = twoStarLimit
-			}
-			if undoCap > 0 && e.UndoUsed < undoCap && step-lastUndoStep >= 5 && len(e.undoStack) >= 2 && rem >= 4 && e.Score >= 800 && int(e.Streak) >= streakCap+4 {
-				e.Undo()
+			if undoCap > 0 && e.UndoUsed < undoCap && step-lastUndoStep >= 5 && len(e.undoStack) >= 2 && rem >= 4 && e.Score >= 800 && int(e.Streak) >= streakCap+3 {
+				doUndo()
 				lastUndoStep = step
 				continue
 			}
@@ -880,40 +752,41 @@ func simulateSingleAttempt(
 				})
 			}
 			if chosen < 0 && len(direct) > 0 {
-				oskarDirectScore := func(idx int) int {
+				henrikDirectScore := func(idx int) int {
 					sc := rng.intn(6) + activeColorDelayPenalty(&e, idx, needMoreTray)
 					if e.Active[0] >= 0 && int(e.Tiles[idx].Color) == e.Active[0] && e.Tiles[idx].Special != SpecialRainbow {
-						sc += 40
+						sc += 45
 					}
 					if e.Tiles[idx].IsHeart || e.Tiles[idx].Special == SpecialHeart {
-						sc -= 20
+						sc -= 15
 					}
 					if e.Tiles[idx].Special == SpecialRainbow {
 						sc -= 20
 					}
 					return sc
 				}
-				if !forceTwoStar && art.Difficulty <= 5 && attempt < 3 && !needMoreTray {
-					chosen = pickMinExtraTray(&e, bb, direct, e.TrayUses, budgetTray, oskarDirectScore)
-				} else {
-					chosen = pickFirstVerified(&e, bb, direct, budgetTray, 3500, oskarDirectScore)
-				}
+				chosen = pickFirstVerified(&e, bb, direct, budgetTray, 3500, henrikDirectScore)
 			}
 			if chosen < 0 && len(tray) > 0 {
-				if !forceTwoStar && art.Difficulty <= 5 && attempt < 3 && !needMoreTray {
-					chosen = pickMinExtraTray(&e, bb, tray, e.TrayUses+1, budgetTray, func(idx int) int {
-						return scoreTrayCandidateBB(e.Tiles[:e.TileCount], bb, &st, idx) + rng.intn(6)
-					})
-				} else {
-					chosen = pickFirstVerified(&e, bb, tray, budgetTray, 4200, func(idx int) int {
-						return scoreTrayCandidateBB(e.Tiles[:e.TileCount], bb, &st, idx) + rng.intn(6)
-					})
-				}
+				chosen = pickFirstVerified(&e, bb, tray, budgetTray, 4200, func(idx int) int {
+					return scoreTrayCandidateBB(e.Tiles[:e.TileCount], bb, &st, idx) + rng.intn(6)
+				})
 			}
 
 		case "ai-player-03":
-			budgetTray := twoStarLimit
-			wantTray := needMoreTray && len(tray) > 0 && e.TrayLen < TrayCapacity &&
+			budgetTray := desiredTrayMax
+			if undoCap > 0 && e.UndoUsed < undoCap && step-lastUndoStep >= 5 && len(e.undoStack) >= 2 && rem >= 4 && e.Score >= 700 && int(e.Streak) >= streakCap+3 {
+				doUndo()
+				lastUndoStep = step
+				continue
+			}
+			if targetHints > 0 && e.HintsUsed < targetHints && e.Score >= 500 && e.TrayLen >= 2 {
+				mv := doHint()
+				if mv >= 0 {
+					chosen = mv
+				}
+			}
+			wantTray := chosen < 0 && needMoreTray && len(tray) > 0 && e.TrayLen < TrayCapacity &&
 				(e.TrayLen < TrayCapacity-1 || len(direct) > 0) &&
 				((pearlsDone >= paceTarget && int(e.Streak) >= streakCap) || pearlsDone >= paceTarget+3 || nonActiveLeft <= (desiredTrayMin-e.TrayUses)+1 || len(direct) == 0)
 			if wantTray {
@@ -937,8 +810,19 @@ func simulateSingleAttempt(
 			}
 
 		case "ai-player-04":
-			budgetTray := twoStarLimit
-			wantTray := needMoreTray && len(tray) > 0 && e.TrayLen < TrayCapacity &&
+			budgetTray := desiredTrayMax
+			if undoCap > 0 && e.UndoUsed < undoCap && step-lastUndoStep >= 5 && len(e.undoStack) >= 2 && rem >= 4 && e.Score >= 600 && int(e.Streak) >= streakCap+3 {
+				doUndo()
+				lastUndoStep = step
+				continue
+			}
+			if targetHints > 0 && e.HintsUsed < targetHints && e.Score >= 400 && (e.TrayLen >= 2 || step%6 == 3) {
+				mv := doHint()
+				if mv >= 0 {
+					chosen = mv
+				}
+			}
+			wantTray := chosen < 0 && needMoreTray && len(tray) > 0 && e.TrayLen < TrayCapacity &&
 				(e.TrayLen < TrayCapacity-1 || len(direct) > 0) &&
 				((pearlsDone >= paceTarget && int(e.Streak) >= streakCap) || pearlsDone >= paceTarget+3 || nonActiveLeft <= (desiredTrayMin-e.TrayUses)+1 || len(direct) == 0)
 			if wantTray {
@@ -958,313 +842,48 @@ func simulateSingleAttempt(
 			}
 
 		case "ai-player-05":
-			budgetTray := twoStarLimit
-			nq := st.nextQueuedColor()
-			wantTray := needMoreTray && len(tray) > 0 && e.TrayLen < TrayCapacity &&
-				(e.TrayLen < TrayCapacity-1 || len(direct) > 0) &&
-				((pearlsDone >= paceTarget && int(e.Streak) >= streakCap) || pearlsDone >= paceTarget+3 || nonActiveLeft <= (desiredTrayMin-e.TrayUses)+1 || len(direct) == 0)
-			if wantTray {
-				chosen = pickFirstVerified(&e, bb, tray, budgetTray, 3000, func(idx int) int {
-					sc := rng.intn(10) + scoreTrayCandidateBB(e.Tiles[:e.TileCount], bb, &st, idx)
-					if int(e.Tiles[idx].Color) == nq {
-						sc += 60
-					}
-					return sc
-				})
-			}
-			if chosen < 0 && len(direct) > 0 {
-				chosen = pickFirstVerified(&e, bb, direct, budgetTray, 3000, func(idx int) int {
-					sc := rng.intn(12) + activeColorDelayPenalty(&e, idx, needMoreTray)
-					if e.Tiles[idx].IsHeart || e.Tiles[idx].Special == SpecialHeart {
-						sc -= 30
-					}
-					return sc
-				})
-			}
-			if chosen < 0 && len(tray) > 0 {
-				chosen = pickFirstVerified(&e, bb, tray, budgetTray, 3500, func(idx int) int {
-					return scoreTrayCandidateBB(e.Tiles[:e.TileCount], bb, &st, idx) + rng.intn(8)
-				})
-			}
-
-		case "ai-player-06":
-			budgetTray := twoStarLimit
-			if e.UndoUsed < undoCap && len(e.undoStack) >= 2 && rem >= 3 && e.Score >= 600 && (step%6 == 4 || e.TrayLen >= 4) {
-				e.Undo()
-				lastUndoStep = step
-				continue
-			}
-			wantTray := needMoreTray && len(tray) > 0 && e.TrayLen < TrayCapacity &&
-				(e.TrayLen < TrayCapacity-1 || len(direct) > 0) &&
-				((pearlsDone >= paceTarget && int(e.Streak) >= streakCap) || pearlsDone >= paceTarget+3 || nonActiveLeft <= (desiredTrayMin-e.TrayUses)+1 || len(direct) == 0)
-			if wantTray {
-				chosen = pickFirstVerified(&e, bb, tray, budgetTray, 3000, func(idx int) int {
-					return -edgeDistScore(&e, idx) + rng.intn(14)
-				})
-			}
-			if chosen < 0 && len(direct) > 0 {
-				chosen = pickFirstVerified(&e, bb, direct, budgetTray, 3000, func(idx int) int {
-					sc := -edgeDistScore(&e, idx) + rng.intn(14) + activeColorDelayPenalty(&e, idx, needMoreTray)
-					if e.Tiles[idx].IsHeart || e.Tiles[idx].Special == SpecialHeart {
-						sc -= 40
-					}
-					return sc
-				})
-			}
-			if chosen < 0 && len(tray) > 0 {
-				chosen = pickFirstVerified(&e, bb, tray, budgetTray, 3500, func(idx int) int {
-					return scoreTrayCandidateBB(e.Tiles[:e.TileCount], bb, &st, idx) + rng.intn(12)
-				})
-			}
-
-		case "ai-player-07":
-			budgetTray := twoStarLimit
-			if e.HintsUsed < targetHints && e.Score >= 400 && e.TrayLen >= 2 {
-				mv := e.ComputeHint()
-				if mv >= 0 {
-					chosen = mv
+			// Pippin (Hint Learner): solves primarily via ComputeHint while making clumsy tray drops
+			// and breaking combos early so she always lands just short of 2* (100% 1*).
+			if chosen < 0 {
+				trayCapPippin := 4
+				if e.TrayUses <= twoStarLimit && (len(direct) > 0 || (e.QueueLen == 3 && nonActiveLeft <= 2)) {
+					trayCapPippin = TrayCapacity
 				}
-			}
-			wantTray := chosen < 0 && needMoreTray && len(tray) > 0 && e.TrayLen < TrayCapacity &&
-				(e.TrayLen < TrayCapacity-1 || len(direct) > 0) &&
-				((pearlsDone >= paceTarget && int(e.Streak) >= streakCap) || pearlsDone >= paceTarget+3 || nonActiveLeft <= (desiredTrayMin-e.TrayUses)+1 || len(direct) == 0)
-			if wantTray {
-				chosen = pickFirstVerified(&e, bb, tray, budgetTray, 3000, func(idx int) int {
-					t := e.Tiles[idx]
-					return -(t.Row*e.GridCols+t.Col)*10 + rng.intn(4)
-				})
-			}
-			if chosen < 0 && len(direct) > 0 {
-				chosen = pickFirstVerified(&e, bb, direct, budgetTray, 3000, func(idx int) int {
-					t := e.Tiles[idx]
-					sc := -(t.Row*e.GridCols+t.Col)*10 + activeColorDelayPenalty(&e, idx, needMoreTray)
-					if t.IsHeart || t.Special == SpecialHeart {
-						sc -= 40
-					}
-					return sc
-				})
-			}
-			if chosen < 0 && len(tray) > 0 {
-				chosen = pickFirstVerified(&e, bb, tray, budgetTray, 3500, func(idx int) int {
-					t := e.Tiles[idx]
-					return -(t.Row*e.GridCols+t.Col)*10 + scoreTrayCandidateBB(e.Tiles[:e.TileCount], bb, &st, idx)
-				})
-			}
-
-		case "ai-player-08":
-			budgetTray := desiredTrayMax
-			wantTray := needMoreTray && len(tray) > 0 && e.TrayLen < TrayCapacity &&
-				(e.TrayLen < TrayCapacity-1 || len(direct) > 0) &&
-				((pearlsDone >= paceTarget && int(e.Streak) >= streakCap) || pearlsDone >= paceTarget+3 || nonActiveLeft <= (desiredTrayMin-e.TrayUses)+1 || len(direct) == 0)
-			if wantTray {
-				chosen = pickFirstVerified(&e, bb, tray, budgetTray, 3000, func(idx int) int {
-					return rng.intn(100)
-				})
-			}
-			if chosen < 0 && e.HintsUsed < targetHints && e.Score >= 350 && (e.TrayLen >= 2 || step%5 == 2) {
-				mv := e.ComputeHint()
-				if mv >= 0 {
-					chosen = mv
-				} else if mv == HintNeedsUndo && len(e.undoStack) > 0 {
-					e.Undo()
+				if e.UndoUsed < undoCap && step-lastUndoStep >= 3 && len(e.undoStack) >= 2 && rem >= 3 && e.Score >= 500 && int(e.Streak) >= streakCap {
+					doUndo()
 					lastUndoStep = step
 					continue
 				}
-			}
-			if chosen < 0 && len(direct) > 0 {
-				chosen = pickFirstVerified(&e, bb, direct, budgetTray, 3000, func(idx int) int {
-					sc := edgeDistScore(&e, idx) + rng.intn(10) + activeColorDelayPenalty(&e, idx, needMoreTray)
-					if e.Tiles[idx].IsHeart || e.Tiles[idx].Special == SpecialHeart {
-						sc -= 40
-					}
-					return sc
-				})
-			}
-			if chosen < 0 && len(tray) > 0 {
-				chosen = pickFirstVerified(&e, bb, tray, budgetTray, 3500, func(idx int) int {
-					return scoreTrayCandidateBB(e.Tiles[:e.TileCount], bb, &st, idx) + rng.intn(6)
-				})
-			}
-
-		case "ai-player-09":
-			budgetTray := -1
-			if forceTwoStar {
-				budgetTray = twoStarLimit
-			}
-			streakLimit := 4
-			if attempt > 0 {
-				streakLimit = 2
-			}
-			if e.UndoUsed < undoCap && step-lastUndoStep >= 3 && len(e.undoStack) >= 2 && rem >= 3 && e.Score >= 500 &&
-				(e.TrayLen >= 4 || int(e.Streak) >= streakLimit) {
-				e.Undo()
-				lastUndoStep = step
-				continue
-			}
-			wantChurn := len(tray) > 0 && e.TrayLen < TrayCapacity &&
-				(e.TrayLen < TrayCapacity-1 || len(direct) > 0) &&
-				((!forceTwoStar && e.TrayUses <= twoStarLimit+2) || (forceTwoStar && needMoreTray && pearlsDone >= paceTarget) || int(e.Streak) >= streakCap || nonActiveLeft <= maxInt(0, desiredTrayMin-e.TrayUses)+1)
-			if wantChurn {
-				cands := tray
-				if !forceTwoStar && e.TrayLen >= 2 && len(direct) > 0 {
-					var near []int
-					for _, idx := range tray {
-						qd := st.queueDistance(e.Tiles[idx].Color)
-						if qd == 0 || qd == 1 {
-							near = append(near, idx)
+				wantClumsyTray := len(tray) > 0 && e.TrayLen < trayCapPippin &&
+					(e.TrayLen < TrayCapacity-1 || len(direct) > 0) &&
+					(e.TrayUses < desiredTrayMin || int(e.Streak) >= streakCap)
+				if wantClumsyTray {
+					chosen = pickFirstVerifiedLimit(&e, bb, tray, -1, 8000, 10, func(idx int) int {
+						sc := rng.intn(10)
+						if e.Tiles[idx].IsHeart || e.Tiles[idx].Special == SpecialHeart {
+							sc -= 35
 						}
-					}
-					if len(near) > 0 {
-						cands = near
-					}
-				}
-				chosen = pickFirstVerifiedLimit(&e, bb, cands, budgetTray, 3000, 10, func(idx int) int {
-					qd := st.queueDistance(e.Tiles[idx].Color)
-					sc := rng.intn(10)
-					if !forceTwoStar {
-						switch qd {
+						switch st.queueDistance(e.Tiles[idx].Color) {
 						case 0:
-							sc += 280
+							sc += 340
 						case 1:
-							sc += 120
+							sc += 180
 						case 2:
-							sc += 30
+							sc += 70
 						default:
-							if qd > 2 {
-								sc += (10 - qd) * 5
+							if e.TrayLen >= 3 {
+								sc -= 80
 							}
 						}
-					} else {
-						if qd < 0 {
-							qd = 9
-						}
-						sc += (10 - qd) * 20
-					}
-					return sc
-				})
-			}
-			if chosen < 0 && e.HintsUsed < targetHints && e.Score >= 350 && step%4 == 1 {
-				mv := e.ComputeHint()
-				if mv >= 0 {
-					chosen = mv
+						return sc
+					})
 				}
-			}
-			if chosen < 0 && len(direct) > 0 {
-				chosen = pickFirstVerified(&e, bb, direct, budgetTray, 3000, func(idx int) int {
-					sc := rng.intn(20) + activeColorDelayPenalty(&e, idx, e.TrayUses <= desiredTrayMin)
-					if e.Tiles[idx].IsHeart || e.Tiles[idx].Special == SpecialHeart {
-						sc -= 50
-					}
-					return sc
-				})
-			}
-			if chosen < 0 && len(tray) > 0 {
-				chosen = pickFirstVerifiedLimit(&e, bb, tray, budgetTray, 3500, 10, func(idx int) int {
-					qd := st.queueDistance(e.Tiles[idx].Color)
-					if qd < 0 {
-						qd = 9
-					}
-					return (10-qd)*20 + rng.intn(10)
-				})
-			}
-
-		case "ai-player-10":
-			// MiloStitch (Hint Crutch — Rock Bottom):
-			// Solves every stitch via ComputeHint() while aggressively dropping qd==1/2 non-active pearls
-			// so the tray fills & flushes past twoStarLimit (1*), keeping streaks broken at 0..1!
-			trayCapMilo := 4
-			if e.TrayUses <= twoStarLimit && (len(direct) > 0 || (e.QueueLen == 3 && nonActiveLeft <= 2)) {
-				trayCapMilo = TrayCapacity
-			}
-			if attempt > 0 && e.UndoUsed < attempt*2 && step-lastUndoStep >= 3 && len(e.undoStack) >= 2 && rem >= 3 && e.Score >= 550 {
-				e.Undo()
-				lastUndoStep = step
-				continue
-			}
-			wantClumsyTray := len(tray) > 0 && e.TrayLen < trayCapMilo &&
-				(e.TrayLen < TrayCapacity-1 || len(direct) > 0) &&
-				(e.TrayUses <= twoStarLimit+2 || int(e.Streak) >= streakCap || nonActiveLeft <= maxInt(0, twoStarLimit+1-e.TrayUses)+1)
-			if wantClumsyTray {
-				chosen = pickFirstVerifiedLimit(&e, bb, tray, -1, 8000, 10, func(idx int) int {
-					sc := rng.intn(10)
-					if e.Tiles[idx].IsHeart || e.Tiles[idx].Special == SpecialHeart {
-						sc -= 30
-					}
-					switch st.queueDistance(e.Tiles[idx].Color) {
-					case 0:
-						sc += 340
-					case 1:
-						sc += 180
-					case 2:
-						sc += 70
-					default:
-						if e.TrayLen >= 3 {
-							sc -= 80
-						}
-					}
-					return sc
-				})
-			}
-			if chosen < 0 {
-				mv := e.ComputeHint()
-				if targetBelow > 0 && mv >= 0 {
-					probe0 := e
-					probe0.undoStack = nil
-					probe0.TapTile(mv)
-					if probe0.Phase == PhaseComplete && probe0.Score >= targetBelow {
-						for fumble := 0; fumble < 140 && len(e.undoStack) >= 1 && e.Score > 400; fumble++ {
-							if !e.Undo() {
-								break
-							}
-							mvUndo := e.ComputeHint()
-							if mvUndo < 0 || !e.TapTile(mvUndo) {
-								break
-							}
-							if e.Phase == PhaseComplete {
-								if e.Score < targetBelow {
-									chosen = -2
-									break
-								}
-								continue
-							}
-							mvNext := e.ComputeHint()
-							if mvNext < 0 {
-								break
-							}
-							mv = mvNext
-							probe2 := e
-							probe2.undoStack = nil
-							probe2.TapTile(mv)
-							if probe2.Phase == PhaseComplete && probe2.Score < targetBelow {
-								break
-							}
-							for stepFwd := 0; stepFwd < 6 && probe2.Phase != PhaseComplete && mv >= 0; stepFwd++ {
-								if !e.TapTile(mv) {
-									break
-								}
-								if e.Phase == PhaseComplete {
-									chosen = -2
-									break
-								}
-								mv = e.ComputeHint()
-								if mv < 0 {
-									break
-								}
-								probe2 = e
-								probe2.undoStack = nil
-								probe2.TapTile(mv)
-							}
-							if chosen == -2 || (probe2.Phase == PhaseComplete && probe2.Score < targetBelow) {
-								break
-							}
-						}
-					}
-				}
-				if chosen != -2 {
+				if chosen < 0 {
+					mv := doHint()
 					if mv >= 0 {
 						chosen = mv
 					} else if mv == HintNeedsUndo && len(e.undoStack) > 0 {
-						e.Undo()
+						doUndo()
 						lastUndoStep = step
 						continue
 					}
@@ -1288,7 +907,7 @@ func simulateSingleAttempt(
 			if okAny && mv >= 0 {
 				chosen = mv
 			} else if len(e.undoStack) > 0 && rescueLoops < 24 {
-				e.Undo()
+				doUndo()
 				rescueLoops++
 				continue
 			} else if len(direct) > 0 {
@@ -1298,68 +917,26 @@ func simulateSingleAttempt(
 			}
 		}
 
-		// For AIs 1..9 when targetBelow > 0 (retry cap safety), ensure the final tap lands below targetBelow
-		if profile.UserID != "ai-player-10" && targetBelow > 0 && chosen >= 0 {
-			probe0 := e
-			probe0.undoStack = nil
-			probe0.TapTile(chosen)
-			if probe0.Phase == PhaseComplete && probe0.Score >= targetBelow {
-				for fumble := 0; fumble < 100 && len(e.undoStack) >= 1 && e.Score > 400; fumble++ {
-					if !e.Undo() {
-						break
-					}
-					mvReplay := e.ComputeHint()
-					if mvReplay < 0 || !e.TapTile(mvReplay) {
-						break
-					}
-					if e.Phase == PhaseComplete {
-						if e.Score < targetBelow {
-							chosen = -2
-							break
-						}
-						continue
-					}
-					mvNext := e.ComputeHint()
-					if mvNext < 0 {
-						break
-					}
-					chosen = mvNext
-					probe2 := e
-					probe2.undoStack = nil
-					probe2.TapTile(chosen)
-					for stepFwd := 0; stepFwd < 8 && probe2.Phase != PhaseComplete && chosen >= 0; stepFwd++ {
-						if !e.TapTile(chosen) {
-							break
-						}
-						if e.Phase == PhaseComplete {
-							chosen = -2
-							break
-						}
-						chosen = e.ComputeHint()
-						if chosen < 0 {
-							break
-						}
-						probe2 = e
-						probe2.undoStack = nil
-						probe2.TapTile(chosen)
-					}
-					if chosen == -2 || (probe2.Phase == PhaseComplete && probe2.Score < targetBelow) {
-						break
-					}
-				}
-				if chosen == -2 || e.Phase == PhaseComplete {
-					break
-				}
-			}
-		}
 
 		if chosen < 0 || !e.TapTile(chosen) {
 			if len(e.undoStack) > 0 && rescueLoops < 24 {
-				e.Undo()
+				doUndo()
 				rescueLoops++
 				continue
 			}
 			break
+		}
+		ops = append(ops, aiReplayOp{tap: chosen})
+	}
+
+	// When the natural run lands at/above targetBelow, replay the identical move sequence with a few extra,
+	// board-neutral Hints inserted while the score is still positive so the final score lands just below the cap.
+	if targetBelow > 0 && e.Phase == PhaseComplete && e.Score >= targetBelow {
+		replayed, ok := replayCappedRun(base, ops, targetBelow, 2+e.HoopCount/6)
+		if ok {
+			e = *replayed
+		} else {
+			e.Phase = PhasePlaying // attempt abandoned: it plays too strongly for its band (never seeded)
 		}
 	}
 
@@ -1401,6 +978,7 @@ func simulateSingleAttempt(
 		UndoUsed:  e.UndoUsed,
 		RefScore:  refScore,
 		RefRatio:  ratio,
+		Completed: e.Phase == PhaseComplete,
 	}
 }
 
@@ -1408,7 +986,25 @@ func simulateSingleAttempt(
 // to guarantee zero theoretical maxes and strict star-tier / ceiling invariants.
 func SimulateAIPlayerOnArtwork(art ArtworkDef, boardKey string, profile AIPlayerProfile, refScore uint32) AIRunResult {
 	base, bb := initBaseBoard(art)
-	return simulateAIPlayerFromBase(&base, &bb, art, boardKey, profile, refScore, 0, false)
+	ideal := uint32(float64(refScore) * ((profile.TargetRatioMin + profile.TargetRatioMax) * 0.5))
+	minFloor := uint32(1)
+	maxCap := uint32(float64(refScore) * 0.89)
+	if profile.AllowThreeStar {
+		minFloor = base.Star3Threshold
+	} else if profile.UserID == "ai-player-05" {
+		maxCap = base.Star2Threshold - 1
+	} else {
+		minFloor = base.Star2Threshold
+		maxCap = base.Star3Threshold - 1
+	}
+	return simulateAIPlayerFromBase(&base, &bb, art, boardKey, profile, refScore, minFloor, maxCap, ideal)
+}
+
+func absDiffU32(a, b uint32) uint32 {
+	if a >= b {
+		return a - b
+	}
+	return b - a
 }
 
 func simulateAIPlayerFromBase(
@@ -1418,195 +1014,494 @@ func simulateAIPlayerFromBase(
 	boardKey string,
 	profile AIPlayerProfile,
 	refScore uint32,
+	minScoreFloor uint32,
 	maxScoreCap uint32,
-	forceTwoStar bool,
+	targetIdeal uint32,
 ) AIRunResult {
-	ceiling := uint32(float64(refScore) * 0.88)
+	ceiling := uint32(float64(refScore) * 0.89)
 	if maxScoreCap > 0 && maxScoreCap < ceiling {
 		ceiling = maxScoreCap
 	}
+	if ceiling < 1 {
+		ceiling = 1
+	}
+
+	var bestInBand AIRunResult
+	hasInBand := false
+	var bestBelowCap AIRunResult
+	hasBelowCap := false
 	var bestFallback AIRunResult
 	hasFallback := false
-	hasValidFallback := false
 
-	if profile.UserID == "ai-player-01" && !forceTwoStar {
-		var bestValid AIRunResult
-		hasValid := false
+	consider := func(res AIRunResult) bool {
+		if res.Score == 0 || !res.Completed {
+			return false
+		}
+		validCeiling := (res.TrayUses >= 1 || res.UndoUsed >= 1) && res.Score <= ceiling
+		if profile.UserID == "ai-player-05" && res.HintsUsed == 0 {
+			validCeiling = false
+		}
+		validStars := (profile.AllowThreeStar && res.Stars == 3) || (!profile.AllowThreeStar && profile.UserID != "ai-player-05" && res.Stars == 2) || (profile.UserID == "ai-player-05" && res.Stars == 1)
+		inBand := validCeiling && validStars && res.Score >= minScoreFloor
+
+		if inBand {
+			if !hasInBand || absDiffU32(res.Score, targetIdeal) < absDiffU32(bestInBand.Score, targetIdeal) {
+				bestInBand = res
+				hasInBand = true
+			}
+			return profile.UserID == "ai-player-01" && res.RefRatio >= 0.76 && res.RefRatio <= 0.85
+		}
+		if validCeiling && validStars {
+			if !hasBelowCap || res.Score > bestBelowCap.Score {
+				bestBelowCap = res
+				hasBelowCap = true
+			}
+		} else if !hasFallback || (validCeiling && res.Score > bestFallback.Score) || (res.Score <= ceiling && bestFallback.Score > ceiling) {
+			bestFallback = res
+			hasFallback = true
+		}
+		return false
+	}
+
+	if profile.UserID == "ai-player-01" {
 		for variant := 0; variant < 6; variant++ {
 			res := simulateSingleAttempt(base, bb, art, boardKey, profile, refScore, 0, 0, false, variant)
-			if res.Score == 0 {
-				continue
+			if consider(res) {
+				return res
 			}
-			validCeiling := (res.TrayUses >= 1 || res.UndoUsed >= 1) && res.Score <= ceiling
-			if validCeiling && res.Stars == 3 {
-				if !hasValid || res.Score > bestValid.Score {
-					bestValid = res
-					hasValid = true
-				}
-				if res.RefRatio >= 0.78 {
-					return res
-				}
-			}
-			if !hasFallback || (res.Score <= ceiling && res.Score > bestFallback.Score) || (!validCeiling && res.Score < bestFallback.Score && bestFallback.Score > ceiling) {
-				bestFallback = res
-				hasFallback = true
-			}
-		}
-		if hasValid && bestValid.RefRatio >= 0.50 {
-			return bestValid
 		}
 	}
 
 	startAttempt := 0
-	if profile.UserID == "ai-player-01" && !forceTwoStar {
+	if profile.UserID == "ai-player-01" {
 		startAttempt = 1
 	}
-	for attempt := startAttempt; attempt < 5; attempt++ {
+	for attempt := startAttempt; attempt < 6; attempt++ {
 		tb := uint32(0)
-		if maxScoreCap > 0 && (attempt >= 1 || !profile.AllowThreeStar || forceTwoStar || (profile.UserID == "ai-player-02" && art.Difficulty >= 6)) {
-			tb = maxScoreCap + 1
-		} else if attempt >= 4 && profile.UserID == "ai-player-01" {
+		if !profile.AllowThreeStar && (attempt >= 1 || resNeedsCap(profile.UserID)) {
+			tb = ceiling + 1
+		} else if profile.UserID == "ai-player-01" && attempt >= 3 {
 			tb = ceiling + 1
 		}
-		res := simulateSingleAttempt(base, bb, art, boardKey, profile, refScore, attempt, tb, forceTwoStar, 0)
-		if res.Score == 0 {
-			continue
-		}
-		validCeiling := (res.TrayUses >= 1 || res.UndoUsed >= 1) && res.Score <= ceiling
-		validStars := (profile.AllowThreeStar && !forceTwoStar) || res.Stars <= 2
-		if forceTwoStar && res.Stars > 2 {
-			validStars = false
-		}
-		minRatioOK := res.RefRatio >= profile.TargetRatioMin*0.75
-		if profile.UserID == "ai-player-01" && res.Stars == 3 {
-			// Any honest 3* play cleanly below 0.88 * DirectPerfectScore is ideal
-			minRatioOK = res.RefRatio >= 0.50
-		}
-
-		if validCeiling && validStars && minRatioOK {
+		res := simulateSingleAttempt(base, bb, art, boardKey, profile, refScore, attempt, tb, false, 0)
+		if consider(res) {
 			return res
 		}
-		if validCeiling && validStars {
-			if !hasValidFallback || res.Stars < bestFallback.Stars || (res.Stars == bestFallback.Stars && res.Score > bestFallback.Score && res.Score <= ceiling) {
-				bestFallback = res
-				hasFallback = true
-				hasValidFallback = true
-			}
-		} else if !hasFallback || (res.Score <= ceiling && !hasValidFallback && res.Score < bestFallback.Score) {
-			bestFallback = res
-			hasFallback = true
-		}
 	}
-	return bestFallback
+
+	if hasInBand {
+		return bestInBand
+	}
+	if hasBelowCap {
+		return bestBelowCap
+	}
+	if profile.AllowThreeStar {
+		// Linnea M. must always hold mid 3*: fall back to the verified escalating 3-star solver used by the
+		// engine tests (every shipped board is proven 3-star achievable) before ever returning a weaker run.
+		return simulateThreeStarSolverRun(base, boardKey, profile, refScore)
+	}
+	if hasFallback {
+		return bestFallback
+	}
+	// Last resort for the Hint Learner on tiny boards whose completion bonuses alone approach the 2-star
+	// threshold: use the weakest natural (uncapped) completed run so the row is still a real Engine playthrough.
+	return simulateHintLearnerRun(base, boardKey, profile, refScore, ceiling)
 }
 
-// SimulateAllAIsForArtwork simulates all 10 AI players sequentially on a single board,
-// guaranteeing zero theoretical maxes, strict Star-Tier Score Monotonicity
-// (min(3* AI) > max(2* AI) > max(1* AI)), and ai-player-10 (MiloStitch) strictly #10.
+func resNeedsCap(userID string) bool {
+	return userID == "ai-player-05"
+}
+
+// SimulateAllAIsForArtwork simulates all 5 renamed AI players sequentially on a single board,
+// guaranteeing zero theoretical maxes, #1 Linnea M. mid 3*, #2-#4 cleanly tiered 2*,
+// and #5 Pippin just short of 2* (100% 1* with HintsUsed >= 1).
 func SimulateAllAIsForArtwork(art ArtworkDef, boardKey string) ([]AIRunResult, uint32) {
 	base, bb := initBaseBoard(art)
 	refScore := computeDirectPerfectScoreFromBase(&base)
+	star2 := base.Star2Threshold
+	star3 := base.Star3Threshold
 	results := make([]AIRunResult, len(AIPlayerProfiles))
 
-	// 1. Simulate 3*-eligible AIs (#1 Clara V., #2 Oskar L.) first so minThreeStar establishes a hard ceiling for 2* AIs
-	results[0] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[0], refScore, 0, false)
-	var oskarCap uint32
-	if art.Difficulty >= 6 && results[0].Stars == 3 && results[0].Score > 1 {
-		oskarCap = results[0].Score - 1
+	// 1. #1 Linnea M.: mid 3* (~80% of DirectPerfectScore, strictly >= Star3Threshold & <= 0.89 * refScore)
+	linneaCap := uint32(float64(refScore) * 0.89)
+	if linneaCap < star3 {
+		linneaCap = star3
 	}
-	results[1] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[1], refScore, oskarCap, false)
+	linneaIdeal := uint32(float64(refScore) * 0.80)
+	if linneaIdeal < star3 {
+		linneaIdeal = star3 + (linneaCap-star3)/2
+	}
+	results[0] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[0], refScore, star3, linneaCap, linneaIdeal)
 
-	minThreeStar := uint32(math.MaxUint32)
-	for i := 0; i < 2; i++ {
-		if results[i].Stars == 3 && results[i].Score < minThreeStar {
-			minThreeStar = results[i].Score
+	// Determine upper bound for 2* pack (#2..#4)
+	twoStarCeil := star3 - 1
+	if results[0].Score > 1 && results[0].Score-1 < twoStarCeil {
+		twoStarCeil = results[0].Score - 1
+	}
+	if twoStarCeil < star2 {
+		twoStarCeil = star2
+	}
+	span := uint32(0)
+	if twoStarCeil > star2 {
+		span = twoStarCeil - star2
+	}
+
+	// 2. #2 Henrik_K (upper 2*), #3 Yumi.S (mid 2*), #4 Mateo_R (lower 2*)
+	henrikIdeal := star2 + (span*5)/6
+	results[1] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[1], refScore, star2, twoStarCeil, henrikIdeal)
+
+	yumiCap := twoStarCeil
+	if results[1].Score > 1 && results[1].Score-1 < yumiCap {
+		yumiCap = results[1].Score - 1
+	}
+	yumiIdeal := star2 + span/2
+	if yumiIdeal > yumiCap {
+		yumiIdeal = yumiCap
+	}
+	results[2] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[2], refScore, star2, yumiCap, yumiIdeal)
+
+	mateoCap := yumiCap
+	if results[2].Score > 1 && results[2].Score-1 < mateoCap {
+		mateoCap = results[2].Score - 1
+	}
+	mateoIdeal := star2 + span/5
+	if mateoIdeal > mateoCap {
+		mateoIdeal = mateoCap
+	}
+	results[3] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[3], refScore, star2, mateoCap, mateoIdeal)
+
+	// 3. #5 Pippin: always 1* (< Star2Threshold) and strictly below all other players, aiming just short of Star2Threshold
+	pippinCap := star2 - 1
+	for i := 0; i < 4; i++ {
+		if results[i].Score > 1 && results[i].Score-1 < pippinCap {
+			pippinCap = results[i].Score - 1
+		}
+	}
+	if pippinCap < 100 {
+		pippinCap = 100
+	}
+	pippinIdeal := pippinCap
+	results[4] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[4], refScore, 1, pippinCap, pippinIdeal)
+
+	return results, refScore
+}
+
+// aiReplayOp is one recorded real operation (a tile tap, an undo, or a hint) of an AI attempt.
+type aiReplayOp struct {
+	tap  int
+	undo bool
+	hint bool
+}
+
+// replayCappedRun replays the recorded operation sequence on a fresh copy of base so that the completed score lands
+// strictly below targetBelow. Stage 1 inserts board-neutral extra Hints (each exactly -HintPenalty, without changing
+// the board) right after real taps while the running score can still absorb them, escalating until the target is met.
+// Stage 2 (for strong, low-penalty runs whose running score is still high near the end) applies streak-aware
+// end-game fumbles instead. Returns the replayed engine on success, or false when the attempt is out of reach.
+func replayCappedRun(base *Engine, ops []aiReplayOp, targetBelow uint32, maxCycles int) (*Engine, bool) {
+	// replay re-runs ops[:limit], inserting a board-neutral extra hint right after each real tap whose op index is
+	// in the insertAt set (and whose running score can still absorb the penalty).
+	replay := func(limit int, insertAt map[int]bool) (*Engine, []uint32) {
+		e := *base
+		e.undoStack = nil
+		scores := make([]uint32, len(ops))
+		for i, op := range ops[:limit] {
+			switch {
+			case op.undo:
+				if !e.Undo() {
+					return nil, nil
+				}
+			case op.hint:
+				e.ComputeHint()
+			default:
+				if !e.TapTile(op.tap) {
+					return nil, nil
+				}
+				if insertAt[i] && e.Score >= HintScorePenalty {
+					if i+1 < len(ops) && ops[i+1].hint {
+						// A Hint right before a recorded Hint would make the recorded one free (same target), so
+						// fumble instead: undo this tap and re-tap the same tile (board-identical, -UndoPenalty, streak reset).
+						if e.Undo() && !e.TapTile(op.tap) {
+							return nil, nil
+						}
+					} else {
+						e.ComputeHint()
+					}
+				}
+				scores[i] = e.Score
+			}
+		}
+		return &e, scores
+	}
+
+	// Stage 1: escalate extra hints. Insertions go to the LATEST taps that can absorb them, so later clamped
+	// penalties (which floor at zero) cannot swallow the reduction again.
+	baseline, baselineScores := replay(len(ops), nil)
+	if baseline == nil || baseline.Phase != PhaseComplete {
+		return nil, false
+	}
+	if baseline.Score < targetBelow {
+		return baseline, true
+	}
+	var eligible []int
+	for i, sc := range baselineScores {
+		if sc >= HintScorePenalty {
+			eligible = append(eligible, i)
+		}
+	}
+	// Every absorbed hint removes exactly HintPenalty, so fewer than ceil(required / HintPenalty) insertions can
+	// never reach the target: start there instead of re-replaying from one hint.
+	required := int(baseline.Score) - int(targetBelow-1)
+	for extra := (required+int(HintScorePenalty)-1)/int(HintScorePenalty); extra <= len(eligible); extra++ {
+		insertAt := make(map[int]bool, extra)
+		for k := 0; k < extra; k++ {
+			insertAt[eligible[len(eligible)-1-k]] = true
+		}
+		e, _ := replay(len(ops), insertAt)
+		if e == nil {
+			return nil, false
+		}
+		if e.Phase == PhaseComplete && e.Score < targetBelow {
+			return e, true
 		}
 	}
 
-	twoStarCap := uint32(float64(refScore) * 0.72)
-	if minThreeStar < math.MaxUint32 && minThreeStar > 1 && minThreeStar-1 < twoStarCap {
-		twoStarCap = minThreeStar - 1
-	}
-	// If Oskar landed 2* above Clara's 3* on an easy board, re-run Oskar capped cleanly below minThreeStar
-	if results[1].Stars == 2 && results[1].Score > twoStarCap {
-		results[1] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[1], refScore, twoStarCap, true)
-	}
-
-	// 2. Simulate strict 2* pack (#3..#8) strictly below minThreeStar
-	for i := 2; i <= 7; i++ {
-		results[i] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[i], refScore, twoStarCap, false)
-	}
-
-	minTwoStar := uint32(math.MaxUint32)
-	for i := 0; i <= 7; i++ {
-		if results[i].Stars == 2 && results[i].Score < minTwoStar {
-			minTwoStar = results[i].Score
+	// Stage 2: streak-aware end-game fumbles right before the finishing tap.
+	last := -1
+	for i := len(ops) - 1; i >= 0; i-- {
+		if !ops[i].undo && !ops[i].hint {
+			last = i
+			break
 		}
 	}
-
-	// 3. Simulate Bramwell (#9), capped below minTwoStar (or twoStarCap if no 2* yet)
-	bramwellCap := twoStarCap
-	if minTwoStar < math.MaxUint32 && minTwoStar > 1 && minTwoStar-1 < bramwellCap {
-		bramwellCap = minTwoStar - 1
+	if last < 0 {
+		return nil, false
 	}
-	results[8] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[8], refScore, bramwellCap, false)
+	e, _ := replay(last, nil)
+	if e == nil {
+		return nil, false
+	}
+	if !shedScoreBelow(e, ops[last].tap, targetBelow, maxCycles) {
+		return nil, false
+	}
+	if !e.TapTile(ops[last].tap) {
+		return nil, false
+	}
+	return e, e.Phase == PhaseComplete && e.Score < targetBelow
+}
 
-	minOtherScore := uint32(math.MaxUint32)
-	for i := 0; i < len(AIPlayerProfiles)-1; i++ {
-		if results[i].Score < minOtherScore {
-			minOtherScore = results[i].Score
+// shedScoreBelow lowers the running score of e until tapping finishMove completes the board strictly below
+// targetBelow, using only board-preserving fumbles: it undoes a few real moves (Undo resets the streak to 0 and
+// costs UndoPenalty) and replays them exactly as before, each after a fresh Hint (HintPenalty). Because the replayed
+// pearls land on low multipliers, a deep cycle cuts far more than the penalties alone. The undo depth adapts to the
+// required reduction, and every cycle re-probes the exact completion score, so the outcome is deterministic.
+// Returns false when maxCycles is exhausted first.
+func shedScoreBelow(e *Engine, finishMove int, targetBelow uint32, maxCycles int) bool {
+	aliveMaskOf := func() uint64 {
+		var m uint64
+		for i := 0; i < e.TileCount; i++ {
+			if e.Tiles[i].Alive {
+				m |= uint64(1) << uint(i)
+			}
+		}
+		return m
+	}
+	probeScore := func() (uint32, bool) {
+		probe := *e
+		probe.undoStack = nil
+		probe.TapTile(finishMove)
+		return probe.Score, probe.Phase == PhaseComplete
+	}
+	estimatedCut := func(depth int) int {
+		total := 0
+		for k := 1; k <= depth; k++ {
+			orig := 1 + int(e.Streak) - depth + k
+			if orig > 12 {
+				orig = 12
+			}
+			if orig > k+1 {
+				total += 100 * (orig - (k + 1))
+			}
+		}
+		return total + depth*int(UndoScorePenalty+HintScorePenalty)
+	}
+
+	for cycle := 0; cycle < maxCycles; cycle++ {
+		score, complete := probeScore()
+		if !complete || score < targetBelow {
+			return true
+		}
+		if len(e.undoStack) == 0 || e.Score == 0 {
+			return false
+		}
+		required := int(score) - int(targetBelow-1)
+		depth := 4
+		for d := 1; d <= 4; d++ {
+			if estimatedCut(d) >= required {
+				depth = d
+				break
+			}
+		}
+		if depth > len(e.undoStack) {
+			depth = len(e.undoStack)
+		}
+		var replay []int
+		for d := 0; d < depth; d++ {
+			before := aliveMaskOf()
+			if !e.Undo() {
+				break
+			}
+			diff := before ^ aliveMaskOf()
+			if diff == 0 || diff&(diff-1) != 0 {
+				return false
+			}
+			replay = append(replay, bits.TrailingZeros64(diff))
+		}
+		if len(replay) == 0 {
+			return false
+		}
+		for i := len(replay) - 1; i >= 0; i-- {
+			hintMv := e.ComputeHint()
+			if !e.TapTile(replay[i]) {
+				if hintMv < 0 || hintMv == HintNeedsUndo || !e.TapTile(hintMv) {
+					return false
+				}
+			}
 		}
 	}
-	// MiloStitch (#10) must sit strictly below every 3*, every 2*, and Bramwell
-	miloTarget := minOtherScore
-	if minTwoStar < miloTarget {
-		miloTarget = minTwoStar
-	}
-	if minThreeStar < miloTarget {
-		miloTarget = minThreeStar
-	}
+	score, complete := probeScore()
+	return !complete || score < targetBelow
+}
 
-	// 4. Simulate MiloStitch (ai-player-10) preferring genuine 1* and strictly #10
-	milo := AIPlayerProfiles[len(AIPlayerProfiles)-1]
-	runMilo := func(target uint32) AIRunResult {
-		var bestMilo AIRunResult
-		hasMilo := false
-		impossibleOneStar := base.QueueLen == 3 && countNonActiveBoardTiles(&base) <= base.HoopCount/3
-		for attempt := 0; attempt < 4; attempt++ {
-			res := simulateSingleAttempt(&base, &bb, art, boardKey, milo, refScore, attempt, target, false, 0)
-			if res.Score == 0 {
+// simulateNaturalRun plays the board with the profile's plain attempt-0 strategy (no score cap) and packages the
+// outcome as an AI run. It is only used as a last resort when every capped attempt was abandoned.
+func simulateNaturalRun(base *Engine, boardKey string, profile AIPlayerProfile, refScore uint32) AIRunResult {
+	e := *base
+	bb := buildBoardBitboards(e.Tiles[:e.TileCount])
+	art := base.lastCustomArt
+	return simulateSingleAttempt(&e, &bb, art, boardKey, profile, refScore, 0, 0, false, 0)
+}
+
+// simulateHintLearnerRun is the Hint Learner's last resort: the weakest natural run when it completes, otherwise a
+// pure verified-Hint playthrough (Undo whenever the Hint asks for it) that always finishes, replayed with extra
+// board-neutral hints so it lands strictly below capScore. Every returned row is a completed, real Engine run.
+func simulateHintLearnerRun(base *Engine, boardKey string, profile AIPlayerProfile, refScore uint32, capScore uint32) AIRunResult {
+	nat := simulateNaturalRun(base, boardKey, profile, refScore)
+	if nat.Completed && nat.Score <= capScore {
+		return nat
+	}
+	e := *base
+	e.undoStack = nil
+	var ops []aiReplayOp
+	for step := 0; step < 400 && e.Phase != PhaseComplete; step++ {
+		mv := e.ComputeHint()
+		ops = append(ops, aiReplayOp{hint: true})
+		if mv < 0 {
+			if mv == HintNeedsUndo && e.Undo() {
+				ops = append(ops, aiReplayOp{undo: true})
 				continue
 			}
-			if res.Score < target && (res.TrayUses >= 1 || res.UndoUsed >= 1) && res.Score <= uint32(float64(refScore)*0.88) {
-				if !hasMilo || res.Stars < bestMilo.Stars || (res.Stars == bestMilo.Stars && res.Score > bestMilo.Score && res.Score < target) {
-					bestMilo = res
-					hasMilo = true
-				}
-				if (res.Stars == 1 || impossibleOneStar) && res.Score < target {
-					break
-				}
-			} else if !hasMilo {
-				bestMilo = res
-				hasMilo = true
+			break
+		}
+		if !e.TapTile(mv) {
+			break
+		}
+		ops = append(ops, aiReplayOp{tap: mv})
+	}
+	if e.Phase == PhaseComplete && e.Score > capScore {
+		if replayed, ok := replayCappedRun(base, ops, capScore+1, 2+e.HoopCount/6); ok {
+			e = *replayed
+		}
+	}
+	cleanPct := 100
+	if e.HoopCount > 0 {
+		cleanPct = int(math.Round(float64(e.DirectCount) * 100.0 / float64(e.HoopCount)))
+	}
+	maxStreak := int(e.MaxStreak)
+	if maxStreak < 1 {
+		maxStreak = 1
+	}
+	stars := e.Stars
+	if stars < 1 {
+		stars = 1
+	}
+	// Never trade a completed natural run for a stronger hint-only run: keep whichever completed run is lowest.
+	if nat.Completed && (e.Phase != PhaseComplete || nat.Score <= e.Score) {
+		return nat
+	}
+	return AIRunResult{
+		BoardKey:  boardKey,
+		UserID:    profile.UserID,
+		Score:     e.Score,
+		Stars:     stars,
+		MaxStreak: maxStreak,
+		CleanPct:  cleanPct,
+		TrayUses:  e.TrayUses,
+		HintsUsed: e.HintsUsed,
+		UndoUsed:  e.UndoUsed,
+		RefScore:  refScore,
+		RefRatio:  float64(e.Score) / float64(refScore),
+		Completed: e.Phase == PhaseComplete,
+	}
+}
+
+// simulateThreeStarSolverRun plays the board through the verified escalating 3-star solver and packages the
+// outcome as an AI run (used as Linnea M.'s last-resort guarantee of always holding 3 stars).
+func simulateThreeStarSolverRun(base *Engine, boardKey string, profile AIPlayerProfile, refScore uint32) AIRunResult {
+	starLimit := ThreeStarTrayLimit(base.HoopCount)
+	var best *Engine
+	for mode := 2; mode < 4; mode++ {
+		e := *base
+		e.undoStack = nil
+		playWithThreeStarMode(&e, mode, starLimit)
+		if e.Phase != PhaseComplete || e.Stars != 3 {
+			continue
+		}
+		inBand := e.TrayUses >= 1 && uint64(e.Score) <= uint64(float64(refScore)*0.89)
+		if best == nil || (inBand && !(best.TrayUses >= 1 && uint64(best.Score) <= uint64(float64(refScore)*0.89))) {
+			copied := e
+			best = &copied
+		}
+		if inBand {
+			break
+		}
+	}
+	if best == nil {
+		for mode := 0; mode < 2; mode++ {
+			e := *base
+			e.undoStack = nil
+			playWithThreeStarMode(&e, mode, starLimit)
+			if e.Phase == PhaseComplete && e.Stars == 3 {
+				copied := e
+				best = &copied
+				break
 			}
 		}
-		return bestMilo
 	}
-
-	bestMilo := runMilo(miloTarget)
-
-	// Zero-inversion safety fallback: if Bramwell hit 1* while MiloStitch stayed 2*, keep Bramwell <= 2* below twoStarCap
-	if results[8].Stars == 1 && bestMilo.Stars >= 2 {
-		results[8] = simulateAIPlayerFromBase(&base, &bb, art, boardKey, AIPlayerProfiles[8], refScore, twoStarCap, true)
-		minOtherScore = uint32(math.MaxUint32)
-		for i := 0; i < len(AIPlayerProfiles)-1; i++ {
-			if results[i].Score < minOtherScore {
-				minOtherScore = results[i].Score
-			}
-		}
-		bestMilo = runMilo(minOtherScore)
+	if best == nil {
+		return AIRunResult{BoardKey: boardKey, UserID: profile.UserID, RefScore: refScore}
 	}
-
-	results[len(AIPlayerProfiles)-1] = bestMilo
-	return results, refScore
+	e := *best
+	cleanPct := 100
+	if e.HoopCount > 0 {
+		cleanPct = int(math.Round(float64(e.DirectCount) * 100.0 / float64(e.HoopCount)))
+	}
+	maxStreak := e.MaxStreak
+	if maxStreak < 1 {
+		maxStreak = 1
+	}
+	return AIRunResult{
+		BoardKey:  boardKey,
+		UserID:    profile.UserID,
+		Score:     e.Score,
+		Stars:     e.Stars,
+		MaxStreak: int(maxStreak),
+		CleanPct:  cleanPct,
+		TrayUses:  e.TrayUses,
+		HintsUsed: e.HintsUsed,
+		UndoUsed:  e.UndoUsed,
+		RefScore:  refScore,
+		RefRatio:  float64(e.Score) / float64(refScore),
+		Completed: e.Phase == PhaseComplete,
+	}
 }

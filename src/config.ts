@@ -1,4 +1,5 @@
-const CONFIG_CACHE_KEY = 'pearl-loom-config-v1';
+// v2: Pearl Loom v4.0.0 raised the Heart Pearl bonus (600/150 -> 2000/200); never reuse a v1 cache entry.
+const CONFIG_CACHE_KEY = 'pearl-loom-config-v2';
 
 export interface LeaderboardConfig {
   mode: 'mock' | 'cloudflare';
@@ -38,7 +39,7 @@ export interface LoadedGameConfig {
 }
 
 export const DEFAULT_GAME_CONFIG: GameConfig = {
-  version: 1,
+  version: 2,
   jiggle: {
     intervalMs: 1250,
     quietHandMs: 1050,
@@ -55,8 +56,10 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
     rumbleIntensity: 1.0,
   },
   scoring: {
-    heartBonusMax: 600,
-    heartBonusMin: 150,
+    // Decaying Heart Pearl bonus: +2,000 for the earliest Heart down to +200 for the last one (never multiplied
+    // by the streak). Mirrors sim/engine.go ensureTuningDefaults() & public/config.json.
+    heartBonusMax: 2000,
+    heartBonusMin: 200,
     hintPenalty: 250,
     undoPenalty: 150,
   },
@@ -100,7 +103,7 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
       rumbleIntensity: clampNum(f.rumbleIntensity, DEFAULT_GAME_CONFIG.feedback.rumbleIntensity, 0, 2.5),
     },
     scoring: {
-      heartBonusMax: Math.round(clampNum(s.heartBonusMax, DEFAULT_GAME_CONFIG.scoring.heartBonusMax, 50, 5000)),
+      heartBonusMax: Math.round(clampNum(s.heartBonusMax, DEFAULT_GAME_CONFIG.scoring.heartBonusMax, 100, 5000)),
       heartBonusMin: Math.round(clampNum(s.heartBonusMin, DEFAULT_GAME_CONFIG.scoring.heartBonusMin, 0, 2000)),
       hintPenalty: Math.round(clampNum(s.hintPenalty, DEFAULT_GAME_CONFIG.scoring.hintPenalty, 0, 2000)),
       undoPenalty: Math.round(clampNum(s.undoPenalty, DEFAULT_GAME_CONFIG.scoring.undoPenalty, 0, 2000)),

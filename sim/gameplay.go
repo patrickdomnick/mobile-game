@@ -120,7 +120,70 @@ func (e *Engine) pickRainbowTargetColor() int {
 	return best
 }
 
-// awardHeartBonus grants early-placement bonus points (HeartBonusMax early down to HeartBonusMin late) and triggers the Heart Chime!
+const (
+	Star2ThresholdRatio = 0.40
+	Star3ThresholdRatio = 0.60
+)
+
+func roundToNearest50(v float64) uint32 {
+	if v <= 50 {
+		return 50
+	}
+	return uint32(math.Round(v/50.0)) * 50
+}
+
+// ComputeStarThresholdsFromDirectPerfect derives deterministic 2★ and 3★ score thresholds from DirectPerfectScore.
+func ComputeStarThresholdsFromDirectPerfect(directPerfect uint32) (star2 uint32, star3 uint32) {
+	star2 = roundToNearest50(float64(directPerfect) * Star2ThresholdRatio)
+	star3 = roundToNearest50(float64(directPerfect) * Star3ThresholdRatio)
+	if star3 <= star2 {
+		star3 = star2 + 50
+	}
+	return star2, star3
+}
+
+func (e *Engine) expectedHeartRefBonus() uint32 {
+	e.ensureTuningDefaults()
+	minB := e.Tuning.HeartBonusMin
+	maxB := e.Tuning.HeartBonusMax
+	if maxB < minB {
+		maxB = minB
+	}
+	return minB + uint32(math.Round(float64(maxB-minB)*2.0/3.0))
+}
+
+func (e *Engine) computeDirectPerfectScore() uint32 {
+	pearls := e.HoopCount
+	if pearls <= 0 {
+		return 10_000
+	}
+	multSum := 0
+	for i := 1; i <= pearls; i++ {
+		m := 1 + i
+		if m > 12 {
+			m = 12
+		}
+		multSum += m
+	}
+	colors := e.QueueLen
+	if colors <= 0 {
+		colors = 4
+	}
+	layers := e.TotalLayers
+	if layers <= 0 {
+		layers = 3
+	}
+	heartRef := int(e.expectedHeartRefBonus())
+	return uint32(100*multSum + colors*500 + layers*750 + 2250 + e.InitialHeartCount*heartRef + e.InitialRainbowCount*250)
+}
+
+func (e *Engine) recomputeStarThresholds() {
+	e.DirectPerfectScore = e.computeDirectPerfectScore()
+	e.Star2Threshold, e.Star3Threshold = ComputeStarThresholdsFromDirectPerfect(e.DirectPerfectScore)
+}
+
+// awardHeartBonus grants early-placement bonus points (HeartBonusMax early down to HeartBonusMin late),
+// strictly independent of the active streak multiplier, and triggers the Heart Chime!
 func (e *Engine) awardHeartBonus(wx, wz float32) {
 	e.ensureTuningDefaults()
 	remTotal := 0
@@ -696,9 +759,9 @@ func (e *Engine) updatePhase() {
 				e.Score += 750
 				e.LastScoreDelta += 750
 			}
-			if e.UndoUsed == 0 && e.HintsUsed == 0 && e.TrayUses <= ThreeStarTrayLimit(e.HoopCount) {
+			if e.Score >= e.Star3Threshold {
 				e.Stars = 3
-			} else if e.TrayUses <= e.HoopCount/3 {
+			} else if e.Score >= e.Star2Threshold {
 				e.Stars = 2
 			} else {
 				e.Stars = 1

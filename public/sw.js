@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pearl-loom-v35';
+const CACHE_NAME = 'pearl-loom-v36';
 const CORE_PRECACHE_URLS = [
   './',
   './index.html',

@@ -84,7 +84,7 @@ func artworkToJSON(art sim.ArtworkDef) levelJSON {
 
 func main() {
 	cat := catalogJSON{
-		Version: 5,
+		Version: 6,
 		Chapters: []chapterJSON{
 			{ID: 0, Roman: "I", Name: "Jewel Atelier", ShortName: "Jewel", ThemeID: 0, Subtitle: "Sunlit gemstones & artisan brooches"},
 			{ID: 1, Roman: "II", Name: "Cyber Arcade", ShortName: "Neon", ThemeID: 1, Subtitle: "Electric synthwave grids & pulses"},

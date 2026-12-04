@@ -454,6 +454,10 @@ export interface SimSnapshot {
   stars: number;
   layersComplete: number;
   totalLayers: number;
+  /** v4.0.0 score-based star thresholds & flawless all-direct reference score for the loaded board (State[74..76]). */
+  star2Threshold: number;
+  star3Threshold: number;
+  directPerfectScore: number;
   lastScoreDelta: number;
   lastHeartBonus: number;
   lastPenaltyDelta: number;
@@ -973,6 +977,9 @@ export class WasmSimulation {
       stars: Math.round(s[39]),
       layersComplete: Math.round(s[40]),
       totalLayers: Math.round(s[41]),
+      star2Threshold: s.length > 74 ? Math.round(s[74]) : 0,
+      star3Threshold: s.length > 75 ? Math.round(s[75]) : 0,
+      directPerfectScore: s.length > 76 ? Math.round(s[76]) : 0,
       lastScoreDelta: Math.round(s[44]),
       lastHeartBonus: s.length > 55 ? Math.round(s[55]) : 0,
       lastPenaltyDelta: s.length > 50 ? Math.round(s[50]) : 0,

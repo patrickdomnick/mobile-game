@@ -1,4 +1,4 @@
--- Pearl Loom v3.5 Cross-Platform Leaderboard Schema (Cloudflare D1 / SQLite)
+-- Pearl Loom v4.0 Cross-Platform Leaderboard Schema (Cloudflare D1 / SQLite)
 -- Zero-maintenance single-file schema with SHA-256 hashed tokens, 15-min single-use sync codes,
 -- physics-calibrated level bounds, and indexed monotonic personal-best scores.
 
@@ -35,10 +35,13 @@ CREATE TABLE IF NOT EXISTS link_codes (
   FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
+-- star2_threshold / star3_threshold: v4.0.0 score-based 2-star / 3-star thresholds (0 = client derives them from its sim).
 CREATE TABLE IF NOT EXISTS level_bounds (
   board_key TEXT PRIMARY KEY,
   pearls INTEGER NOT NULL,
-  max_score INTEGER NOT NULL
+  max_score INTEGER NOT NULL,
+  star2_threshold INTEGER NOT NULL DEFAULT 0,
+  star3_threshold INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS scores (

@@ -259,9 +259,18 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
       errors.push(`API contract: Worker workers/leaderboard/src/index.ts missing handler for "${route}".`);
     }
   }
+  // Live tuning must keep the Heart Pearl defaults the seeded bounds/thresholds were computed with
+  // (sim/gameplay.go computeDirectPerfectScore reads them). Go-side parity: sim/seed_bounds_parity_test.go.
+  const liveConfig = JSON.parse(readText('public/config.json'));
+  if (liveConfig?.scoring?.heartBonusMax !== 2000 || liveConfig?.scoring?.heartBonusMin !== 200) {
+    errors.push(
+      `Backend bounds parity: public/config.json scoring.heartBonusMax/Min (${liveConfig?.scoring?.heartBonusMax}/${liveConfig?.scoring?.heartBonusMin}) must stay 2000/200 — the v4.0.0 seeded star thresholds assume these defaults.`,
+    );
+  }
+
   const boundMatches = [
     ...seedBounds.matchAll(
-      /^INSERT OR REPLACE INTO level_bounds \(board_key, pearls, max_score\) VALUES \('([^']+)',\s*(\d+),\s*(\d+)\);$/gm,
+      /^INSERT OR REPLACE INTO level_bounds \(board_key, pearls, max_score, star2_threshold, star3_threshold\) VALUES \('([^']+)',\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\);$/gm,
     ),
   ];
   const expectedEventTotal = exportedEvents.reduce(
@@ -276,8 +285,14 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
   } else {
     const boundsByKey = new Map();
     for (const m of boundMatches) {
-      boundsByKey.set(m[1], { pearls: Number(m[2]), maxScore: Number(m[3]) });
+      boundsByKey.set(m[1], {
+        pearls: Number(m[2]),
+        maxScore: Number(m[3]),
+        star2: Number(m[4]),
+        star3: Number(m[5]),
+      });
     }
+    const roundToNearest50 = (v) => (v <= 50 ? 50 : Math.round(v / 50) * 50);
     const validateBoundRow = (boardKey, lvl) => {
       const row = boundsByKey.get(boardKey);
       if (!row) {
@@ -308,8 +323,9 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
       const layers = layerSet.size > 0 ? layerSet.size : 3;
       const hearts = Math.max(0, Number(lvl.maxHearts ?? 0));
       const rainbows = Math.max(0, Number(lvl.maxRainbows ?? 0));
+      // sim/gameplay.go: decaying +2,000 -> +200 Heart Pearl bonus (never multiplied by the streak)
       const theoreticalCeiling =
-        125 * multSum + colors * 500 + layers * 750 + 2250 + hearts * 600 + rainbows * 250;
+        125 * multSum + colors * 500 + layers * 750 + 2250 + hearts * 2000 + rainbows * 250;
       if (row.maxScore < theoreticalCeiling) {
         errors.push(
           `Backend bounds parity: ${boardKey} max_score (${row.maxScore}) < sim/gameplay.go theoretical 125x ceiling (${theoreticalCeiling}). Re-run "pnpm lb:export-sql".`,
@@ -319,6 +335,18 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
       if (row.maxScore > theoreticalCeiling * 2) {
         errors.push(
           `Backend bounds parity: ${boardKey} max_score (${row.maxScore}) unexpectedly exceeds 2x theoretical ceiling (${theoreticalCeiling}).`,
+        );
+        return false;
+      }
+      // v4.0.0 score-based stars: DirectPerfectScore (all-direct flawless run) -> 40% = 2★, 60% = 3★ (nearest 50)
+      const heartRef = 200 + Math.round(((2000 - 200) * 2) / 3);
+      const directPerfect =
+        100 * multSum + colors * 500 + layers * 750 + 2250 + hearts * heartRef + rainbows * 250;
+      const expectedStar2 = roundToNearest50(directPerfect * 0.4);
+      const expectedStar3 = Math.max(roundToNearest50(directPerfect * 0.6), expectedStar2 + 50);
+      if (row.star2 !== expectedStar2 || row.star3 !== expectedStar3) {
+        errors.push(
+          `Backend bounds parity: ${boardKey} star thresholds (${row.star2}/${row.star3}) != sim/gameplay.go 40%/60% of DirectPerfectScore ${directPerfect} (${expectedStar2}/${expectedStar3}). Re-run "pnpm lb:export-sql".`,
         );
         return false;
       }
@@ -337,7 +365,7 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
       }
     }
 
-    // Validate AI Leaderboard Players seed (workers/leaderboard/seed-ai-players.sql)
+    // Validate the 5 calibrated AI Leaderboard Players seed (workers/leaderboard/seed-ai-players.sql)
     const aiSeedPath = path.join(ROOT, 'workers/leaderboard/seed-ai-players.sql');
     if (!fs.existsSync(aiSeedPath)) {
       errors.push('AI seed missing: workers/leaderboard/seed-ai-players.sql not found. Run "pnpm lb:gen-ai".');
@@ -348,21 +376,36 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
           /^INSERT OR REPLACE INTO users \(user_id, display_name, avatar_color, last_submit_ms, created_at, updated_at\) VALUES \('([^']+)',\s*'((?:[^']|'')*)',\s*'([^']+)',/gm,
         ),
       ];
-      if (userMatches.length !== 10) {
-        errors.push(`AI seed parity: expected 10 AI users in seed-ai-players.sql, found ${userMatches.length}.`);
+      // Ordered #1..#5: Linnea M. (mid 3★) > Henrik_K / Yumi.S / Mateo_R (tiered 2★) > Pippin (rock bottom)
+      const AI_USER_IDS = ['ai-player-01', 'ai-player-02', 'ai-player-03', 'ai-player-04', 'ai-player-05'];
+      // Pippin is 1★ wherever hint-reliant play can drop below the 2★ threshold. Tiny boards whose completion
+      // bonuses alone approach that threshold may leave him just above it (2★) — never 3★, always strictly #5.
+      // Accepted for v4.0.0 (3/244 boards, all the 14-pearl Level-1 layout): at most 500 pts above the 2★ threshold.
+      const AI_ALLOW_ROCK_BOTTOM_TWO_STAR = true;
+      const PIPPIN_TWO_STAR_TOLERANCE = 500;
+      const MAX_PIPPIN_TWO_STAR_BOARDS = 6;
+      if (userMatches.length !== AI_USER_IDS.length) {
+        errors.push(`AI seed parity: expected ${AI_USER_IDS.length} AI users in seed-ai-players.sql, found ${userMatches.length}.`);
       } else {
-        for (const um of userMatches) {
-          const uid = um[1];
+        AI_USER_IDS.forEach((uid, i) => {
+          const um = userMatches[i];
+          if (!um || um[1] !== uid) {
+            errors.push(`AI seed parity: expected AI user #${i + 1} to be ${uid}, found ${um?.[1] ?? 'none'}.`);
+            return;
+          }
           const name = um[2].replace(/''/g, "'");
           const color = um[3];
-          if (!/^ai-player-(?:0[1-9]|10)$/.test(uid)) {
-            errors.push(`AI seed parity: unexpected AI user_id "${uid}" (must be ai-player-01..10).`);
-          }
           if (name.length < 1 || name.length > 16) {
             errors.push(`AI seed parity: invalid display_name "${name}" length (${name.length}).`);
           }
           if (!/^#[0-9a-fA-F]{6}$/.test(color)) {
             errors.push(`AI seed parity: invalid avatar_color "${color}" for ${uid}.`);
+          }
+        });
+        for (const retired of ['ai-player-06', 'ai-player-07', 'ai-player-08', 'ai-player-09', 'ai-player-10']) {
+          if (!aiSeed.includes(`'${retired}'`) || !/DELETE FROM scores WHERE user_id IN \(/.test(aiSeed)) {
+            errors.push(`AI seed parity: missing cleanup DELETE for retired ${retired} (safe repeated remote D1 execution).`);
+            break;
           }
         }
       }
@@ -372,10 +415,10 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
           /^\s*\('([^']+)',\s*'([^']+)',\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)[,;]\s*$/gm,
         ),
       ];
-      const expectedAiRows = 10 * boundMatches.length;
+      const expectedAiRows = AI_USER_IDS.length * boundMatches.length;
       if (scoreMatches.length !== expectedAiRows) {
         errors.push(
-          `AI seed parity: seed-ai-players.sql has ${scoreMatches.length} score rows != expected ${expectedAiRows} (10 AIs x ${boundMatches.length} boards).`,
+          `AI seed parity: seed-ai-players.sql has ${scoreMatches.length} score rows != expected ${expectedAiRows} (${AI_USER_IDS.length} AIs x ${boundMatches.length} boards).`,
         );
       } else {
         const boardScores = new Map();
@@ -401,6 +444,12 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
             errors.push(`AI seed stats: ${boardKey} ${userId} invalid stats (stars=${stars}, streak=${maxStreak}, clean=${cleanPct}).`);
             break;
           }
+          // Stars are strictly score-based in v4.0.0: every seeded row must agree with the board's thresholds
+          const expectedStars = score >= bound.star3 ? 3 : score >= bound.star2 ? 2 : 1;
+          if (stars !== expectedStars) {
+            errors.push(`AI seed star parity: ${boardKey} ${userId} score ${score} implies ${expectedStars}★ (thresholds ${bound.star2}/${bound.star3}) but row says ${stars}★.`);
+            break;
+          }
           if (!boardScores.has(boardKey)) boardScores.set(boardKey, new Map());
           boardScores.get(boardKey).set(userId, { score, stars });
         }
@@ -408,19 +457,25 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
         if (boardScores.size !== boundMatches.length) {
           errors.push(`AI seed coverage: covered ${boardScores.size} boards != expected ${boundMatches.length}.`);
         } else {
+          let threeStarRows = 0;
+          let oneStarRows = 0;
+          let rockBottomTwoStarBoards = 0;
           for (const [bKey, map] of boardScores.entries()) {
-            if (map.size !== 10) {
-              errors.push(`AI seed coverage: ${bKey} has ${map.size} AI rows != 10.`);
+            if (map.size !== AI_USER_IDS.length) {
+              errors.push(`AI seed coverage: ${bKey} has ${map.size} AI rows != ${AI_USER_IDS.length}.`);
               break;
             }
-            const milo = map.get('ai-player-10');
+            const linnea = map.get('ai-player-01');
+            const pippin = map.get('ai-player-05');
             let minOther = Infinity;
             let minThreeStar = Infinity;
             let maxTwoStar = 0;
             let minTwoStar = Infinity;
             let maxOneStar = 0;
             for (const [uid, entry] of map.entries()) {
-              if (uid !== 'ai-player-10' && entry.score < minOther) minOther = entry.score;
+              if (entry.stars === 3) threeStarRows++;
+              if (entry.stars === 1) oneStarRows++;
+              if (uid !== 'ai-player-05' && entry.score < minOther) minOther = entry.score;
               if (entry.stars === 3 && entry.score < minThreeStar) minThreeStar = entry.score;
               if (entry.stars === 2) {
                 if (entry.score > maxTwoStar) maxTwoStar = entry.score;
@@ -428,18 +483,53 @@ if (goChapters === null || goLevelsPerChapter === null || !tsCatVerMatch) {
               }
               if (entry.stars === 1 && entry.score > maxOneStar) maxOneStar = entry.score;
             }
-            if (!(milo.score < minOther)) {
-              errors.push(`AI seed rock-bottom: ${bKey} ai-player-10 (${milo.score}) is not strictly < minOther (${minOther}).`);
+            // Ceilings first: #1 holds the only 3★ slot; #2-#4 are 2★; Pippin never reaches 3★ and is strictly #5
+            if (linnea.stars !== 3) {
+              errors.push(`AI seed calibration: ${bKey} ai-player-01 (Linnea M.) must be 3★, got ${linnea.stars}★ (${linnea.score} < ${boundsByKey.get(bKey)?.star3}).`);
               break;
             }
+            for (const uid of ['ai-player-02', 'ai-player-03', 'ai-player-04']) {
+              if (map.get(uid).stars !== 2) {
+                errors.push(`AI seed calibration: ${bKey} ${uid} must be 2★, got ${map.get(uid).stars}★ (score ${map.get(uid).score}).`);
+              }
+            }
+            if (pippin.stars === 3 || !(pippin.score < minOther)) {
+              errors.push(`AI seed rock-bottom: ${bKey} ai-player-05 (${pippin.score}, ${pippin.stars}★) must be strictly < minOther (${minOther}) and never 3★.`);
+              break;
+            }
+            if (pippin.stars !== 1) {
+              const star2 = (boundsByKey.get(bKey) ?? boundsByKey.get(bKey.replace(/^event:([a-z0-9_]+)-20\d{2}:/, 'event:$1:')))?.star2 ?? 0;
+              if (AI_ALLOW_ROCK_BOTTOM_TWO_STAR && pippin.score < star2 + PIPPIN_TWO_STAR_TOLERANCE) rockBottomTwoStarBoards++;
+              else {
+                errors.push(`AI seed rock-bottom: ${bKey} ai-player-05 (Pippin) must be 1★ (< star2 ${star2}) or within ${PIPPIN_TWO_STAR_TOLERANCE} pts above it, got ${pippin.stars}★ (score ${pippin.score}).`);
+                break;
+              }
+            }
             if (minThreeStar < Infinity && maxTwoStar >= minThreeStar) {
-              errors.push(`AI seed star-tier inversion: ${bKey} max 2-star (${maxTwoStar}) >= min 3-star (${minThreeStar}).`);
+              errors.push(`AI seed star-tier inversion: ${bKey} max 2★ (${maxTwoStar}) >= min 3★ (${minThreeStar}).`);
               break;
             }
             if (minTwoStar < Infinity && maxOneStar >= minTwoStar) {
-              errors.push(`AI seed star-tier inversion: ${bKey} max 1-star (${maxOneStar}) >= min 2-star (${minTwoStar}).`);
+              errors.push(`AI seed star-tier inversion: ${bKey} max 1★ (${maxOneStar}) >= min 2★ (${minTwoStar}).`);
               break;
             }
+          }
+          const totalAiRows = boardScores.size * AI_USER_IDS.length;
+          if (totalAiRows > 0) {
+            const threeStarPct = (threeStarRows * 100) / totalAiRows;
+            const oneStarPct = (oneStarRows * 100) / totalAiRows;
+            if (threeStarPct < 15 || threeStarPct > 25) {
+              errors.push(`AI seed mix: 3★ share ${threeStarPct.toFixed(1)}% outside 15%..25% (expected ~20%).`);
+            }
+            if (oneStarPct < 15 || oneStarPct > 25) {
+              errors.push(`AI seed mix: 1★ share ${oneStarPct.toFixed(1)}% outside 15%..25% (expected ~20%).`);
+            }
+          }
+          if (rockBottomTwoStarBoards > MAX_PIPPIN_TWO_STAR_BOARDS) {
+            errors.push(`AI seed rock-bottom: Pippin is 2★ on ${rockBottomTwoStarBoards} boards (> ${MAX_PIPPIN_TWO_STAR_BOARDS} accepted tiny-board deviations).`);
+          }
+          if (AI_ALLOW_ROCK_BOTTOM_TWO_STAR && rockBottomTwoStarBoards > 0) {
+            console.log(`  ℹ AI seed: Pippin landed 2★ just above the threshold on ${rockBottomTwoStarBoards}/${boardScores.size} boards (allowed).`);
           }
         }
       }

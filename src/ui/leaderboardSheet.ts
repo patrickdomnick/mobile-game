@@ -1,6 +1,7 @@
 import type { ProceduralSoundscape } from '../audio/soundscape';
 import type { EmbroideryGalleryStore } from '../gallery';
 import { formatNumber, t } from '../i18n';
+import { computeNextStarGap, type StarThresholds } from '../leaderboard';
 import {
   extractInitials,
   type LeaderboardBoardMeta,
@@ -243,6 +244,7 @@ export class LeaderboardSheetController {
   private readonly statusTextEl = document.getElementById('lb-status-text');
   private readonly retryBtn = document.getElementById('btn-lb-retry');
   private readonly podiumEl = document.getElementById('lb-podium');
+  private readonly starTargetsEl = document.getElementById('lb-star-targets');
   private readonly youBannerEl = document.getElementById('lb-you-banner');
   private readonly listEl = document.getElementById('lb-list');
   private readonly footerNoteEl = document.getElementById('lb-preview-note');
@@ -432,6 +434,7 @@ export class LeaderboardSheetController {
 
     this.renderStatusBar(snap, isLoadingLive);
     this.renderPodium(snap);
+    this.renderStarTargets(snap);
     this.renderStandingBanner(snap, onPlayLevel);
     this.renderList(snap);
     this.renderFooterNote(snap);
@@ -557,6 +560,83 @@ export class LeaderboardSheetController {
     this.podiumEl.append(frag);
   }
 
+  /** Thresholds of the current board as a plain pair (zeros when unknown, e.g. an unplayed Daily). */
+  private static thresholdsOf(snap: LeaderboardSnapshot): StarThresholds {
+    return { star2Threshold: snap.star2Threshold ?? 0, star3Threshold: snap.star3Threshold ?? 0 };
+  }
+
+  /**
+   * v4.0.0 Star Targets bar directly below the podium: exact ★★ / ★★★ score thresholds of this board, ✓ on
+   * attained tiers and the exact points still missing on the next one.
+   */
+  private renderStarTargets(snap: LeaderboardSnapshot): void {
+    const el = this.starTargetsEl;
+    if (!el) return;
+    el.innerHTML = '';
+    const thresholds = LeaderboardSheetController.thresholdsOf(snap);
+    if (!(thresholds.star2Threshold > 0 && thresholds.star3Threshold > thresholds.star2Threshold)) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+
+    const score = snap.userEntry && snap.userEntry.rank >= 0 ? snap.userEntry.score : null;
+    const gap = score !== null ? computeNextStarGap(score, thresholds) : null;
+    const tiers: Array<{ stars: 2 | 3; target: number; label: string; textKey: 'lb.starTargetTwo' | 'lb.starTargetThree' }> = [
+      { stars: 2, target: thresholds.star2Threshold, label: '★★', textKey: 'lb.starTargetTwo' },
+      { stars: 3, target: thresholds.star3Threshold, label: '★★★', textKey: 'lb.starTargetThree' },
+    ];
+
+    const frag = document.createDocumentFragment();
+    for (const tier of tiers) {
+      const reached = score !== null && score >= tier.target;
+      const isNext = gap !== null && gap.nextStars === tier.stars;
+      const cell = document.createElement('div');
+      cell.className = `lb-star-target${reached ? ' is-reached' : ''}${isNext ? ' is-next' : ''}`;
+
+      const starsEl = document.createElement('span');
+      starsEl.className = 'lb-star-target-stars';
+      starsEl.textContent = tier.label;
+
+      const scoreEl = document.createElement('strong');
+      scoreEl.className = 'lb-star-target-score';
+      scoreEl.textContent = t(tier.textKey, { score: formatNumber(tier.target) });
+
+      const statusEl = document.createElement('span');
+      statusEl.className = 'lb-star-target-status';
+      statusEl.textContent = reached
+        ? `✓ ${t('lb.starTargetReached')}`
+        : isNext && gap
+          ? t('lb.starTargetMissing', { points: formatNumber(gap.points) })
+          : t('lb.starTargetToGo');
+
+      cell.append(starsEl, scoreEl, statusEl);
+      frag.append(cell);
+    }
+
+    const note = document.createElement('p');
+    note.className = 'lb-star-targets-note';
+    note.textContent = gap ? t('lb.starTargetsNote') : score !== null ? t('lb.starTargetsDone') : t('lb.starTargetsUnranked');
+    frag.append(note);
+    el.append(frag);
+  }
+
+  /** Sticky golden "★ +N pts to ★★★" tag shown in the standing banner whenever fewer than 3 stars are earned. */
+  private buildStarGapTag(snap: LeaderboardSnapshot): HTMLSpanElement | null {
+    const u = snap.userEntry;
+    if (!u) return null;
+    const gap = computeNextStarGap(u.score, LeaderboardSheetController.thresholdsOf(snap));
+    if (!gap) return null;
+    const tag = document.createElement('span');
+    tag.className = 'lb-you-star-gap';
+    tag.textContent = t('lb.youStarGap', {
+      current: '★'.repeat(gap.nextStars - 1),
+      points: formatNumber(gap.points),
+      next: gap.nextStars === 3 ? '★★★' : '★★',
+    });
+    return tag;
+  }
+
   private renderStandingBanner(snap: LeaderboardSnapshot, onPlayLevel?: () => void): void {
     if (!this.youBannerEl) return;
     this.youBannerEl.innerHTML = '';
@@ -575,6 +655,8 @@ export class LeaderboardSheetController {
         ? t('lb.offlineSubSaved')
         : t('lb.offlineSubEmpty');
       copy.append(heading, sub);
+      const offlineGap = this.buildStarGapTag(snap);
+      if (offlineGap) copy.append(offlineGap);
       this.youBannerEl.append(copy);
 
       if (onPlayLevel) {
@@ -621,6 +703,8 @@ export class LeaderboardSheetController {
           : t('lb.ptsChampion', { score: formatNumber(u.score) });
 
       copy.append(heading, sub);
+      const rankedGap = this.buildStarGapTag(snap);
+      if (rankedGap) copy.append(rankedGap);
       left.append(rankPill, copy);
 
       const jumpBtn = document.createElement('button');

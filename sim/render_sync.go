@@ -854,4 +854,9 @@ func (e *Engine) syncBuffers() {
 	e.State[71] = float32(e.LineClearColor)
 	e.State[72] = e.LineClearWorldX
 	e.State[73] = e.LineClearWorldZ
+
+	// v4.0.0 Per-level score-based star thresholds & DirectPerfectScore reference
+	e.State[74] = float32(e.Star2Threshold)
+	e.State[75] = float32(e.Star3Threshold)
+	e.State[76] = float32(e.DirectPerfectScore)
 }

@@ -16,7 +16,7 @@ import { generateRandomPlayerName, isLegacyPlaceholderName } from './playerName'
 import { CHAPTERS, CURATED_LEVELS, generateRandomSeed, type SeedDifficultyTier } from './wasmBridge';
 
 const GALLERY_STORAGE_KEY = 'pearl-loom-gallery-v2';
-export const CURRENT_CATALOG_VERSION = 5;
+export const CURRENT_CATALOG_VERSION = 6;
 
 export type SeenSpecialKind = 'heart' | 'rainbow' | 'hidden' | 'locked';
 
@@ -34,6 +34,9 @@ export interface DailyCompletionRecord {
   bestScore: number;
   bestStars: number;
   bestMaxStreak: number;
+  /** v4.0.0 score-based star thresholds of that day's board (0 / absent for pre-reset records). */
+  star2Threshold?: number;
+  star3Threshold?: number;
   grid: string;
   pearls: number;
   stitches: [number, number, number][];
@@ -273,7 +276,11 @@ export class EmbroideryGalleryStore {
       // - Legacy v3 (<4) 52-level testrun resets campaign completions cleanly.
       // - v4 (4x50) -> v5 (4x55) is 100% LOSSLESS: remaps ch*50+pos -> ch*55+pos so all existing
       //   Jewel/Neon/Pop/Prism completions, scores, and star ratings stay intact and Level 51 unlocks right away!
+      // - v6 (Pearl Loom v4.0.0) reset the global scoring model (score-based stars, decaying Heart Pearl bonus):
+      //   every earlier save holds scores & stars that are no longer comparable, so ALL progression is wiped into
+      //   the Day-1 New Player Experience. Player name, language, settings and onboarding are kept.
       const savedCatalogVersion = typeof parsed.catalogVersion === 'number' ? parsed.catalogVersion : 3;
+      const needsScoringReset = savedCatalogVersion < 6;
       const needsCatalogReset = savedCatalogVersion < 4;
       const needsV4ToV5Remap = savedCatalogVersion === 4;
       let completedCurated: Record<number, CuratedCompletionRecord> = {};
@@ -349,27 +356,29 @@ export class EmbroideryGalleryStore {
         }
       }
 
-      const ownedCosmetics = sanitizeOwnedCosmetics(parsed.ownedCosmetics);
-      const avatar = sanitizeAvatarLoadout(parsed.avatar, ownedCosmetics, resolvedPlayerName);
+      const ownedCosmetics = needsScoringReset ? [] : sanitizeOwnedCosmetics(parsed.ownedCosmetics);
+      const avatar = needsScoringReset
+        ? sanitizeAvatarLoadout(undefined, ownedCosmetics, resolvedPlayerName)
+        : sanitizeAvatarLoadout(parsed.avatar, ownedCosmetics, resolvedPlayerName);
       const hadMissingAvatar = !parsed.avatar || !parsed.avatar.skin;
 
       const loaded: GalleryProgress = {
         catalogVersion: CURRENT_CATALOG_VERSION,
-        completedCurated,
-        completedEvents,
-        completedDailyDates: Array.isArray(parsed.completedDailyDates) ? parsed.completedDailyDates : [],
-        dailyStarsByDate,
-        dailyHistory,
-        randomHistory,
-        customHistory,
-        mandalasCompleted: typeof parsed.mandalasCompleted === 'number' ? parsed.mandalasCompleted : 0,
+        completedCurated: needsScoringReset ? {} : completedCurated,
+        completedEvents: needsScoringReset ? {} : completedEvents,
+        completedDailyDates: needsScoringReset ? [] : Array.isArray(parsed.completedDailyDates) ? parsed.completedDailyDates : [],
+        dailyStarsByDate: needsScoringReset ? {} : dailyStarsByDate,
+        dailyHistory: needsScoringReset ? [] : dailyHistory,
+        randomHistory: needsScoringReset ? [] : randomHistory,
+        customHistory: needsScoringReset ? [] : customHistory,
+        mandalasCompleted: needsScoringReset ? 0 : typeof parsed.mandalasCompleted === 'number' ? parsed.mandalasCompleted : 0,
         lastMandalaSeed: typeof parsed.lastMandalaSeed === 'number' ? parsed.lastMandalaSeed : 1,
-        selectedCampaign: selCamp,
+        selectedCampaign: needsScoringReset ? 0 : selCamp,
         seedDifficulty: seedDiff,
         randomStylePref: randStyle,
         customPrefs,
         onboardingCompleted,
-        seenSpecials,
+        seenSpecials: needsScoringReset ? [] : seenSpecials,
         playerName: resolvedPlayerName,
         nameConfirmed,
         ownedCosmetics,
@@ -381,7 +390,7 @@ export class EmbroideryGalleryStore {
           language: langPref,
         },
       };
-      if (needsCatalogReset || needsV4ToV5Remap || !hasCustomName || backfilledDailyStars || hadMissingAvatar) {
+      if (needsScoringReset || needsCatalogReset || needsV4ToV5Remap || !hasCustomName || backfilledDailyStars || hadMissingAvatar) {
         try {
           localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify(loaded));
         } catch {
@@ -524,6 +533,9 @@ export class EmbroideryGalleryStore {
       grid?: string;
       pearls?: number;
       stitches?: [number, number, number][];
+      /** v4.0.0 score-based star thresholds of the played board (persisted for Daily Stitch history). */
+      star2Threshold?: number;
+      star3Threshold?: number;
     },
   ): CompletionRecordResult {
     const today = getTodayDateKey();
@@ -568,6 +580,12 @@ export class EmbroideryGalleryStore {
         pearls: meta?.pearls ?? prev?.pearls ?? 30,
         stitches: meta?.stitches && meta.stitches.length > 0 ? meta.stitches : (prev?.stitches ?? []),
       };
+      const star2 = Math.round(meta?.star2Threshold ?? prev?.star2Threshold ?? 0);
+      const star3 = Math.round(meta?.star3Threshold ?? prev?.star3Threshold ?? 0);
+      if (star2 > 0 && star3 > star2) {
+        rec.star2Threshold = star2;
+        rec.star3Threshold = star3;
+      }
       if (existingIdx >= 0) {
         this.data.dailyHistory.splice(existingIdx, 1);
       }

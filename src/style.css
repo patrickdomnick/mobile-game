@@ -3989,9 +3989,101 @@ html.is-standalone #app {
   opacity: 0.82;
 }
 
+/* v4.0.0 Star Targets & Missing Points Bar (between the podium and the sticky standing banner) */
+.lb-star-targets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+
+.lb-star-target {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px 9px;
+  border-radius: 14px;
+  background: var(--hud-bg);
+  border: 1.5px solid var(--hud-border);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24);
+}
+
+.lb-star-target-stars {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.lb-star-target-score {
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-star-target-status {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink-muted);
+  opacity: 0.85;
+}
+
+.lb-star-target.is-reached {
+  border-color: rgba(134, 239, 172, 0.62);
+}
+
+.lb-star-target.is-reached .lb-star-target-stars {
+  color: #fde68a;
+}
+
+.lb-star-target.is-reached .lb-star-target-status {
+  color: #86efac;
+  opacity: 1;
+}
+
+.lb-star-target.is-next {
+  border-color: #ffd026;
+  background: linear-gradient(135deg, rgba(255, 208, 38, 0.18) 0%, var(--hud-bg) 72%);
+  box-shadow: 0 0 0 1px rgba(255, 208, 38, 0.28), 0 8px 18px rgba(0, 0, 0, 0.24);
+}
+
+.lb-star-target.is-next .lb-star-target-stars {
+  color: #ffd026;
+}
+
+.lb-star-target.is-next .lb-star-target-status {
+  color: #fde68a;
+  opacity: 1;
+}
+
+.lb-star-targets-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--ink-muted);
+  opacity: 0.82;
+}
+
+/* Sticky golden missing-points tag inside the standing banner (fewer than 3 stars earned) */
+.lb-you-copy .lb-you-star-gap {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #1c1204;
+  background: linear-gradient(135deg, #ffe37e 0%, #f5b82e 60%, #d98218 100%);
+  white-space: nowrap;
+}
+
 /* Pop Art Theme (data-view-theme='2') high-contrast comic styling for Leaderboard Sheet */
 .sheet-themed[data-view-theme='2'] .lb-identity-bar,
 .sheet-themed[data-view-theme='2'] .lb-pedestal,
+.sheet-themed[data-view-theme='2'] .lb-star-target,
 .sheet-themed[data-view-theme='2'] .lb-you-banner,
 .sheet-themed[data-view-theme='2'] .lb-row {
   border: 2px solid #14161e;

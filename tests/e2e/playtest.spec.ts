@@ -46,7 +46,9 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     const configRes = await request.get('/config.json');
     expect(configRes.status()).toBe(200);
     const configJson = await configRes.json();
-    expect(configJson.version).toBe(1);
+    expect(configJson.version).toBe(2);
+    expect(configJson.scoring?.heartBonusMax).toBe(2000);
+    expect(configJson.scoring?.heartBonusMin).toBe(200);
     expect(configJson.jiggle.intervalMs).toBeGreaterThan(0);
     expect(configJson.leaderboard?.mode).toBe('cloudflare');
     expect(configJson.leaderboard?.apiBaseUrl).toMatch(/^https:\/\/.+\.workers\.dev$/);
@@ -70,7 +72,7 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     const levelsRes = await request.get('/levels.json');
     expect(levelsRes.status()).toBe(200);
     const levelsJson = await levelsRes.json();
-    expect(levelsJson.version).toBe(5);
+    expect(levelsJson.version).toBe(6);
     expect(levelsJson.chapters.length).toBe(4);
     expect(levelsJson.levels.length).toBe(220);
 
@@ -649,8 +651,8 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     // 14. Verify Star-Tier Card Borders (3★ Full, 2★ Dashed, 1★ Corners), Auto-Start at Active Frontier, Visual Tier Dividers & Floating Back-to-Top!
     await page.evaluate(() => {
       const raw = localStorage.getItem('pearl-loom-gallery-v2');
-      const parsed = raw ? JSON.parse(raw) : { catalogVersion: 5, completedCurated: {} };
-      parsed.catalogVersion = 5;
+      const parsed = raw ? JSON.parse(raw) : { catalogVersion: 6, completedCurated: {} };
+      parsed.catalogVersion = 6;
       parsed.completedCurated = {
         ...parsed.completedCurated,
         0: { bestScore: 14650, bestStars: 3, bestMaxStreak: 12, completedAt: '2026-11-29' },
@@ -798,6 +800,13 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await expect(page.locator('#lb-name-form')).toBeHidden();
     await expect(page.locator('#lb-player-name-label')).toHaveText('Patrick');
     await expect(page.locator('#lb-you-banner')).toContainText('Patrick');
+    // v4.0.0 Star Targets bar: Level 1 thresholds are 6,900 / 10,400 and the seeded 14,650 run has reached both
+    await expect(page.locator('#lb-star-targets')).toBeVisible();
+    await expect(page.locator('#lb-star-targets .lb-star-target')).toHaveCount(2);
+    await expect(page.locator('#lb-star-targets .lb-star-target.is-reached')).toHaveCount(2);
+    await expect(page.locator('#lb-star-targets')).toContainText('6,900');
+    await expect(page.locator('#lb-star-targets')).toContainText('10,400');
+    await expect(page.locator('#lb-you-banner .lb-you-star-gap')).toHaveCount(0);
     const namedState = await page.evaluate(() => window.__GAME_TEST__!.getState());
     expect(namedState.playerName).toBe('Patrick');
     await page.screenshot({ path: path.join(RESULTS_DIR, 'leaderboard-sheet-jewel.png') });
@@ -817,6 +826,9 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await expect(page.locator('#overlay-leaderboard')).toBeVisible();
     await expect(page.locator('#overlay-leaderboard')).toHaveAttribute('data-view-theme', '2');
     await expect(page.locator('#lb-you-banner')).toContainText('Not Ranked Yet');
+    await expect(page.locator('#lb-star-targets')).toBeVisible();
+    await expect(page.locator('#lb-star-targets .lb-star-target.is-reached')).toHaveCount(0);
+    await expect(page.locator('#lb-star-targets')).toContainText('Score targets for this board');
     await page.screenshot({ path: path.join(RESULTS_DIR, 'leaderboard-sheet-pop.png') });
     await page.locator('#btn-close-leaderboard').click();
 
@@ -831,6 +843,11 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
         const mv = window.__GAME_TEST__!.hint();
         if (mv < 0) break;
         window.__GAME_TEST__!.tapTile(mv);
+        // Deliberate mid-board fumbles (Undo + re-tap resets the streak) keep this run below the ★★★ score target
+        if (i >= 3 && i <= 12) {
+          window.__GAME_TEST__!.undo();
+          window.__GAME_TEST__!.tapTile(mv);
+        }
         await window.__GAME_TEST__!.stepTicks(18, true);
       }
       await window.__GAME_TEST__!.stepTicks(28, false);
@@ -838,7 +855,10 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await expect(page.locator('#overlay-complete')).toBeVisible();
     await expect(page.locator('#complete-name-card')).toBeHidden();
     await expect(page.locator('#complete-star-gap')).toBeVisible();
-    await expect(page.locator('#complete-star-gap')).toContainText('no Hints');
+    // Hint-guided run lands below 3★: the pill names the exact points missing to the next star
+    await expect(page.locator('#complete-star-gap')).toContainText(/\+[\d,]+ pts to ★★★?/);
+    const gapState = await page.evaluate(() => window.__GAME_TEST__!.getState());
+    expect(gapState.stars).toBeLessThan(3);
     await expect(page.locator('#complete-rank-card')).toBeVisible();
     await expect(page.locator('#complete-rank-ladder .complete-ladder-row.is-you')).toHaveCount(1);
     await expect(page.locator('#complete-rank-ladder .complete-ladder-row.is-you')).toContainText('Patrick');
@@ -848,6 +868,11 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await page.locator('#btn-complete-leaderboard').click();
     await expect(page.locator('#overlay-leaderboard')).toBeVisible();
     await expect(page.locator('#lb-you-banner')).toContainText('Patrick');
+    // Sticky golden missing-points tag + highlighted next-star target while under 3★
+    await expect(page.locator('#lb-you-banner .lb-you-star-gap')).toBeVisible();
+    await expect(page.locator('#lb-you-banner .lb-you-star-gap')).toContainText(/\+[\d,]+ pts to ★★★?/);
+    await expect(page.locator('#lb-star-targets .lb-star-target.is-next')).toHaveCount(1);
+    await page.screenshot({ path: path.join(RESULTS_DIR, 'leaderboard-star-targets.png') });
     await page.keyboard.press('Escape');
     await expect(page.locator('#overlay-leaderboard')).toBeHidden();
     await expect(page.locator('#overlay-complete')).toBeVisible();
@@ -963,7 +988,13 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     });
     await expect(page.locator('#overlay-complete')).toBeVisible();
     await expect(page.locator('#complete-delta-pill')).toBeVisible();
-    await expect(page.locator('#complete-star-gap')).toBeVisible();
+    // Score-based stars: the missing-points pill shows only while the replay is still below ★★★
+    const replayState = await page.evaluate(() => window.__GAME_TEST__!.getState());
+    if (replayState.stars < 3) {
+      await expect(page.locator('#complete-star-gap')).toBeVisible();
+    } else {
+      await expect(page.locator('#complete-star-gap')).toBeHidden();
+    }
     await page.locator('#btn-complete-menu').click();
     await expect(page.locator('#overlay-start-menu')).toBeVisible();
 

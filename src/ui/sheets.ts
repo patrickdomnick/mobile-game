@@ -1115,6 +1115,8 @@ export class MenuSheetsController {
         dailyTheme.name,
         todayRec?.pearls ?? 32,
         todayRec?.grid ?? '6×6',
+        todayRec?.star2Threshold ?? 0,
+        todayRec?.star3Threshold ?? 0,
       );
       const todaySummary = todayRec
         ? this.leaderboard.getUserRankSummary({
@@ -1151,7 +1153,16 @@ export class MenuSheetsController {
 
     for (const rec of history) {
       const theme = VISUAL_THEMES[rec.theme] ?? VISUAL_THEMES[0];
-      const dailyMeta = buildDailyBoardMeta(rec.dateKey, rec.dateLabel, rec.theme, theme.name, rec.pearls, rec.grid);
+      const dailyMeta = buildDailyBoardMeta(
+        rec.dateKey,
+        rec.dateLabel,
+        rec.theme,
+        theme.name,
+        rec.pearls,
+        rec.grid,
+        rec.star2Threshold ?? 0,
+        rec.star3Threshold ?? 0,
+      );
       const userRun: LeaderboardUserRun = {
         score: rec.bestScore,
         stars: rec.bestStars,

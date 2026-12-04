@@ -1,3 +1,5 @@
+declare const __APP_VERSION__: string | undefined;
+
 import type { LeaderboardConfig } from './config';
 import { recordCloudflareServerTime } from './events';
 import {
@@ -19,12 +21,23 @@ import {
   type LocalScoreMergeItem,
   type SyncCodeResult,
   type UserAvatarProfile,
+  resolveBoardStarThresholds,
 } from './leaderboard';
 
-const AUTH_STORAGE_KEY = 'pearl-loom-cf-auth-v1';
-const RANK_CACHE_STORAGE_KEY = 'pearl-loom-lb-ranks-v1';
-const BOARD_CACHE_STORAGE_KEY = 'pearl-loom-lb-boards-v1';
-const OUTBOX_STORAGE_KEY = 'pearl-loom-lb-outbox-v1';
+// v2: Pearl Loom v4.0.0 reset the global scoring model & D1 (score-based stars). Every v1 auth token, rank cache,
+// board cache and pending outbox item refers to pre-reset data, so the v1 keys are purged on construction.
+const AUTH_STORAGE_KEY = 'pearl-loom-cf-auth-v2';
+const RANK_CACHE_STORAGE_KEY = 'pearl-loom-lb-ranks-v2';
+const BOARD_CACHE_STORAGE_KEY = 'pearl-loom-lb-boards-v2';
+const OUTBOX_STORAGE_KEY = 'pearl-loom-lb-outbox-v2';
+const LEGACY_V1_STORAGE_KEYS = [
+  'pearl-loom-cf-auth-v1',
+  'pearl-loom-lb-ranks-v1',
+  'pearl-loom-lb-boards-v1',
+  'pearl-loom-lb-outbox-v1',
+];
+/** Announced on every request; the Worker rejects score/sync writes from clients below its minimum with 426. */
+const CLIENT_VERSION = typeof __APP_VERSION__ === 'string' && __APP_VERSION__.length > 0 ? __APP_VERSION__ : '4.0.0';
 
 const MAX_CACHED_BOARDS = 24;
 const MAX_OUTBOX_ITEMS = 60;
@@ -56,6 +69,9 @@ interface OutboxItem {
 
 interface WorkerBoardPayload {
   boardKey: string;
+  /** v4.0.0 score thresholds from D1 level_bounds (0 for Daily boards -> client falls back to its own sim). */
+  star2Threshold?: number;
+  star3Threshold?: number;
   totalPlayers: number;
   podium: LeaderboardEntry[];
   topEntries: LeaderboardEntry[];
@@ -163,6 +179,15 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     this.boardCache = readJsonStorage<Record<string, StoredBoardCacheEntry>>(BOARD_CACHE_STORAGE_KEY, {});
     this.outbox = readJsonStorage<OutboxItem[]>(OUTBOX_STORAGE_KEY, []);
 
+    // One-time purge of every pre-v4.0.0 key (stale device tokens, cached ranks/boards and queued scores)
+    for (const key of LEGACY_V1_STORAGE_KEYS) {
+      try {
+        if (localStorage.getItem(key) !== null) localStorage.removeItem(key);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       this.lastStatus = 'offline';
     }
@@ -247,7 +272,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     const timer = setTimeout(() => controller.abort(), timeout);
 
     try {
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = { 'X-Client-Version': CLIENT_VERSION };
       if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
       if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
 
@@ -367,6 +392,8 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
     const topEntries = (payload.topEntries ?? []).map((e) => patchUser(e)!);
     const podium = (payload.podium ?? topEntries.slice(0, 3)).map((e) => patchUser(e)!);
 
+    const thresholds = resolveBoardStarThresholds(params.meta, payload);
+
     return {
       boardKey: params.meta.boardKey,
       eyebrow: params.meta.eyebrow,
@@ -374,6 +401,8 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       subtitle: params.meta.subtitle,
       themeId: params.meta.themeId,
       grid: params.meta.grid,
+      star2Threshold: thresholds.star2Threshold,
+      star3Threshold: thresholds.star3Threshold,
       totalPlayers: payload.totalPlayers ?? 0,
       podium,
       topEntries,
@@ -393,6 +422,7 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
 
   private buildOfflineFallbackSnapshot(params: LeaderboardQueryParams): LeaderboardSnapshot {
     const cleanName = params.playerName.trim() || 'You';
+    const thresholds = resolveBoardStarThresholds(params.meta);
     const profile = this.getAvatarProfile();
     const userEntry: LeaderboardEntry | null = params.userRun
       ? {
@@ -418,6 +448,8 @@ export class CloudflareLeaderboardProvider implements LeaderboardProvider {
       subtitle: params.meta.subtitle,
       themeId: params.meta.themeId,
       grid: params.meta.grid,
+      star2Threshold: thresholds.star2Threshold,
+      star3Threshold: thresholds.star3Threshold,
       totalPlayers: 0,
       podium: [],
       topEntries: [],

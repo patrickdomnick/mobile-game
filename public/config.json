@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "description": "Pearl Loom live tuning settings — edit on the server without rebuilding the app (cached offline on iPhone).",
   "jiggle": {
     "intervalMs": 1250,
@@ -17,8 +17,8 @@
     "rumbleIntensity": 1.0
   },
   "scoring": {
-    "heartBonusMax": 600,
-    "heartBonusMin": 150,
+    "heartBonusMax": 2000,
+    "heartBonusMin": 200,
     "hintPenalty": 250,
     "undoPenalty": 150
   },

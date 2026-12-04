@@ -61,6 +61,7 @@ import {
 export type { GameTestBridge, GameTestState, ScreenMode, SheetName };
 
 declare const __APP_VERSION__: string | undefined;
+import { computeNextStarGap } from './leaderboard';
 
 const FIXED_DT = 1 / 60;
 const SOLAR_SYNC_INTERVAL_MS = 15_000;
@@ -198,6 +199,15 @@ async function bootstrap(): Promise<void> {
   const completeStarsEl = document.getElementById('complete-stars');
   const completeStarsEarnedEl = document.getElementById('complete-stars-earned');
   const completeStarGapEl = document.getElementById('complete-star-gap');
+
+/** Prefers the exact star thresholds of the board that was actually played (includes live tuning) on a board meta. */
+function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?: number }>(
+  meta: T,
+  star2Threshold: number,
+  star3Threshold: number,
+): T {
+  return star2Threshold > 0 && star3Threshold > star2Threshold ? { ...meta, star2Threshold, star3Threshold } : meta;
+}
   const completeTitleEl = document.getElementById('complete-title');
   const completeScoreEl = document.getElementById('complete-score');
   const completeStreakEl = document.getElementById('complete-streak');
@@ -869,6 +879,8 @@ async function bootstrap(): Promise<void> {
                   grid: `${snap.gridCols}×${snap.gridRows}`,
                   pearls: snap.totalPearls,
                   stitches,
+                  star2Threshold: snap.star2Threshold,
+                  star3Threshold: snap.star3Threshold,
                 });
           const directPct =
             snap.totalPearls > 0 ? Math.min(100, Math.round((snap.directCount / snap.totalPearls) * 100)) : 100;
@@ -882,7 +894,11 @@ async function bootstrap(): Promise<void> {
             const ch = sheets.getCampaignById(lvl.chapter);
             const posInCamp = Math.max(0, ch.levelIds.indexOf(lvl.id));
             lastCompleteLeaderboardReq = {
-              meta: buildCuratedBoardMeta(lvl, ch.name, posInCamp, getLevelTierLabel(lvl)),
+              meta: withSimStarTargets(
+                buildCuratedBoardMeta(lvl, ch.name, posInCamp, getLevelTierLabel(lvl)),
+                snap.star2Threshold,
+                snap.star3Threshold,
+              ),
               userRun: {
                 score: rankedScore,
                 stars: snap.stars,
@@ -896,7 +912,11 @@ async function bootstrap(): Promise<void> {
             const lvl = ev?.levels.find((l) => l.id === activeEventContext?.day) ?? null;
             if (ev && lvl) {
               lastCompleteLeaderboardReq = {
-                meta: buildEventBoardMeta(ev, activeEventContext.editionYear, lvl, getSeasonalEventTierLabel(lvl.id, lvl)),
+                meta: withSimStarTargets(
+                  buildEventBoardMeta(ev, activeEventContext.editionYear, lvl, getSeasonalEventTierLabel(lvl.id, lvl)),
+                  snap.star2Threshold,
+                  snap.star3Threshold,
+                ),
                 userRun: {
                   score: rankedScore,
                   stars: snap.stars,
@@ -921,6 +941,8 @@ async function bootstrap(): Promise<void> {
                 theme.name,
                 snap.totalPearls,
                 `${snap.gridCols}×${snap.gridRows}`,
+                snap.star2Threshold,
+                snap.star3Threshold,
               ),
               userRun: {
                 score: rankedScore,
@@ -1104,24 +1126,18 @@ async function bootstrap(): Promise<void> {
             }
           }
           if (completeStarGapEl) {
-            if (starsCount < 3) {
-              const trayLimit = Math.floor(snap.totalPearls / 6);
-              const missedParts: string[] = [];
-              if (snap.trayUses > trayLimit) {
-                missedParts.push(
-                  trayLimit <= 0
-                    ? t('complete.starGapTrayZero', { used: snap.trayUses })
-                    : t('complete.starGapTray', { limit: trayLimit, used: snap.trayUses }),
-                );
-              }
-              if (snap.undoUsed > 0) missedParts.push(t('complete.starGapNoUndo'));
-              if (snap.hintsUsed > 0) missedParts.push(t('complete.starGapNoHints'));
-              if (missedParts.length > 0) {
-                completeStarGapEl.textContent = `${t('complete.starGapPrefix')} ${missedParts.join(' · ')}`;
-                completeStarGapEl.classList.remove('hidden');
-              } else {
-                completeStarGapEl.classList.add('hidden');
-              }
+            // v4.0.0: stars are purely score-based, so the pill shows the exact points missing to the next star.
+            const starGap =
+              starsCount < 3
+                ? computeNextStarGap(snap.score, { star2Threshold: snap.star2Threshold, star3Threshold: snap.star3Threshold })
+                : null;
+            if (starGap) {
+              completeStarGapEl.textContent = t('complete.starGapPoints', {
+                current: '★'.repeat(starGap.nextStars - 1),
+                points: formatNumber(starGap.points),
+                next: starGap.nextStars === 3 ? '★★★' : '★★',
+              });
+              completeStarGapEl.classList.remove('hidden');
             } else {
               completeStarGapEl.classList.add('hidden');
             }
@@ -1475,6 +1491,8 @@ async function bootstrap(): Promise<void> {
           dailyTheme.name,
           todayRec?.pearls ?? 32,
           todayRec?.grid ?? '6×6',
+          todayRec?.star2Threshold ?? 0,
+          todayRec?.star3Threshold ?? 0,
         ),
         userRun: todayRec
           ? { score: todayRec.bestScore, stars: todayRec.bestStars, maxStreak: todayRec.bestMaxStreak }
