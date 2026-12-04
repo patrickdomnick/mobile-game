@@ -43,6 +43,7 @@ bash scripts/setup-env.sh
 
 # 2. Run full verification (contract guards + Go tests + Node unit tests + TinyGo WASM + Vite build + headless WebGPU E2E)
 pnpm verify
+#    (or `pnpm verify:fast` for everything except the browser playtests)
 
 # 3. Start hot-reloading local dev server (auto-rebuilds Go WASM + Vite HMR on port 5173)
 pnpm dev

@@ -1,4 +1,7 @@
 import { defineConfig } from '@playwright/test';
+import { resolveAngleBackend, webgpuArgs } from './webgpu-flags';
+
+const angleBackend = await resolveAngleBackend();
 
 export default defineConfig({
   testDir: '.',
@@ -17,15 +20,7 @@ export default defineConfig({
     channel: 'chromium',
     headless: true,
     launchOptions: {
-      args: [
-        '--enable-unsafe-webgpu',
-        '--use-gl=angle',
-        '--use-angle=swiftshader',
-        '--enable-unsafe-swiftshader',
-        '--enable-features=Vulkan',
-        '--use-vulkan=swiftshader',
-        '--ignore-gpu-blocklist',
-      ],
+      args: webgpuArgs(angleBackend),
     },
   },
   webServer: {
