@@ -367,14 +367,30 @@ test('Cloudflare Worker emits X-Server-Time and validates future-proof yearly se
   assert.equal(sub2026.data.userEntry.rank, 1);
   assert.equal(sub2026.data.userEntry.score, 15_400);
 
-  // 3. Future-proof next-year edition (2027 Day 24 8x8 finale) validates cleanly with ZERO new SQL rows!
+  // 3. Any other edition (2025 Day 24 8x8 finale) validates cleanly against the template with ZERO new SQL rows!
   db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(auth.data.userId);
-  const sub2027 = await reqJson(env, 'POST', '/api/scores', {
+  const sub2025 = await reqJson(env, 'POST', '/api/scores', {
     token: auth.data.token,
-    body: { boardKey: 'event:christmas-2027:24', score: 82_000, stars: 3, maxStreak: 58, cleanPct: 97, durationMs: 36_000 },
+    body: { boardKey: 'event:christmas-2025:24', score: 82_000, stars: 3, maxStreak: 58, cleanPct: 97, durationMs: 36_000 },
   });
-  assert.equal(sub2027.status, 200);
-  assert.equal(sub2027.data.userEntry.score, 82_000);
+  assert.equal(sub2025.status, 200);
+  assert.equal(sub2025.data.userEntry.score, 82_000);
+
+  // 3b. Doors and dailies that haven't opened anywhere on Earth yet are refused (tampered client clocks)
+  db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(auth.data.userId);
+  const futureDoor = await reqJson(env, 'POST', '/api/scores', {
+    token: auth.data.token,
+    body: { boardKey: 'event:christmas-2099:24', score: 82_000, stars: 3, maxStreak: 58, cleanPct: 97, durationMs: 36_000 },
+  });
+  assert.equal(futureDoor.status, 400);
+  assert.equal(futureDoor.data.error, 'board_not_open_yet');
+  db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(auth.data.userId);
+  const futureDaily = await reqJson(env, 'POST', '/api/scores', {
+    token: auth.data.token,
+    body: { boardKey: 'daily:20991231', score: 10_000, stars: 2, maxStreak: 10, cleanPct: 90, durationMs: 20_000 },
+  });
+  assert.equal(futureDaily.status, 400);
+  assert.equal(futureDaily.data.error, 'board_not_open_yet');
 
   // 4. Tampered impossible score on event:christmas-2026:1 is rejected using exact template ceiling!
   db.prepare(`UPDATE users SET last_submit_ms = 0 WHERE user_id = ?1`).run(auth.data.userId);
@@ -392,15 +408,17 @@ test('Cloudflare Worker emits X-Server-Time and validates future-proof yearly se
       scores: [
         { boardKey: 'event:christmas-2026:2', score: 19_200, stars: 3, maxStreak: 16 },
         { boardKey: 'event:christmas-2026:1', score: 17_800, stars: 3, maxStreak: 14 },
+        { boardKey: 'daily:20991231', score: 10_000, stars: 2, maxStreak: 10 },
       ],
     },
   });
   assert.equal(syncRes.status, 200);
-  assert.equal(syncRes.data.rejectedCount, 0);
+  assert.equal(syncRes.data.rejectedCount, 1, 'the not-yet-open daily is skipped, the rest merges');
   const byKey = new Map(syncRes.data.scores.map((s) => [s.boardKey, s]));
   assert.equal(byKey.get('event:christmas-2026:1').score, 17_800);
   assert.equal(byKey.get('event:christmas-2026:2').score, 19_200);
-  assert.equal(byKey.get('event:christmas-2027:24').score, 82_000);
+  assert.equal(byKey.get('event:christmas-2025:24').score, 82_000);
+  assert.equal(byKey.has('daily:20991231'), false);
 
   db.close();
 });

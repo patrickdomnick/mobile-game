@@ -183,6 +183,25 @@ async function fetchUserEarnedStars(env: Env, userId: string): Promise<number> {
   return Math.max(0, Number(row?.total ?? 0));
 }
 
+// The earliest timezone (UTC+14) starts a calendar day 14h before UTC; 1h extra absorbs client clock slop.
+const EARLIEST_TZ_LEAD_MS = 15 * 60 * 60 * 1000;
+
+/**
+ * True when a Daily (`daily:YYYYMMDD`) or Advent door (`event:<id>-YYYY:D`, opens Dec D) can't have opened anywhere
+ * on Earth yet. The client reads dates from the Cloudflare-synced clock, so only a tampered client sends these.
+ */
+function isBoardNotOpenYet(boardKey: string, nowMs: number): boolean {
+  let opensUtcMs: number | null = null;
+  const daily = /^daily:(\d{4})(\d{2})(\d{2})$/.exec(boardKey);
+  if (daily) {
+    opensUtcMs = Date.UTC(Number(daily[1]), Number(daily[2]) - 1, Number(daily[3]));
+  } else {
+    const ev = /^event:[a-z0-9_]{2,16}-(20[2-9][0-9]):(\d+)$/.exec(boardKey);
+    if (ev) opensUtcMs = Date.UTC(Number(ev[1]), 11, Number(ev[2]));
+  }
+  return opensUtcMs !== null && opensUtcMs - EARLIEST_TZ_LEAD_MS > nowMs;
+}
+
 /** Resolves a yearly seasonal board key (e.g. `event:christmas-2026:1`) to its template bounds key (`event:christmas:1`). */
 function resolveTemplateBoardKey(boardKey: string): string | null {
   const m = EVENT_YEAR_KEY_RE.exec(boardKey);
@@ -630,7 +649,8 @@ interface BoardBounds {
 const DAILY_BOUNDS: BoardBounds = { pearls: 36, maxScore: 72_000, star2Threshold: 0, star3Threshold: 0 };
 // Hardcore 8x8 worst case (64 pearls, 6 colors, 4 layers, 3 Hearts, 2 Rainbows) with the +20% tuning margin.
 const DEFAULT_FALLBACK_BOUNDS: BoardBounds = { pearls: 64, maxScore: 130_000, star2Threshold: 0, star3Threshold: 0 };
-const MAX_SYNC_SCORES = 400;
+// Covers every board a long-time player can own (220 campaign + 24 Advent per year + one daily per day for years).
+const MAX_SYNC_SCORES = 2000;
 const D1_BATCH_CHUNK = 40;
 
 interface IncomingScoreItem {
@@ -777,6 +797,10 @@ async function buildBulkUpsertStatements(
   for (const raw of rawItems.slice(0, MAX_SYNC_SCORES) as IncomingScoreItem[]) {
     if (typeof raw?.boardKey !== 'string' || !BOARD_KEY_RE.test(raw.boardKey)) {
       rejected.push({ boardKey: 'invalid', reason: 'invalid_board_key' });
+      continue;
+    }
+    if (isBoardNotOpenYet(raw.boardKey, now)) {
+      rejected.push({ boardKey: raw.boardKey, reason: 'board_not_open_yet' });
       continue;
     }
     const score = Math.floor(Number(raw.score));
@@ -1362,6 +1386,10 @@ export default {
         if (!BOARD_KEY_RE.test(boardKey)) {
           logEvent('score_rejected', { reason: 'invalid_board_key' });
           return json(request, env, { error: 'invalid_board_key' }, 400);
+        }
+        if (isBoardNotOpenYet(boardKey, Date.now())) {
+          logEvent('score_rejected', { reason: 'board_not_open_yet', boardKey });
+          return json(request, env, { error: 'board_not_open_yet' }, 400);
         }
 
         const score = Math.floor(Number(body.score));
