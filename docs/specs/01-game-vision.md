@@ -428,7 +428,7 @@ Resolving [Issue #11](https://github.com/patrickdomnick/pearl-loom/issues/11) by
 4. **Cloudflare Workers + D1 Sync & AI Player Contrast (`workers/leaderboard/`)**:
    - Migration `0003_cosmetics.sql` adds `avatar_skin`, `avatar_frame`, `avatar_emblem`, and `owned_cosmetics` to `users`.
    - `POST /api/scores` preserves the player's equipped avatar rather than overwriting `avatar_color` with the world swatch; `PATCH /api/me/profile`, `POST /api/me/sync`, and `POST /api/auth/link` validate & CRDT union-merge `owned_cosmetics` against synced `earnedStars`.
-   - All 10 AI players (`ai-player-01..10`) remain on classic plain colored pearls so human unlocks stand out naturally.
+   - All AI players (`ai-player-01..05` since v4.0.0, previously `01..10`) remain on classic plain colored pearls so human unlocks stand out naturally.
 5. **Acceptance Checks**:
    - Zero Go/TS/WGSL ABI changes; `pnpm check:contracts` verifies 1-to-1 cosmetic catalog ID/price parity between `src/cosmetics.ts` and `workers/leaderboard/src/index.ts`.
    - `pnpm --dir workers/leaderboard run typecheck` and `pnpm verify` (Go tests, Node unit + Worker SQLite integration tests, TinyGo WASM, TypeScript, Vite build, Playwright iPhone 16 WebGPU E2E + screenshot inspection) pass cleanly.
