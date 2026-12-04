@@ -12,14 +12,17 @@ const (
 	// HoopPearls:   64 * 8 = 512 floats
 	// TrayPearls:    5 * 8 = 40 floats
 	// FlyingPearls: 12 * 8 = 96 floats
-	// Total = 1256 floats (5,024 bytes)
+	// CellToTile:   64 floats (16 vec4s): grid cell (row*cols+col) -> tile index + 1, 0 = empty
+	// Total = 1320 floats (5,280 bytes)
 	SceneHeaderFloats  = 72
 	ScenePaletteFloats = NumColors * 4
 	SceneTileOffset    = SceneHeaderFloats + ScenePaletteFloats
 	SceneHoopOffset    = SceneTileOffset + MaxGridTiles*8
 	SceneTrayOffset    = SceneHoopOffset + MaxHoopPearls*8
 	SceneFlyingOffset  = SceneTrayOffset + TrayCapacity*8
-	SceneFloats        = SceneFlyingOffset + MaxFlying*8
+	SceneCellLUTOffset = SceneFlyingOffset + MaxFlying*8
+	SceneCellLUTFloats = 64
+	SceneFloats        = SceneCellLUTOffset + SceneCellLUTFloats
 
 	// Telemetry / state buffer layout for JS & E2E bridge (77 floats incl. seed halves, Special Pearl, Line Clear & Star Thresholds)
 	StateFloats          = 77

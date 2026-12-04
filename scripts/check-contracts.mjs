@@ -39,8 +39,9 @@ const goMaxFlying = extractConst(goEngine, 'MaxFlying');
 if ([goHeader, goNumColors, goMaxTiles, goMaxHoop, goTrayCap, goMaxFlying].some((v) => v === null)) {
   errors.push('ABI check failed: could not parse all Go scene layout constants from sim/.');
 } else {
+  const goCellLut = extractConst(goEngine, 'SceneCellLUTFloats') ?? 0;
   const goSceneFloats =
-    goHeader + goNumColors * 4 + (goMaxTiles + goMaxHoop + goTrayCap + goMaxFlying) * 8;
+    goHeader + goNumColors * 4 + (goMaxTiles + goMaxHoop + goTrayCap + goMaxFlying) * 8 + goCellLut;
 
   const tsBufMatch = tsMain.match(/SCENE_BUFFER_BYTES\s*=\s*(\d+)\s*\*\s*4/);
   if (!tsBufMatch) {

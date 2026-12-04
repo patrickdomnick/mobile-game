@@ -1540,3 +1540,30 @@ func TestHintGlowSettlesSoRendererCanIdle(t *testing.T) {
 		t.Fatalf("expected IsAnimating()=false once the hint pulse settles (battery idle)")
 	}
 }
+
+// The shader finds board tiles through the cell -> tile lookup, so it must agree with every tile's Col/Row.
+func TestSceneCellLookupMatchesTiles(t *testing.T) {
+	for _, lvl := range []int{0, 2, 49, 57} {
+		var e Engine
+		e.LoadCuratedLevel(lvl)
+		e.Step(FixedDT)
+		seen := 0
+		for cell := 0; cell < SceneCellLUTFloats; cell++ {
+			v := int(e.Scene[SceneCellLUTOffset+cell])
+			if v == 0 {
+				continue
+			}
+			idx := v - 1
+			if idx >= e.TileCount {
+				t.Fatalf("level %d: cell %d points at tile %d >= TileCount %d", lvl, cell, idx, e.TileCount)
+			}
+			if got := e.Tiles[idx].Row*e.GridCols + e.Tiles[idx].Col; got != cell {
+				t.Fatalf("level %d: cell %d maps to tile %d at cell %d", lvl, cell, idx, got)
+			}
+			seen++
+		}
+		if seen != e.TileCount {
+			t.Fatalf("level %d: lookup holds %d tiles, want %d", lvl, seen, e.TileCount)
+		}
+	}
+}
