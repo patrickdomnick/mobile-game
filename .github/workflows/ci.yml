@@ -75,6 +75,10 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
 
+      - name: TEMP WebGPU flag probe
+        continue-on-error: true
+        run: DEBUG=pw:browser node .ci-probe/probe.cjs 2>&1 | grep -E '^\\[|platform|ERROR|FATAL' | grep -v -i 'dbus\\|fontconfig' | cut -c1-400
+
       - name: Run headless E2E playtest (SwiftShader WebGPU, no GPU)
         run: pnpm test:e2e --trace off
 
