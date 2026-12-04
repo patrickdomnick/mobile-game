@@ -1,3 +1,4 @@
+import { reportClientError } from '../errorReporter';
 import raytraceShaderCode from './raytrace.wgsl?raw';
 
 export interface RendererDiagnostics {
@@ -66,10 +67,12 @@ export class WebGPURaytracer {
 
     this.device.addEventListener('uncapturederror', (event) => {
       this.validationErrors.push(event.error.message);
+      reportClientError('gpu-validation', event.error.message);
     });
 
     this.device.lost.then((info) => {
       if (info.reason === 'destroyed') return;
+      reportClientError('gpu-device-lost', `Device lost (${info.reason ?? 'unknown'}): ${info.message}`);
       this.deviceLost = true;
       void this.recoverLostDevice();
     });

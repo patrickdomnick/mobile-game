@@ -3,6 +3,7 @@ import { ProceduralSoundscape } from './audio/soundscape';
 import { unprojectScreenToPlane } from './camera';
 import { loadGameConfig, type GameConfig } from './config';
 import { getCheapestLockedPrice } from './cosmetics';
+import { configureErrorReporter, installGlobalErrorHandlers, reportClientError } from './errorReporter';
 import {
   getEventEditionYear,
   getSeasonalEventTierLabel,
@@ -90,6 +91,16 @@ function describeSolarPhase(hours: number): { icon: string; name: string } {
 }
 
 async function bootstrap(): Promise<void> {
+  // Error telemetry first, so even boot failures (WebGPU/WASM init) reach the Worker once config.json loads.
+  installGlobalErrorHandlers(typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '');
+  const configPromise = loadGameConfig('./config.json');
+  void configPromise.then(({ config }) =>
+    configureErrorReporter({
+      apiBaseUrl: config.leaderboard.mode === 'cloudflare' ? config.leaderboard.apiBaseUrl : '',
+      getScreen: () => document.getElementById('app')?.dataset.screen ?? 'boot',
+    }),
+  );
+
   setupSafariPwaShell();
   if (isStandalonePwa()) {
     document.documentElement.classList.add('is-standalone');
@@ -252,7 +263,7 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
       WasmSimulation.load('./game.wasm'),
       WebGPURaytracer.create(canvas, SCENE_BUFFER_BYTES),
       loadLevelsCatalog('./levels.json'),
-      loadGameConfig('./config.json'),
+      configPromise,
     ]);
     const gameConfig = loadedConfig.config;
     const soundscape = new ProceduralSoundscape();
@@ -2392,6 +2403,7 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
     startFrameLoop();
   } catch (err) {
     console.error('[boot] failed:', err);
+    reportClientError('boot', err);
     if (fallbackBanner) fallbackBanner.classList.remove('hidden');
     if (fallbackMessage) {
       fallbackMessage.textContent =
