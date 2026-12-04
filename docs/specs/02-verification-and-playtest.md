@@ -7,7 +7,7 @@
 
 ## 1. Browser Execution Profile
 
-Playwright runs **Chromium** (`channel: "chromium"`) emulating **iPhone 16** (`393×852 @3x`, `hasTouch: true`, `isMobile: true`) on `http://localhost:4173` with SwiftShader Vulkan WebGPU flags (`--enable-unsafe-webgpu --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --enable-features=Vulkan --use-vulkan=swiftshader --ignore-gpu-blocklist`).
+Playwright runs **Chromium** (`channel: "chromium"`) emulating **iPhone 16** (`393×852 @3x`, `hasTouch: true`, `isMobile: true`) on `http://localhost:4173` with SwiftShader Vulkan WebGPU flags (`--enable-unsafe-webgpu --use-gl=angle --use-angle=vulkan --enable-unsafe-swiftshader --enable-features=Vulkan --use-vulkan=swiftshader --ignore-gpu-blocklist`), so it needs no GPU and runs in GitHub CI and cloud containers. On Linux ANGLE must sit on the same SwiftShader Vulkan device (`--use-angle=vulkan`): with `--use-angle=swiftshader` Chromium cannot create the WebGPU canvas swap-chain image and the device dies on first submit ("A valid external Instance reference no longer exists"). Other platforms keep `--use-angle=swiftshader`.
 
 ---
 
