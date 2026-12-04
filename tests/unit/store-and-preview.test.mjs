@@ -902,10 +902,15 @@ test('Seasonal Events calendar gating, Cloudflare server clock sync, and yearly 
   const dec25 = new Date(2026, 11, 25, 12, 0, 0);
   assert.equal(eventsMod.getUnlockedEventDayCount(mockEvent, dec25), 24);
 
-  // 4. Off-season (July 15): NOT in-season (hidden from Start Menu), all 24 doors unlocked in Advanced Archive!
+  // 4. Off-season (July 15, Jan 1): December-only, so every door is closed (no off-season replay / star farming)
   const jul15 = new Date(2026, 6, 15, 12, 0, 0);
   assert.equal(eventsMod.isSeasonalEventInSeason(mockEvent, jul15), false);
-  assert.equal(eventsMod.getUnlockedEventDayCount(mockEvent, jul15), 24);
+  assert.equal(eventsMod.getUnlockedEventDayCount(mockEvent, jul15), 0);
+  assert.equal(eventsMod.isEventDayUnlocked(mockEvent, 1, jul15), false);
+  const jan1 = new Date(2027, 0, 1, 0, 5, 0);
+  assert.equal(eventsMod.getUnlockedEventDayCount(mockEvent, jan1), 0);
+  assert.equal(eventsMod.isEventDayUnlocked(mockEvent, 24, jan1), false);
+  assert.equal(eventsMod.getMsUntilNextEventDay(mockEvent, jan1), null);
 
   // 5. Cloudflare authoritative server clock offset shifts getTrustedNow() cleanly
   const fakeLocalNow = Date.UTC(2026, 11, 20, 12, 0, 0); // user tampered device clock to Dec 20
@@ -1235,4 +1240,99 @@ test('December-only seasonal cosmetics: one 8★ item per slot, buyable only in 
   const reloaded = new EmbroideryGalleryStore();
   assert.ok(reloaded.ownsCosmetic('emblem-fir-tree'));
   assert.equal(reloaded.getAvatarLoadout().emblem, 'emblem-fir-tree');
+});
+
+test('CloudflareLeaderboardProvider keeps a run queued on 426 (outdated build), asks for an update, and uploads it first on the next sync', async () => {
+  installMemoryStorage();
+  const { CloudflareLeaderboardProvider } = await import('../../src/leaderboardCloudflare.ts');
+
+  let upgradeAsks = 0;
+  let outdated = true;
+  const syncBodies = [];
+  const mockFetch = async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method ?? 'GET';
+    if (url.endsWith('/api/auth/anon') && method === 'POST') {
+      return new Response(JSON.stringify({ userId: 'u-426', token: 'e'.repeat(64), displayName: 'Patrick', linkedDevices: 1 }), { status: 201 });
+    }
+    if (outdated && (url.endsWith('/api/scores') || url.endsWith('/api/me/sync'))) {
+      return new Response(JSON.stringify({ error: 'client_upgrade_required', minVersion: '9.9.9' }), { status: 426 });
+    }
+    if (url.endsWith('/api/me/sync') && method === 'POST') {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      syncBodies.push(body);
+      return new Response(JSON.stringify({ displayName: 'Patrick', linkedDevices: 1, mergedCount: body.scores.length, rejectedCount: 0, scores: body.scores }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 });
+  };
+
+  const provider = new CloudflareLeaderboardProvider({
+    apiBaseUrl: 'https://lb.example.test',
+    requestTimeoutMs: 1200,
+    getPlayerName: () => 'Patrick',
+    fetchImpl: mockFetch,
+  });
+  provider.setUpgradeRequiredHandler(() => {
+    upgradeAsks++;
+  });
+
+  const params = {
+    meta: { boardKey: { kind: 'daily', dateKey: 20261204 }, eyebrow: 'DAILY', title: 'Daily', subtitle: '', themeId: 0, grid: '6×6', pearls: 30, colorCount: 4 },
+    playerName: 'Patrick',
+    userRun: { score: 21_000, stars: 2, maxStreak: 12, cleanPct: 90 },
+  };
+  assert.equal(await provider.submitRun(params, 20_000), null);
+  assert.equal(provider.getConnectionState().pendingOutbox, 1, 'a 426 must keep the run queued instead of dropping it');
+  assert.equal(upgradeAsks, 1);
+
+  // Still outdated: a full sync fails, keeps the queue, and asks again
+  assert.equal((await provider.syncAllScores([])).ok, false);
+  assert.equal(provider.getConnectionState().pendingOutbox, 1);
+  assert.equal(upgradeAsks, 2);
+
+  // After updating: the queued run goes out first, even when local scores alone would fill the payload cap
+  outdated = false;
+  const manyLocal = Array.from({ length: 2100 }, (_, i) => ({ boardKey: `daily:2020${String(Math.floor(i / 28) % 12 + 1).padStart(2, '0')}${String((i % 28) + 1).padStart(2, '0')}`, score: 5000 + i, stars: 1, maxStreak: 3 }));
+  const ok = await provider.syncAllScores(manyLocal);
+  assert.equal(ok.ok, true);
+  assert.equal(syncBodies[0].scores[0].boardKey, 'daily:20261204');
+  assert.equal(provider.getConnectionState().pendingOutbox, 0);
+});
+
+test('EmbroideryGalleryStore exports every Daily ever played for cloud sync, not just the 90 kept in the Daily Library', () => {
+  installMemoryStorage();
+  const store = new EmbroideryGalleryStore();
+  const base = Date.UTC(2026, 0, 1);
+  for (let i = 0; i < 120; i++) {
+    const d = new Date(base + i * 86_400_000);
+    const dateKey = d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+    store.recordCompletion('daily', 0, 10_000 + i, 2, 8, { seed: dateKey, theme: 0, grid: '6×6', pearls: 30, stitches: [] });
+  }
+  assert.equal(store.getSnapshot().dailyHistory.length, 90, 'Daily Library UI cap stays at 90');
+  const dailyExports = store.exportSyncableScores().filter((s) => s.boardKey.startsWith('daily:'));
+  assert.equal(dailyExports.length, 120, 'all 120 dailies must sync so the server counts the same stars as the device');
+  assert.equal(dailyExports[0].boardKey, 'daily:20260430', 'newest daily first');
+  assert.equal(store.getStarWallet().breakdown.daily, 240);
+
+  const reloaded = new EmbroideryGalleryStore();
+  assert.equal(reloaded.exportSyncableScores().filter((s) => s.boardKey.startsWith('daily:')).length, 120);
+});
+
+test('Daily Stitch date follows the Cloudflare-synced clock, not the device clock', async () => {
+  installMemoryStorage();
+  const eventsMod = await import('../../src/events.ts');
+  const { getTodayDateKey } = await import('../../src/gallery.ts');
+  eventsMod.resetServerClockForTests();
+  // Device clock says Dec 20, Cloudflare says Dec 4 (noon UTC keeps the local date stable in any CI timezone)
+  const fakeLocalNow = Date.UTC(2026, 11, 20, 12, 0, 0);
+  eventsMod.recordCloudflareServerTime(Date.UTC(2026, 11, 4, 12, 0, 0), fakeLocalNow);
+  const realNow = Date.now;
+  Date.now = () => fakeLocalNow;
+  try {
+    assert.equal(getTodayDateKey().keyNum, 20261204);
+    assert.equal(getTodayDateKey().label, '2026-12-04');
+  } finally {
+    Date.now = realNow;
+    eventsMod.resetServerClockForTests();
+  }
 });

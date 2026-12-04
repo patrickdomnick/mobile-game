@@ -137,7 +137,7 @@ export function isSeasonalEventInSeason(ev: Pick<SeasonalEventDef, 'activeMonth'
 /**
  * Returns how many Advent days are unlocked for `ev` at `now`:
  * - In-season (December): unlocks 1 day per calendar date (`Dec 1 -> 1`, `Dec 2 -> 2`, ..., `Dec 24-31 -> 24`).
- * - Off-season (Jan-Nov): all days unlocked inside the Advanced -> Seasonal Events archive!
+ * - Off-season (Jan-Nov): 0. The event is December-only, so it can't be replayed (or farmed for stars) the rest of the year.
  */
 export function getUnlockedEventDayCount(
   ev: Pick<SeasonalEventDef, 'activeMonth' | 'levels'>,
@@ -146,7 +146,7 @@ export function getUnlockedEventDayCount(
   const total = ev.levels.length;
   if (total <= 0) return 0;
   if (!isSeasonalEventInSeason(ev, now)) {
-    return total;
+    return 0;
   }
   return Math.max(1, Math.min(total, now.getDate()));
 }

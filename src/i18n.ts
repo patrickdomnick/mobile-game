@@ -205,7 +205,7 @@ const EN_TRANSLATIONS = {
   'settings.advancedHeading': 'ADVANCED',
   'settings.eventsTitle': '🎄 Seasonal Events',
   'settings.eventsSubInSeason': '{name} {year} · {open}/{total} open today ({done} cleared)',
-  'settings.eventsSubOffSeason': '{name} · All {total} levels unlocked off-season ({done}/{total} cleared)',
+  'settings.eventsSubOffSeason': '{name} · Back in December ({done}/{total} cleared)',
 
   // Level Select & Seasonal Events
   'gallery.eyebrow': '{chapters} CAMPAIGNS · {levels} LEVELS',
@@ -236,8 +236,8 @@ const EN_TRANSLATIONS = {
   'gallery.tier11': 'TIER 11 · 8×8 HARDCORE',
   'gallery.tier11Sub': 'Crucible · Dense Specials',
   'events.eyebrowInSeason': '🎄 DECEMBER EVENT · {count} ADVENT DAYS',
-  'events.eyebrowOffSeason': '🎄 SEASONAL ARCHIVE · ALL {count} UNLOCKED',
-  'events.offSeasonStatus': 'Off-Season Archive · All {count} Doors Open',
+  'events.eyebrowOffSeason': '🎄 DECEMBER ONLY · {count} DOORS',
+  'events.offSeasonStatus': 'Back in December · {count} Doors',
   'events.allOpenStatus': 'All {count} Doors Open',
   'events.day1Status': 'Day 1 of {total} Open · {next}',
   'events.daysStatus': 'Days 1–{day} Open · {next}',
@@ -756,7 +756,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'settings.advancedHeading': 'ERWEITERT',
   'settings.eventsTitle': '🎄 Saisonale Events',
   'settings.eventsSubInSeason': '{name} {year} · {open}/{total} heute offen ({done} gelöst)',
-  'settings.eventsSubOffSeason': '{name} · Alle {total} Level außer Saison offen ({done}/{total} gelöst)',
+  'settings.eventsSubOffSeason': '{name} · Wieder im Dezember ({done}/{total} gelöst)',
 
   // Level Select & Seasonal Events
   'gallery.eyebrow': '{chapters} WELTEN · {levels} LEVEL',
@@ -787,8 +787,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'gallery.tier11': 'STUFE 11 · 8×8 HARDCORE',
   'gallery.tier11Sub': 'Feuerprobe · Viele Specials',
   'events.eyebrowInSeason': '🎄 DEZEMBER-EVENT · {count} ADVENTSTAGE',
-  'events.eyebrowOffSeason': '🎄 SAISON-ARCHIV · ALLE {count} OFFEN',
-  'events.offSeasonStatus': 'Archiv · Alle {count} Türchen offen',
+  'events.eyebrowOffSeason': '🎄 NUR IM DEZEMBER · {count} TÜRCHEN',
+  'events.offSeasonStatus': 'Wieder im Dezember · {count} Türchen',
   'events.allOpenStatus': 'Alle {count} Türchen offen',
   'events.day1Status': 'Tag 1 von {total} offen · {next}',
   'events.daysStatus': 'Tage 1–{day} offen · {next}',

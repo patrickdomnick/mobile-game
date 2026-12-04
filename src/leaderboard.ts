@@ -206,6 +206,8 @@ export function boardKeyToString(key: LeaderboardBoardKey): string {
  */
 export interface LeaderboardProvider {
   getMode(): 'mock' | 'cloudflare';
+  /** Optional: notified when the server refuses writes from this outdated build (HTTP 426). */
+  setUpgradeRequiredHandler?(handler: (() => void) | null): void;
   getConnectionState(): LeaderboardConnectionState;
   getBoardSnapshot(params: LeaderboardQueryParams): LeaderboardSnapshot;
   getCachedBoardSnapshot(params: LeaderboardQueryParams): LeaderboardSnapshot | null;
