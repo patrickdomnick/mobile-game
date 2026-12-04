@@ -2,7 +2,6 @@
 
 > **Archive, not current truth.** This is the full design-delta history (v2.0 pillars → v4.x) and the iteration log, moved here on 2026-12-04 so agents don't load ~20k tokens by default. Numbers in older sections are often superseded (e.g. 7×7 / 49 tiles / 1,248 floats). The current game is described in [`../01-game-vision.md`](../01-game-vision.md). Open this file only to learn *why* something was decided, and search it (`grep -n`) instead of reading it whole.
 
-
 - **Title**: **Pearl Loom**
 - **Status**: `Locked` (v2.0 Rework)
 - **Last Updated**: 2026-11-24
@@ -380,7 +379,7 @@ Introducing an extensible **Seasonal Events** framework starting with **Winter A
 1. **Advent Calendar Gating & Cloudflare Edge Time Sync (`src/events.ts`, `workers/leaderboard/`)**:
    - **Cloudflare Authoritative Clock**: Every Worker response exposes `X-Server-Time` (`Access-Control-Expose-Headers`) and `/api/health` returns `serverTimeMs`, syncing a persisted `clockOffsetMs` so Advent door unlocks follow true Cloudflare time rather than mutable local clocks (with graceful offline fallback).
    - **December (In-Season)**: Directly accessible from a festive **Winter Advent** button on the Start Menu. Each Advent day unlocks one door without requiring prior days to be beaten (`Dec 1` → Day 1; `Dec 2` → Days 1–2; ... `Dec 24–31` → all 24 days).
-   - **Outside December (Jan–Nov Off-Season)**: Hidden from the Start Menu and tucked cleanly inside **Settings → Advanced → Seasonal Events**, where all 24 Advent levels are unlocked and playable anytime.
+   - **Outside December (Jan–Nov Off-Season)**: ~~Hidden from the Start Menu but replayable from Settings → Advanced~~ *(changed in v4.2.1, §23)*: the event is **December-only**. Off-season it is hidden from the Start Menu and Settings, every door is closed (`getUnlockedEventDayCount = 0`), and `launchEventLevel` refuses to start a door. Earned Advent stars and records stay.
 2. **Dedicated WebGPU Christmas World (`Theme 4 — Winter Advent`, `src/renderer/raytrace.wgsl`)**:
    - Deep evergreen pine & winter-night velvet desk with softly drifting golden fairy-light & snow sparkles, candy-cane & antique gold embroidery hoop rim over warm cream winter linen, holly-velvet tray & board frame, frost-kissed ivory tiles, warm candlelight locked clasps, and glossy Christmas bauble pearls in a 6-color holiday jewel palette (*Holly Crimson*, *Evergreen Pine*, *Tinsel Gold*, *Glacier Ice*, *Sugarplum Berry*, *Snowflake Ivory*).
    - Core worlds (`0..3`) remain unchanged for Daily Stitch and Random Studio (`NumCoreThemes = 4`).
@@ -481,7 +480,18 @@ Adds a small, limited-time Boutique drop so the Winter Advent's `72★` per edit
 
 ---
 
-## 23. Iteration Log
+## 23. Pearl Loom v4.2.1 — December-Only Advent, Lossless Sync & Trusted Daily Clock (`Status: Locked`)
+
+Bug-fix release from the 2026-12-04 project review:
+
+1. **Advent is December-only**: off-season replays used the current calendar year as the edition, so January play re-earned `72★`, filled next year's leaderboard early and pre-completed next December's doors. Now no door opens outside December (§18 amended); the Settings shortcut only shows in December.
+2. **Lossless Daily sync (cosmetics fix)**: the Worker validates owned cosmetics against `SUM(stars)` of the player's synced rows, but the client only synced the 90 dailies kept for the Daily Library and capped the payload at 320 boards, so a long-time player's server star count fell behind and cosmetics bought with the difference vanished on other devices. `dailyBestByDate` (`YYYYMMDD -> [score, stars, maxStreak]`) now keeps every Daily, sync exports all of them (newest first), and both caps are `2000` (client `MAX_SYNC_PAYLOAD_ITEMS`, Worker `MAX_SYNC_SCORES`).
+3. **Queued runs survive an outdated build**: a `426 client_upgrade_required` answer keeps the run in the outbox and triggers an immediate update check (1-tap Update banner). Sync puts queued runs first and only clears outbox keys that were actually sent.
+4. **Trusted Daily clock**: `getTodayDateKey()` reads `getTrustedNow()` (Cloudflare-synced, like Advent doors) instead of the device clock. The Worker also rejects `daily:` and `event:` boards that haven't opened in any timezone yet (`board_not_open_yet`, UTC+14 plus 1h slack).
+
+---
+
+## 24. Iteration Log
 
 | Date | Milestone | Outcome | Notes |
 | :--- | :--- | :--- | :--- |
@@ -515,3 +525,4 @@ Adds a small, limited-time Boutique drop so the Winter Advent's `72★` per edit
 | 2026-12-03 | **Pearl Loom v4.0.0 — Breaking Scoring Overhaul, Score-Based Stars, 5 Renamed AIs & Full Progression Reset (#10, #12, #13, #14)** | **Shipped & Verified** | Replaced tray-based star ratings with deterministic `40%`/`60%` `DirectPerfectScore` thresholds (`State[74..76]`); raised Heart Pearl early bonus to decaying `+2,000 → +200` independent of multiplier; replaced 10 AIs with 5 renamed calibrated players (`Linnea M.` mid `3★`, `Henrik_K`/`Yumi.S`/`Mateo_R` `2★`, `Pippin` just short of `2★` / always `1★`); added Leaderboard `#lb-star-targets` & sticky missing-points pills; executed full D1 + local Day-1 reset (`0004_v4_scoring_reset.sql`, `API_VERSION = 2`, `X-Client-Version >= 4.0.0`, `pearl-loom-v36`). |
 
 | 2026-12-04 | **Pearl Loom v4.1.0 — December-Only Seasonal Cosmetics** | **Shipped & Verified** | 3 seasonal Boutique items (Peppermint skin, Fairy Lights frame, Christmas Tree emblem) at `8★` each (`+24★`, catalog `644★`), buyable only in December by the trusted clock and kept all year once owned. Awaiting real-device playtest before §22 is Locked. |
+| 2026-12-04 | **Pearl Loom v4.2.1 — December-Only Advent, Lossless Sync & Trusted Daily Clock** | **Shipped & Verified** | Advent doors closed outside December (no off-season star farming or early next-edition records); every Daily synced via lossless `dailyBestByDate` and sync caps raised to `2000` so server star totals match the device and bought cosmetics stay on other devices; `426` keeps runs queued and prompts the update; Daily date and Worker future-board guard follow the Cloudflare clock (`pearl-loom-v41`). |

@@ -1013,7 +1013,7 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     expect(failedResponses, `Failed HTTP responses: ${failedResponses.join('\n')}`).toEqual([]);
   });
 
-  test('verifies v3.7 Seasonal Events & Winter Advent (December 1-24 gating, Christmas WebGPU world, festive music, leaderboard & Off-Season Advanced archive)', async ({
+  test('verifies v3.7 Seasonal Events & Winter Advent (December 1-24 gating, Christmas WebGPU world, festive music, leaderboard & December-only lock)', async ({
     page,
     context,
     request,
@@ -1110,7 +1110,7 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await page.screenshot({ path: path.join(RESULTS_DIR, 'christmas-leaderboard.png') });
     await page.keyboard.press('Escape');
 
-    // 5. Off-Season (July 15): hidden from Start Menu, accessible inside Settings -> Advanced -> Seasonal Events with ALL 24 doors open!
+    // 5. Off-Season (July 15): December-only, hidden from the Start Menu AND Settings (no off-season archive)
     await page.evaluate(() => {
       window.__GAME_TEST__!.setCalendarDateOverride('2026-07-15');
       window.__GAME_TEST__!.openStartMenu();
@@ -1118,11 +1118,8 @@ test.describe('Pearl Loom v3.0 — iPhone 16 WebGPU Onboarding, Menus, Miniature
     await expect(page.locator('#btn-mode-seasonal')).toBeHidden();
     await page.locator('#btn-menu-settings').click();
     await expect(page.locator('#overlay-settings')).toBeVisible();
-    await page.locator('#btn-settings-events').scrollIntoViewIfNeeded();
-    await page.locator('#btn-settings-events').click();
-    await expect(page.locator('#overlay-events')).toBeVisible();
-    await expect(page.locator('#events-grid .square-level-card[data-locked="false"]')).toHaveCount(24);
-    await expect(page.locator('#events-grid .square-level-card[data-locked="true"]')).toHaveCount(0);
+    await expect(page.locator('#settings-events-card')).toBeHidden();
+    await page.keyboard.press('Escape');
     await page.evaluate(() => {
       window.__GAME_TEST__!.setCalendarDateOverride(null);
     });

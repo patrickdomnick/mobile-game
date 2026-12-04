@@ -1,6 +1,6 @@
 # Spec 01 — Game Vision & Mechanics (Current Truth)
 
-- **Status**: `Living` · current as of **v4.2.0** (2026-12-04)
+- **Status**: `Living` · current as of **v4.2.1** (2026-12-04)
 - **Rule**: this file describes the game *as it is now*. Keep it short (target < 10 KB). When a change lands, edit the relevant line here and add a dated design delta + iteration-log row to [`history/01-game-vision-deltas.md`](./history/01-game-vision-deltas.md), which holds every past delta (v2.0 → v4.x) and the reasons behind decisions. Search that file instead of reading it whole.
 
 > **Pearl Loom** is a calm, zero-timer tactile puzzle for iPhone 16 (Safari standalone PWA): untangle arrow-tiled pearls off a board and stitch them, color by color, into a raytraced embroidery hoop. Honest deduction (Arrow-Jam / Sudoku), a juicy escalating reward stack (Balatro / Vampire Survivors), real-time WebGPU art. Feel principles: [`03-design-philosophy-and-polish.md`](./03-design-philosophy-and-polish.md).
@@ -35,9 +35,9 @@
 ## 4. Modes & Content (`Locked`)
 
 - **Journey**: 4 campaigns (Jewel, Neon, Pop, Prism) × 55 = **220 curated levels** in `public/levels.json`, 11 sawtooth tiers (`5×5`→`8×8`, `.1` breather shapes, gentle special debuts, Tier 11 `8×8 HARDCORE` L51–55). Sequential unlock per campaign.
-- **Daily Stitch**: one seeded board per local date (themes rotate across the 4 core worlds) + **Daily Library** of past dailies (UI keeps 90).
+- **Daily Stitch**: one seeded board per local date (read from the Cloudflare-synced trusted clock, like Advent) (themes rotate across the 4 core worlds) + **Daily Library** of past dailies (UI keeps 90).
 - **Random Studio** (seed + style + difficulty `Easy 5×5`→`Extreme 8×8`) and **Custom** builder (size, colors, specials, style). Both grant `0★`.
-- **Winter Advent** (`sim/events.go`, theme 4): 24 doors, Day N opens Dec N by the Cloudflare-synced trusted clock (`src/events.ts`), yearly edition keys `event:christmas-<YYYY>:<day>`.
+- **Winter Advent** (`sim/events.go`, theme 4): **December-only**. 24 doors, Day N opens Dec N by the Cloudflare-synced trusted clock (`src/events.ts`); outside December it is hidden and every door is closed. Yearly edition keys `event:christmas-<YYYY>:<day>`; the Worker refuses daily/event boards that haven't opened in any timezone yet.
 - **Onboarding**: first launch plays the 3D unravel intro into tutorial Level 1 (3 coach tooltips) and a scoring debrief; replayable from Settings.
 
 ## 5. Worlds, Light & Sound (`Locked`)
@@ -51,7 +51,7 @@
 
 - **Star wallet** (`src/gallery.ts`): earned from Journey (max 660★), Advent (72★ per edition) and Daily (3★/day); `available = earned − spent`.
 - **Pearl Boutique** (`src/cosmetics.ts`, `src/ui/boutiqueSheet.ts`): 3-slot avatar (Skin, Frame, Emblem), 39 unlockables totaling **644★**. 3 seasonal items (`8★` each) are buyable only in December and kept all year (`Prototyping`, history §22).
-- **Leaderboards**: Cloudflare Worker + D1 (`workers/leaderboard/`), anonymous device tokens + 8-char Sync Code linking, server bounds per board, Highest-Score-Wins CRDT sync, offline outbox, 5 calibrated AI players (Linnea M. 3★ … Pippin 1★) on every campaign and Advent board. Clients below `4.0.0` get `426` on writes.
+- **Leaderboards**: Cloudflare Worker + D1 (`workers/leaderboard/`), anonymous device tokens + 8-char Sync Code linking, server bounds per board, Highest-Score-Wins CRDT sync of every board (dailies kept losslessly in `dailyBestByDate`, up to 2,000 per sync) so server star totals match the device for cosmetics checks, offline outbox (runs stay queued on `426`), 5 calibrated AI players (Linnea M. 3★ … Pippin 1★) on every campaign and Advent board. Clients below `4.0.0` get `426` on writes.
 - **Telemetry**: client crashes → `POST /api/client-error` → deduped D1 rows → daily GitHub `crash` issues ([spike](./spikes/client-error-telemetry.md)).
 
 ## 7. Tech Contracts (pointers)
