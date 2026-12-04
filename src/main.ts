@@ -65,7 +65,7 @@ import { computeNextStarGap } from './leaderboard';
 
 const FIXED_DT = 1 / 60;
 const SOLAR_SYNC_INTERVAL_MS = 15_000;
-const SCENE_BUFFER_BYTES = 1256 * 4;
+const SCENE_BUFFER_BYTES = 1320 * 4;
 
 function getRealTimeOfDayHours(): number {
   const now = new Date();
