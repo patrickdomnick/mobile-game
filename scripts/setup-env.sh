@@ -35,9 +35,22 @@ install_go() {
   local tmp_tar
   tmp_tar="$(mktemp /tmp/go.XXXXXX.tar.gz)"
   trap 'rm -f "${tmp_tar}"' RETURN
-  curl -fsSL "https://go.dev/dl/go${GO_VERSION}.${OS}-${ARCH}.tar.gz" -o "${tmp_tar}"
-  rm -rf "${GO_DIR}"
-  tar -C "${TOOLCHAIN_DIR}" -xzf "${tmp_tar}"
+  if curl -fsSL "https://go.dev/dl/go${GO_VERSION}.${OS}-${ARCH}.tar.gz" -o "${tmp_tar}"; then
+    rm -rf "${GO_DIR}"
+    tar -C "${TOOLCHAIN_DIR}" -xzf "${tmp_tar}"
+  else
+    # Some sandboxes block go.dev but allow the Go module proxy: let any existing `go` fetch the toolchain.
+    if ! command -v go >/dev/null 2>&1; then
+      echo "go.dev download failed and no bootstrap 'go' is on PATH" >&2
+      exit 1
+    fi
+    echo "go.dev blocked; fetching go${GO_VERSION} through the Go module proxy..."
+    local goroot
+    goroot="$(GOTOOLCHAIN="go${GO_VERSION}" go env GOROOT)"
+    rm -rf "${GO_DIR}"
+    cp -r "${goroot}" "${GO_DIR}"
+    chmod -R u+w "${GO_DIR}"
+  fi
   rm -f "${tmp_tar}"
   trap - RETURN
 }
