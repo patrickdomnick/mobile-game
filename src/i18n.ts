@@ -445,6 +445,8 @@ const EN_TRANSLATIONS = {
   'boutique.previewing': 'Preview',
   'boutique.buyBtn': 'Buy for {cost} ★',
   'boutique.needMore': 'Need {missing} more ★',
+  'boutique.backInDecember': 'Back in December',
+  'boutique.seasonalOffBadge': '❄ Dec',
   'boutique.resetPreview': 'Reset',
   'boutique.profileAria': 'Open Pearl Boutique ({name}, {stars} stars)',
 
@@ -489,6 +491,8 @@ const EN_TRANSLATIONS = {
   'cosmetic.skinRainbowDesc': 'Radiant spinning spectrum pearl.',
   'cosmetic.skinDiamondName': 'Celestial Diamond',
   'cosmetic.skinDiamondDesc': 'Pure faceted diamond brilliance.',
+  'cosmetic.skinPeppermintName': 'Peppermint',
+  'cosmetic.skinPeppermintDesc': 'Candy-cane swirl. December only, yours to keep.',
 
   // Cosmetic Items — Frames
   'cosmetic.frameNoneName': 'Clean Edge',
@@ -517,6 +521,8 @@ const EN_TRANSLATIONS = {
   'cosmetic.frameDiamondDesc': 'Sparkling 8-gem pavé ring.',
   'cosmetic.frameSovereignName': 'Royal Sovereign',
   'cosmetic.frameSovereignDesc': 'Crowned gold crest with ruby gem.',
+  'cosmetic.frameFairyLightsName': 'Fairy Lights',
+  'cosmetic.frameFairyLightsDesc': 'Twinkling string of festive bulbs. December only, yours to keep.',
 
   // Cosmetic Items — Emblems
   'cosmetic.emblemInitialsName': 'Monogram',
@@ -541,6 +547,8 @@ const EN_TRANSLATIONS = {
   'cosmetic.emblemSunDesc': 'Warm golden solstice emblem.',
   'cosmetic.emblemCrownName': 'Master Crown',
   'cosmetic.emblemCrownDesc': 'Regal emblem of mastery.',
+  'cosmetic.emblemFirTreeName': 'Christmas Tree',
+  'cosmetic.emblemFirTreeDesc': 'Evergreen fir with a golden star. December only, yours to keep.',
 } as const;
 
 export type TranslationKey = keyof typeof EN_TRANSLATIONS;
@@ -989,6 +997,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'boutique.previewing': 'Vorschau',
   'boutique.buyBtn': 'Für {cost} ★ kaufen',
   'boutique.needMore': 'Noch {missing} ★ nötig',
+  'boutique.backInDecember': 'Wieder im Dezember',
+  'boutique.seasonalOffBadge': '❄ Dez',
   'boutique.resetPreview': 'Zurück',
   'boutique.profileAria': 'Perlen-Boutique öffnen ({name}, {stars} Sterne)',
 
@@ -1033,6 +1043,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'cosmetic.skinRainbowDesc': 'Strahlende drehende Spektrumperle.',
   'cosmetic.skinDiamondName': 'Himmelsdiamant',
   'cosmetic.skinDiamondDesc': 'Reine facettierte Diamantbrillanz.',
+  'cosmetic.skinPeppermintName': 'Pfefferminz',
+  'cosmetic.skinPeppermintDesc': 'Zuckerstangen-Wirbel. Nur im Dezember, für immer deins.',
 
   // Cosmetic Items — Frames
   'cosmetic.frameNoneName': 'Klarer Rand',
@@ -1061,6 +1073,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'cosmetic.frameDiamondDesc': 'Funkelnder 8-Stein-Pavé-Ring.',
   'cosmetic.frameSovereignName': 'Königskrone',
   'cosmetic.frameSovereignDesc': 'Gekrönte Goldfassung mit Rubin.',
+  'cosmetic.frameFairyLightsName': 'Lichterkette',
+  'cosmetic.frameFairyLightsDesc': 'Funkelnde Festtagslichter. Nur im Dezember, für immer deins.',
 
   // Cosmetic Items — Emblems
   'cosmetic.emblemInitialsName': 'Monogramm',
@@ -1085,6 +1099,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'cosmetic.emblemSunDesc': 'Warme goldene Sonnenwende.',
   'cosmetic.emblemCrownName': 'Meisterkrone',
   'cosmetic.emblemCrownDesc': 'Königliches Zeichen der Meisterschaft.',
+  'cosmetic.emblemFirTreeName': 'Tannenbaum',
+  'cosmetic.emblemFirTreeDesc': 'Immergrüne Tanne mit goldenem Stern. Nur im Dezember, für immer deins.',
 };
 
 export const TRANSLATIONS: Record<AppLocale, Record<TranslationKey, string>> = {

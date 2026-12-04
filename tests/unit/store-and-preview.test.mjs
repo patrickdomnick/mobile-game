@@ -1079,9 +1079,9 @@ test('v3.9 playerName generator, legacy migration confirmation, and EN/DE i18n p
 test('Pearl Boutique cosmetics catalog, Star Wallet math, purchases, equips, and cloud CRDT merge', async () => {
   const cosmetics = await import('../../src/cosmetics.ts');
 
-  // Catalog math: 36 unlockables totaling 620★ + 8 free defaults
-  assert.equal(cosmetics.COSMETIC_CATALOG_STATS.unlockableCount, 36);
-  assert.equal(cosmetics.COSMETIC_CATALOG_STATS.totalCatalogCost, 620);
+  // Catalog math: 39 unlockables (incl. 3 December-only 8★ items) totaling 644★ + 8 free defaults
+  assert.equal(cosmetics.COSMETIC_CATALOG_STATS.unlockableCount, 39);
+  assert.equal(cosmetics.COSMETIC_CATALOG_STATS.totalCatalogCost, 644);
   assert.equal(cosmetics.STARTER_PEARL_SKINS.length, 6);
   assert.equal(
     cosmetics.pickDeterministicStarterSkin('AmberLoom'),
@@ -1116,17 +1116,17 @@ test('Pearl Boutique cosmetics catalog, Star Wallet math, purchases, equips, and
   assert.equal(store.getStarWallet().earned, 8);
 
   // Cannot buy item above balance (14★ Opal with 8★ fails)
-  const failOpal = store.purchaseCosmetic('skin-opal');
+  const failOpal = store.purchaseCosmetic('skin-opal', new Date(2026, 6, 15));
   assert.equal(failOpal.ok, false);
   assert.equal(failOpal.reason, 'insufficient_stars');
 
   // Buy Heart emblem (3★) and Rose Quartz skin (5★) -> 8 - 8 = 0★ left and auto-equipped!
-  const buyHeart = store.purchaseCosmetic('emblem-heart');
+  const buyHeart = store.purchaseCosmetic('emblem-heart', new Date(2026, 6, 15));
   assert.equal(buyHeart.ok, true);
   assert.equal(buyHeart.availableStars, 5);
   assert.equal(store.getAvatarLoadout().emblem, 'emblem-heart');
 
-  const buyRose = store.purchaseCosmetic('skin-rose-quartz');
+  const buyRose = store.purchaseCosmetic('skin-rose-quartz', new Date(2026, 6, 15));
   assert.equal(buyRose.ok, true);
   assert.equal(buyRose.availableStars, 0);
   assert.equal(store.getAvatarLoadout().skin, 'skin-rose-quartz');
@@ -1187,4 +1187,52 @@ test('CloudflareLeaderboardProvider purges pre-v4.0.0 v1 storage keys and announ
   assert.match(String(seenVersions[0]), /^\d+\.\d+\.\d+/);
   const [major] = String(seenVersions[0]).split('.').map(Number);
   assert.ok(major >= 4, 'client must announce >= 4.0.0');
+});
+
+test('December-only seasonal cosmetics: one 8★ item per slot, buyable only in December, kept all year', async () => {
+  const cosmetics = await import('../../src/cosmetics.ts');
+  const seasonal = cosmetics.ALL_COSMETICS.filter((c) => c.seasonMonth !== undefined);
+  assert.deepEqual(
+    seasonal.map((c) => [c.slot, c.id, c.price, c.seasonMonth]),
+    [
+      ['skin', 'skin-peppermint', 8, 12],
+      ['frame', 'frame-fairy-lights', 8, 12],
+      ['emblem', 'emblem-fir-tree', 8, 12],
+    ],
+  );
+  assert.equal(seasonal.reduce((sum, c) => sum + c.price, 0), 24);
+
+  const dec = new Date(2026, 11, 4, 12);
+  const jul = new Date(2027, 6, 15, 12);
+  assert.equal(cosmetics.isCosmeticOnSale(seasonal[0], dec), true);
+  assert.equal(cosmetics.isCosmeticOnSale(seasonal[0], jul), false);
+  assert.equal(cosmetics.isCosmeticOnSale(cosmetics.getCosmeticById('skin-opal'), jul), true);
+
+  installMemoryStorage();
+  const store = new EmbroideryGalleryStore();
+  for (let day = 1; day <= 6; day++) {
+    store.recordEventCompletion('christmas', 2026, day, 11000, 3, 6);
+  }
+  assert.equal(store.getStarWallet().available, 18);
+
+  // Off-season: refused (and never counted as the cheapest affordable unlock), wallet untouched
+  const offSeason = store.purchaseCosmetic('frame-fairy-lights', jul);
+  assert.equal(offSeason.ok, false);
+  assert.equal(offSeason.reason, 'out_of_season');
+  assert.equal(store.getStarWallet().available, 18);
+  const ownedNone = store.getOwnedCosmetics();
+  assert.equal(cosmetics.getCheapestLockedPrice(ownedNone, jul), 3);
+
+  // In December: purchase succeeds and auto-equips
+  const buyTree = store.purchaseCosmetic('emblem-fir-tree', dec);
+  assert.equal(buyTree.ok, true);
+  assert.equal(buyTree.availableStars, 10);
+  assert.equal(store.getAvatarLoadout().emblem, 'emblem-fir-tree');
+
+  // Owned seasonal items stay equippable all year and survive a reload
+  assert.equal(store.equipCosmetic('emblem-initials'), true);
+  assert.equal(store.equipCosmetic('emblem-fir-tree'), true);
+  const reloaded = new EmbroideryGalleryStore();
+  assert.ok(reloaded.ownsCosmetic('emblem-fir-tree'));
+  assert.equal(reloaded.getAvatarLoadout().emblem, 'emblem-fir-tree');
 });

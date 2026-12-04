@@ -1118,7 +1118,7 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
             const delta = lastCompleteOutcome?.starsDelta ?? 0;
             if (delta > 0) {
               const wallet = gallery.getStarWallet();
-              const cheapest = getCheapestLockedPrice(gallery.getOwnedCosmetics());
+              const cheapest = getCheapestLockedPrice(gallery.getOwnedCosmetics(), getTrustedNow());
               const canBuySomething = cheapest !== null && wallet.available >= cheapest;
               completeStarsEarnedEl.textContent = canBuySomething
                 ? t('complete.starsEarnedBoutique', { count: delta })
