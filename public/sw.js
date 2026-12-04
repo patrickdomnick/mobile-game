@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pearl-loom-v36';
+const CACHE_NAME = 'pearl-loom-v37';
 const CORE_PRECACHE_URLS = [
   './',
   './index.html',
@@ -55,6 +55,42 @@ async function precacheAtomicBundle() {
   );
 }
 
+const NETWORK_TIMEOUT_MS = 3000;
+
+async function networkFirstWithTimeout(event, isNav) {
+  const cache = await caches.open(CACHE_NAME);
+  const cacheKey = isNav ? './index.html' : event.request;
+  const network = fetch(new Request(event.request, { cache: 'no-cache' })).then((fresh) => {
+    if (fresh.ok) {
+      event.waitUntil(cache.put(cacheKey, fresh.clone()));
+    }
+    return fresh;
+  });
+  // Keep the cache refresh alive even if the cached copy wins the race.
+  event.waitUntil(network.catch(() => undefined));
+
+  const fromCache = async () =>
+    (await cache.match(event.request)) || (isNav ? await cache.match('./index.html') : undefined);
+
+  let timer;
+  const timedOut = new Promise((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), NETWORK_TIMEOUT_MS);
+  });
+
+  try {
+    const winner = await Promise.race([network, timedOut]);
+    if (winner !== 'timeout') return winner;
+    const cached = await fromCache();
+    return cached || (await network);
+  } catch {
+    const cached = await fromCache();
+    if (cached) return cached;
+    throw new Error('Offline and not cached');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 self.addEventListener('install', (event) => {
   // Do NOT call self.skipWaiting() automatically!
   // Let the new SW finish atomically caching and wait cleanly until the user taps "Update"
@@ -107,21 +143,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Navigation (HTML), WASM, and live JSON configs: network-first bypassing stale HTTP caches,
-  // with atomic cache fallback for 100% offline play!
+  // with atomic cache fallback for 100% offline play. On a slow connection ("lie-fi") the cached copy
+  // is served after NETWORK_TIMEOUT_MS instead of stalling launch; the network response still refreshes the cache.
   const isNav = event.request.mode === 'navigate';
-  event.respondWith(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      try {
-        const fresh = await fetch(new Request(event.request, { cache: 'no-cache' }));
-        if (fresh.ok) {
-          cache.put(isNav ? './index.html' : event.request, fresh.clone());
-        }
-        return fresh;
-      } catch {
-        const cached = (await cache.match(event.request)) || (isNav ? await cache.match('./index.html') : undefined);
-        if (cached) return cached;
-        throw new Error('Offline and not cached');
-      }
-    }),
-  );
+  event.respondWith(networkFirstWithTimeout(event, isNav));
 });

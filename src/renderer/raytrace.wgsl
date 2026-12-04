@@ -25,7 +25,7 @@ struct SceneData {
   themeSolar: vec4<f32>,    // [11] x = themeIndex (0..3), y = daylightFactor, z = horizonWarmth, w = traySpacing
   juiceFX: vec4<f32>,       // [12] x = colorBurstPulse, y = colorBurstColor, z = layerBurstPulse, w = trayTension
   blockerFX: vec4<f32>,     // [13] x = tappedX, y = tappedZ, z = blockerX, w = blockerZ
-  extraFX: vec4<f32>,       // [14] x = blockerFlashT, y = streakFloat, z = layersDoneRatio, w = hintIdx
+  extraFX: vec4<f32>,       // [14] x = blockerFlashT, y = streakFloat, z = layersDoneRatio, w = hintPulse (1 -> 0, steady glow at 0)
   queueFX: vec4<f32>,       // [15] x = multiplier, y = nextQueuedColor, z = levelIdx, w = spotlightMaxGlowT
   lineClearGeom: vec4<f32>, // [16] xy = laneStartXZ, zw = laneEndXZ (in exit travel order)
   lineClearFX: vec4<f32>,   // [17] x = lineClearT (1->0), y = colorIdx (0..5, 6=rainbow), z = pearlStartFrac, w = glowScale
@@ -956,7 +956,7 @@ fn shadeAtelierDesk(p: vec3<f32>, rd: vec3<f32>, aa: f32) -> vec3<f32> {
         }
 
         if (hinted && dTile > -0.03 && dTile < 0.10) {
-          let hPulse = 0.60 + 0.40 * sin(renderU.time * 5.0);
+          let hPulse = mix(0.85, 0.60 + 0.40 * sin(renderU.time * 5.0), scene.extraFX.w);
           let aura = exp(-pow(max(dTile, 0.0) / 0.042, 2.0)) * hPulse;
           emissive += toLinear(vec3<f32>(1.0, 0.86, 0.24)) * aura * 1.7;
         }
@@ -1528,7 +1528,7 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
         hitColorLin = pal.rgb;
         hitIrid = pal.w;
         let hinted = (flags & 4u) != 0u;
-        hitSpark = select(0.0, 0.42 + 0.28 * sin(renderU.time * 5.0), hinted);
+        hitSpark = select(0.0, mix(0.56, 0.42 + 0.28 * sin(renderU.time * 5.0), scene.extraFX.w), hinted);
         hitBlocker = (flags & 8u) != 0u;
         hitInteriorGlow = tl.props.w;
         hitIsBoard = true;

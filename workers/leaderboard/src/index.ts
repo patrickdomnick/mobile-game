@@ -565,7 +565,20 @@ function toBoardBounds(row: {
   };
 }
 
+// level_bounds only changes on deploy/seed, so keep it per isolate for a short while instead of
+// reading every row on each /api/me/sync. Keyed by the D1 binding so separate databases never mix.
+const BOUNDS_CACHE_TTL_MS = 60_000;
+const boundsCache = new WeakMap<object, { loadedAt: number; map: Map<string, BoardBounds> }>();
+
 async function loadAllBoundsMap(env: Env): Promise<Map<string, BoardBounds>> {
+  const cached = boundsCache.get(env.DB);
+  if (cached && Date.now() - cached.loadedAt < BOUNDS_CACHE_TTL_MS) return cached.map;
+  const map = await queryAllBoundsMap(env);
+  boundsCache.set(env.DB, { loadedAt: Date.now(), map });
+  return map;
+}
+
+async function queryAllBoundsMap(env: Env): Promise<Map<string, BoardBounds>> {
   const res = await env.DB.prepare(
     `SELECT board_key, pearls, max_score, star2_threshold, star3_threshold FROM level_bounds`,
   ).all<{
@@ -601,7 +614,11 @@ function buildUpsertScoreStmt(
        stars = MAX(scores.stars, excluded.stars),
        max_streak = MAX(scores.max_streak, excluded.max_streak),
        clean_pct = MAX(scores.clean_pct, excluded.clean_pct),
-       updated_at = CASE WHEN excluded.score > scores.score THEN excluded.updated_at ELSE scores.updated_at END`,
+       updated_at = CASE WHEN excluded.score > scores.score THEN excluded.updated_at ELSE scores.updated_at END
+     WHERE excluded.score > scores.score
+        OR excluded.stars > scores.stars
+        OR excluded.max_streak > scores.max_streak
+        OR excluded.clean_pct > scores.clean_pct`,
   ).bind(boardKey, userId, score, stars, maxStreak, cleanPct, now);
 }
 
@@ -1058,20 +1075,22 @@ export default {
           SKIN_HEX_MAP[avatarSkin] ??
           (body.avatarColor ? sanitizeAvatarColor(body.avatarColor) : user.avatarColor);
 
-        await env.DB.prepare(
-          `UPDATE users SET display_name = ?1, avatar_color = ?2, avatar_skin = ?3, avatar_frame = ?4, avatar_emblem = ?5, owned_cosmetics = ?6, updated_at = ?7 WHERE user_id = ?8`,
-        )
-          .bind(
-            displayName,
-            avatarColor,
-            avatarSkin,
-            avatarFrame,
-            avatarEmblem,
-            JSON.stringify(mergedOwned),
-            now,
-            user.userId,
+        // Skip the write when nothing changed (the common case for a routine foreground sync).
+        const ownedJson = JSON.stringify(mergedOwned);
+        const profileChanged =
+          displayName !== user.displayName ||
+          avatarColor !== user.avatarColor ||
+          avatarSkin !== user.avatarSkin ||
+          avatarFrame !== user.avatarFrame ||
+          avatarEmblem !== user.avatarEmblem ||
+          ownedJson !== JSON.stringify(user.ownedCosmetics);
+        if (profileChanged) {
+          await env.DB.prepare(
+            `UPDATE users SET display_name = ?1, avatar_color = ?2, avatar_skin = ?3, avatar_frame = ?4, avatar_emblem = ?5, owned_cosmetics = ?6, updated_at = ?7 WHERE user_id = ?8`,
           )
-          .run();
+            .bind(displayName, avatarColor, avatarSkin, avatarFrame, avatarEmblem, ownedJson, now, user.userId)
+            .run();
+        }
 
         const [scores, rankInfo] = await Promise.all([
           fetchAllUserScores(env, user.userId),

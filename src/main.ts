@@ -307,9 +307,12 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
       return Math.max(0.2, rect.width / Math.max(1, rect.height));
     };
 
+    // Assigned once the frame loop exists; restarts the parked rAF loop (see "Frame loop" below).
+    let resumeFrameLoop: () => void = () => {};
     const wakeRenderer = (): void => {
       needsImmediateRender = true;
       renderer.setIdleThrottled(false);
+      resumeFrameLoop();
     };
     renderer.setOnDeviceRecovered(wakeRenderer);
 
@@ -2178,6 +2181,7 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
       },
       setNeedsImmediateRender: (needs) => {
         needsImmediateRender = needs;
+        if (needs) resumeFrameLoop();
       },
       setDisplayedScore: (score) => {
         displayedScore = score;
@@ -2278,26 +2282,66 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
     void syncServerClockAndRefresh();
     void syncLeaderboardBackground(true);
 
-    // True 0-FPS Event-Driven Battery-Saving Frame Loop
+    // Frame loop: runs rAF only while something moves. When idle (or hidden / behind a sheet) it parks
+    // and polls a few times per second instead of waking 60x/s, and wakeRenderer() restarts it at once.
+    const IDLE_POLL_MS = 250;
     let lastTs = performance.now();
     let accumulator = 0;
-    const frame = (now: number) => {
-      if (document.visibilityState === 'hidden' || sheets.isAnySheetOpen()) {
-        lastTs = now;
-        renderer.setIdleThrottled(true);
-        requestAnimationFrame(frame);
-        return;
-      }
+    let loopRunning = false;
+    let idlePollTimer = 0;
 
-      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
-      lastTs = now;
-
+    const syncSolarIfDue = (now: number): void => {
       if (now - lastSolarSyncAt >= SOLAR_SYNC_INTERVAL_MS) {
         syncClock();
         if (settings.timeMode === 'auto') {
           needsImmediateRender = true;
         }
       }
+    };
+
+    const needsFrames = (): boolean =>
+      needsImmediateRender || sim.isAnimating() || displayedScore !== sim.score();
+
+    const startFrameLoop = (): void => {
+      if (loopRunning) return;
+      if (idlePollTimer) {
+        window.clearTimeout(idlePollTimer);
+        idlePollTimer = 0;
+      }
+      loopRunning = true;
+      lastTs = performance.now() - FIXED_DT * 1000;
+      accumulator = 0;
+      requestAnimationFrame(frame);
+    };
+
+    const idlePoll = (): void => {
+      idlePollTimer = 0;
+      if (document.visibilityState !== 'hidden' && !sheets.isAnySheetOpen()) {
+        syncSolarIfDue(performance.now());
+        if (needsFrames()) {
+          startFrameLoop();
+          return;
+        }
+      }
+      idlePollTimer = window.setTimeout(idlePoll, IDLE_POLL_MS);
+    };
+
+    const parkFrameLoop = (): void => {
+      loopRunning = false;
+      renderer.setIdleThrottled(true);
+      if (!idlePollTimer) idlePollTimer = window.setTimeout(idlePoll, IDLE_POLL_MS);
+    };
+
+    const frame = (now: number): void => {
+      if (document.visibilityState === 'hidden' || sheets.isAnySheetOpen()) {
+        parkFrameLoop();
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+
+      syncSolarIfDue(now);
 
       const liveScore = sim.score();
       if (displayedScore !== liveScore) {
@@ -2324,11 +2368,15 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
         }
       } else {
         accumulator = 0;
-        renderer.setIdleThrottled(true);
       }
 
-      requestAnimationFrame(frame);
+      if (activeMotion || displayedScore !== liveScore) {
+        requestAnimationFrame(frame);
+      } else {
+        parkFrameLoop();
+      }
     };
+    resumeFrameLoop = startFrameLoop;
 
     // Live-configurable periodic zero-spoiler active-color pearl wiggle (never wiggles Rainbow or Hidden!)
     window.setInterval(() => {
@@ -2341,7 +2389,7 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
       }
     }, gameConfig.jiggle.intervalMs);
 
-    requestAnimationFrame(frame);
+    startFrameLoop();
   } catch (err) {
     console.error('[boot] failed:', err);
     if (fallbackBanner) fallbackBanner.classList.remove('hidden');
