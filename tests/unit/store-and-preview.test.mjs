@@ -1084,9 +1084,9 @@ test('v3.9 playerName generator, legacy migration confirmation, and EN/DE i18n p
 test('Pearl Boutique cosmetics catalog, Star Wallet math, purchases, equips, and cloud CRDT merge', async () => {
   const cosmetics = await import('../../src/cosmetics.ts');
 
-  // Catalog math: 39 unlockables (incl. 3 December-only 8★ items) totaling 644★ + 8 free defaults
+  // Catalog math: 39 unlockables (incl. 3 December-only 24★ items) totaling 692★ + 8 free defaults
   assert.equal(cosmetics.COSMETIC_CATALOG_STATS.unlockableCount, 39);
-  assert.equal(cosmetics.COSMETIC_CATALOG_STATS.totalCatalogCost, 644);
+  assert.equal(cosmetics.COSMETIC_CATALOG_STATS.totalCatalogCost, 692);
   assert.equal(cosmetics.STARTER_PEARL_SKINS.length, 6);
   assert.equal(
     cosmetics.pickDeterministicStarterSkin('AmberLoom'),
@@ -1194,18 +1194,18 @@ test('CloudflareLeaderboardProvider purges pre-v4.0.0 v1 storage keys and announ
   assert.ok(major >= 4, 'client must announce >= 4.0.0');
 });
 
-test('December-only seasonal cosmetics: one 8★ item per slot, buyable only in December, kept all year', async () => {
+test('December-only seasonal cosmetics: one 24★ item per slot, buyable only in December, kept all year', async () => {
   const cosmetics = await import('../../src/cosmetics.ts');
   const seasonal = cosmetics.ALL_COSMETICS.filter((c) => c.seasonMonth !== undefined);
   assert.deepEqual(
     seasonal.map((c) => [c.slot, c.id, c.price, c.seasonMonth]),
     [
-      ['skin', 'skin-peppermint', 8, 12],
-      ['frame', 'frame-fairy-lights', 8, 12],
-      ['emblem', 'emblem-fir-tree', 8, 12],
+      ['skin', 'skin-peppermint', 24, 12],
+      ['frame', 'frame-fairy-lights', 24, 12],
+      ['emblem', 'emblem-fir-tree', 24, 12],
     ],
   );
-  assert.equal(seasonal.reduce((sum, c) => sum + c.price, 0), 24);
+  assert.equal(seasonal.reduce((sum, c) => sum + c.price, 0), 72);
 
   const dec = new Date(2026, 11, 4, 12);
   const jul = new Date(2027, 6, 15, 12);
@@ -1215,23 +1215,23 @@ test('December-only seasonal cosmetics: one 8★ item per slot, buyable only in 
 
   installMemoryStorage();
   const store = new EmbroideryGalleryStore();
-  for (let day = 1; day <= 6; day++) {
+  for (let day = 1; day <= 9; day++) {
     store.recordEventCompletion('christmas', 2026, day, 11000, 3, 6);
   }
-  assert.equal(store.getStarWallet().available, 18);
+  assert.equal(store.getStarWallet().available, 27);
 
   // Off-season: refused (and never counted as the cheapest affordable unlock), wallet untouched
   const offSeason = store.purchaseCosmetic('frame-fairy-lights', jul);
   assert.equal(offSeason.ok, false);
   assert.equal(offSeason.reason, 'out_of_season');
-  assert.equal(store.getStarWallet().available, 18);
+  assert.equal(store.getStarWallet().available, 27);
   const ownedNone = store.getOwnedCosmetics();
   assert.equal(cosmetics.getCheapestLockedPrice(ownedNone, jul), 3);
 
   // In December: purchase succeeds and auto-equips
   const buyTree = store.purchaseCosmetic('emblem-fir-tree', dec);
   assert.equal(buyTree.ok, true);
-  assert.equal(buyTree.availableStars, 10);
+  assert.equal(buyTree.availableStars, 3);
   assert.equal(store.getAvatarLoadout().emblem, 'emblem-fir-tree');
 
   // Owned seasonal items stay equippable all year and survive a reload

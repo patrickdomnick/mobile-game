@@ -477,6 +477,7 @@ Adds a small, limited-time Boutique drop so the Winter Advent's `72★` per edit
    - **Owned items stay equippable all year.** The Worker does not gate by date (purchases stay CRDT-merged against `earnedStars` only), so cross-device sync and January loads never strip a paid item.
    - In December, seasonal cards show a **`❄ ★ 8`** price badge, a red-to-green `tier-seasonal` card tint, and item copy that says *December only, yours to keep*.
 3. **Acceptance Checks**: EN + DE copy, catalog ID/price parity with `workers/leaderboard/src/index.ts` (Check #6), unit tests for in-season purchase, off-season refusal and year-round ownership, and zero WebGPU / WASM ABI changes.
+4. **Amended in v4.2.2 (2026-12-04, #23)**: price raised from `8★` to **`24★` per item** at Patrick's request, so the set costs exactly one Advent edition's `72★` (`24` doors × `3★` ÷ `3` items). Catalog total `644★` → **`692★`**; the December card badge reads `❄ ★ 24`. Players who bought at `8★` keep the item (the Worker never removes already-owned items), but their wallet now counts it at `24★`, so the spendable balance can drop (clamped at 0).
 
 ---
 
@@ -526,3 +527,4 @@ Bug-fix release from the 2026-12-04 project review:
 
 | 2026-12-04 | **Pearl Loom v4.1.0 — December-Only Seasonal Cosmetics** | **Shipped & Verified** | 3 seasonal Boutique items (Peppermint skin, Fairy Lights frame, Christmas Tree emblem) at `8★` each (`+24★`, catalog `644★`), buyable only in December by the trusted clock and kept all year once owned. Awaiting real-device playtest before §22 is Locked. |
 | 2026-12-04 | **Pearl Loom v4.2.1 — December-Only Advent, Lossless Sync & Trusted Daily Clock** | **Shipped & Verified** | Advent doors closed outside December (no off-season star farming or early next-edition records); every Daily synced via lossless `dailyBestByDate` and sync caps raised to `2000` so server star totals match the device and bought cosmetics stay on other devices; `426` keeps runs queued and prompts the update; Daily date and Worker future-board guard follow the Cloudflare clock (`pearl-loom-v41`). |
+| 2026-12-04 | **Pearl Loom v4.2.2 - December Cosmetics at 24★** | **Shipped & Verified** | Peppermint, Fairy Lights and Christmas Tree raised from `8★` to `24★` each (catalog `692★`) so the set costs one Advent edition's `72★`; client and Worker prices changed together (`pearl-loom-v42`). |

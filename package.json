@@ -1,6 +1,6 @@
 {
   "name": "pearl-loom",
-  "version": "4.3.0",
+  "version": "4.3.1",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.23.0",
