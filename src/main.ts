@@ -201,9 +201,8 @@ async function bootstrap(): Promise<void> {
   const startCustomBtn = document.getElementById('btn-start-custom');
 
   // Modals
-  const trayFullModal = document.getElementById('overlay-tray-full');
-  const trayUndoBtn = document.getElementById('btn-tray-undo');
-  const trayRestartBtn = document.getElementById('btn-tray-restart');
+  const trayFullNudge = document.getElementById('tray-full-nudge');
+  const completeAdmireHint = document.getElementById('complete-admire-hint');
 
   const completeModal = document.getElementById('overlay-complete');
   const completeEyebrowEl = document.getElementById('complete-eyebrow');
@@ -328,6 +327,10 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
     renderer.setOnDeviceRecovered(wakeRenderer);
 
     let runStartedAt = performance.now();
+    const COMPLETE_ADMIRE_MS = 1600;
+    let completeAdmireStartedAt: number | null = null;
+    let completeAdmireDone = false;
+    let completeAdmireTimer = 0;
     let activeEventContext: { eventId: string; editionYear: number; day: number } | null = null;
     const syncSeasonalAudioMode = (): void => {
       const activeSheet = sheets?.getActiveSheet?.() ?? 'none';
@@ -757,8 +760,9 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
         coach.hide();
         soundscape.setFinalRushMode(false);
         if (appEl) appEl.dataset.rush = 'off';
-        trayFullModal?.classList.add('hidden');
+        trayFullNudge?.classList.add('hidden');
         completeModal?.classList.add('hidden');
+        resetCompleteAdmire();
       }
       if (next === 'menu') {
         updateBannerDismissed = false;
@@ -832,6 +836,23 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
       void scoreEl.offsetWidth;
       scoreEl.classList.add('is-pop');
     };
+
+    function resetCompleteAdmire(): void {
+      if (completeAdmireTimer) window.clearTimeout(completeAdmireTimer);
+      completeAdmireTimer = 0;
+      completeAdmireStartedAt = null;
+      completeAdmireDone = false;
+      completeAdmireHint?.classList.add('hidden');
+      completeRankEls.card?.classList.remove('is-expanded');
+      document.getElementById('complete-rank-head')?.setAttribute('aria-expanded', 'false');
+    }
+    function finishCompleteAdmire(): void {
+      if (completeAdmireStartedAt === null || completeAdmireDone) return;
+      if (completeAdmireTimer) window.clearTimeout(completeAdmireTimer);
+      completeAdmireTimer = 0;
+      completeAdmireDone = true;
+      updateHud(sim.readState(getAspect()));
+    }
 
     const updateHud = (snap: SimSnapshot): void => {
       if (screenMode === 'intro' && !snap.introActive) {
@@ -1112,11 +1133,22 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
 
       coach.evaluate(snap, screenMode === 'playing', sheets.isAnySheetOpen());
 
-      if (trayFullModal) {
-        trayFullModal.classList.toggle('hidden', screenMode !== 'playing' || snap.phase !== 'tray_full');
-      }
+      // Full tray: a calm inline nudge (Undo/Restart glow in the HUD) instead of a blocking modal.
+      const trayFull = screenMode === 'playing' && snap.phase === 'tray_full';
+      trayFullNudge?.classList.toggle('hidden', !trayFull);
+      undoBtn?.classList.toggle('is-nudge', trayFull);
+      resetBtn?.classList.toggle('is-nudge', trayFull);
       if (completeModal) {
-        const showComplete = screenMode === 'playing' && snap.phase === 'complete' && snap.flyingCount === 0;
+        const solved = screenMode === 'playing' && snap.phase === 'complete' && snap.flyingCount === 0;
+        // Let the finished embroidery breathe before the results card covers it (tap anywhere to skip).
+        if (solved && completeAdmireStartedAt === null) {
+          completeAdmireStartedAt = performance.now();
+          completeAdmireTimer = window.setTimeout(finishCompleteAdmire, COMPLETE_ADMIRE_MS);
+        } else if (!solved && completeAdmireStartedAt !== null) {
+          resetCompleteAdmire();
+        }
+        completeAdmireHint?.classList.toggle('hidden', !solved || completeAdmireDone);
+        const showComplete = solved && completeAdmireDone;
         completeModal.classList.toggle('hidden', !showComplete);
         if (showComplete) {
           displayedScore = snap.score;
@@ -1320,8 +1352,6 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
         resetBtn,
         nextLevelBtn,
         replayLevelBtn,
-        trayUndoBtn,
-        trayRestartBtn,
       ];
       for (const btn of hapticButtons) {
         if (!btn) continue;
@@ -1352,6 +1382,10 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
     // Direct-tap board handler
     const handleBoardPointerDown = (e: PointerEvent): void => {
       if (screenMode !== 'playing' || sheets.isAnySheetOpen()) return;
+      if (completeAdmireStartedAt !== null && !completeAdmireDone) {
+        finishCompleteAdmire();
+        return;
+      }
       const now = performance.now();
       if (now - lastBoardTapTs < 35) return;
       lastBoardTapTs = now;
@@ -1520,6 +1554,23 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
           wakeRenderer();
         },
       });
+    });
+
+    // Rank head toggles the rival ladder; the results card opens compact (stars + score first).
+    const completeRankHead = document.getElementById('complete-rank-head');
+    const toggleCompleteRankLadder = (): void => {
+      const card = completeRankEls.card;
+      if (!card) return;
+      const expanded = card.classList.toggle('is-expanded');
+      completeRankHead?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      soundscape.playUiTap(settings.hapticsEnabled);
+    };
+    completeRankHead?.addEventListener('click', toggleCompleteRankLadder);
+    completeRankHead?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleCompleteRankLadder();
+      }
     });
 
     completeRankEls.expandBtn?.addEventListener('click', () => {
@@ -1792,9 +1843,9 @@ function withSimStarTargets<T extends { star2Threshold?: number; star3Threshold?
       updateAudioUi();
     });
     undoBtn?.addEventListener('click', handleUndo);
-    trayUndoBtn?.addEventListener('click', handleUndo);
+
     resetBtn?.addEventListener('click', handleReset);
-    trayRestartBtn?.addEventListener('click', handleReset);
+
     replayLevelBtn?.addEventListener('click', handleReset);
     hintBtn?.addEventListener('click', handleHint);
     nextLevelBtn?.addEventListener('click', handleNextPattern);

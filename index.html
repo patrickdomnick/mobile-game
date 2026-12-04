@@ -224,6 +224,12 @@
         </div>
       </header>
 
+      <!-- Full tray: calm inline nudge above the controls (Undo / Restart glow), never a blocking modal -->
+      <p id="tray-full-nudge" class="tray-full-nudge hidden" role="status">
+        <strong data-i18n="tray.title">Tray full</strong>
+        <span data-i18n="tray.copy">Undo a step (-150) or restart.</span>
+      </p>
+
       <footer id="hud-bottom" class="hud-bottom hidden" aria-label="Controls">
         <button id="btn-undo" class="pill pill-btn control-btn control-undo" type="button" aria-label="Undo last move (-150 pts)" disabled>
           <span class="btn-icon" aria-hidden="true">↶</span>
@@ -772,19 +778,11 @@
       <!-- =============================================================== -->
       <!-- TRAY FULL MODAL                                                 -->
       <!-- =============================================================== -->
-      <section id="overlay-tray-full" class="modal-card hidden" role="dialog" aria-label="Tray Full">
-        <p class="modal-eyebrow" data-i18n="tray.eyebrow">TRAY FULL</p>
-        <h2 class="modal-title" data-i18n="tray.title">All 5 slots occupied</h2>
-        <p class="modal-copy" data-i18n="tray.copy">Step back with Undo (-150 pts) to open a direct stitch, or start fresh.</p>
-        <div class="modal-actions">
-          <button id="btn-tray-undo" class="modal-btn modal-btn-primary" type="button" data-i18n="tray.undoBtn">Undo Move</button>
-          <button id="btn-tray-restart" class="modal-btn" type="button" data-i18n="hud.restart">Restart</button>
-        </div>
-      </section>
-
       <!-- =============================================================== -->
       <!-- COMPLETION MODAL (Includes Tutorial Scoring & Stars Debrief)    -->
       <!-- =============================================================== -->
+      <p id="complete-admire-hint" class="complete-admire-hint hidden" data-i18n="complete.admireHint">Tap to continue</p>
+
       <section id="overlay-complete" class="modal-card modal-complete hidden" role="dialog" aria-label="Pattern Complete">
         <p id="complete-eyebrow" class="modal-eyebrow">PATTERN COMPLETE</p>
         <div id="complete-stars" class="complete-stars" aria-label="Stars">★★★</div>
@@ -792,28 +790,26 @@
         <p id="complete-star-gap" class="complete-star-gap hidden"></p>
         <h2 id="complete-title" class="modal-title">Sunbeam Brooch</h2>
         <div class="complete-metrics">
-          <div class="metric-tile">
+          <div class="metric-tile metric-tile-hero">
             <span class="metric-label" data-i18n="complete.metricScore">SCORE</span>
             <strong id="complete-score" class="metric-value">0</strong>
           </div>
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="complete.metricStreak">BEST STREAK</span>
-            <strong id="complete-streak" class="metric-value">0×</strong>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="complete.metricClean">CLEAN STITCH</span>
-            <strong id="complete-clean" class="metric-value">100%</strong>
-          </div>
         </div>
+        <p class="complete-substats">
+          <span data-i18n="complete.substatStreak">Best streak</span> <strong id="complete-streak">0×</strong>
+          <span aria-hidden="true">·</span>
+          <span data-i18n="complete.substatClean">Clean</span> <strong id="complete-clean">100%</strong>
+        </p>
         <p id="complete-delta-pill" class="complete-delta-pill hidden"></p>
 
         <!-- Compact Rank Spotlight + Neighbor Rivals (Campaign & Daily) -->
         <div id="complete-rank-card" class="complete-rank-card hidden" aria-label="Level Ranking">
-          <div class="complete-rank-head">
+          <div id="complete-rank-head" class="complete-rank-head" role="button" tabindex="0" aria-expanded="false" aria-controls="complete-rank-ladder">
             <div class="complete-rank-head-left">
               <span class="complete-rank-trophy" aria-hidden="true">🏆</span>
               <strong id="complete-rank-badge" class="complete-rank-badge">#14</strong>
               <span id="complete-rank-pct" class="complete-rank-pct">of 184 · Top 8%</span>
+              <span class="complete-rank-chevron" aria-hidden="true">▾</span>
             </div>
             <span id="complete-rank-delta" class="complete-rank-delta is-new">★ NEW RANK</span>
           </div>
