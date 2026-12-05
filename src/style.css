@@ -4950,7 +4950,9 @@ html.is-standalone #app {
   opacity: 0;
   pointer-events: none;
   z-index: 30;
-  animation: admireHintIn 420ms ease-out 650ms forwards;
+  /* Fallback only: the card normally replaces the hoop at COMPLETE_ADMIRE_MS (1.6s), long before
+     this fades in. It only appears if the card stalls (e.g. a throttled timer), so it never flashes. */
+  animation: admireHintIn 420ms ease-out 4000ms forwards;
 }
 
 @keyframes admireHintIn {
@@ -5016,7 +5018,6 @@ html.is-standalone #app {
 
 @media (prefers-reduced-motion: reduce) {
   .complete-admire-hint {
-    animation: none;
-    opacity: 0.82;
+    animation: admireHintIn 1ms linear 4000ms forwards;
   }
 }
